@@ -26717,8 +26717,17 @@ function vmElevSVG(vm, face, w, opts) {
     const sight = { S:[0, 1], N:[0, -1], E:[-1, 0], W:[1, 0] }[face], dOf = p => p[0] * sight[0] + p[1] * sight[1], hull = { wall:[], roof:[] };
     /* a support structure's doors and windows are part of its form (thin faces); a body's own are drawn from its list below */
     const sup = vmIsSup(vm, v);
+    /* painted in layers, never by depth alone (a wall's middle lies nearer than its roof slope's, and a wall painted after the
+       slope would stand over the tiles at the eave): first what faces away, then the walls, then the roof and its edges, each
+       layer from the farthest; earth follows the face it lies on. A roof faces up, an edge away from the body's middle. */
+    const out2 = q => { const n = q.n.slice(), cx = q.P.reduce((a, p) => a + p[0], 0) / q.P.length - v.x, cy = q.P.reduce((a, p) => a + p[1], 0) / q.P.length - v.y;
+      if ((q.roof || q.top || sup) && Math.abs(n[2]) > 0.2) { if (n[2] < 0) n.forEach((x, i) => { n[i] = -x; }); }
+      else if (q.roof || q.fascia || sup) { if (cx * n[0] + cy * n[1] < 0) n.forEach((x, i) => { n[i] = -x; }); }
+      return n; };
+    const roofy = q => !!(q.roof || q.top || q.fascia), layer = q => { const h = q.earth || q.thin ? q.host || q : q, n = out2(h), front = -(n[0] * sight[0] + n[1] * sight[1]) > 0.02;
+      return !front ? 0 : (roofy(h) ? 2 : 1) + (h !== q ? 0.5 : 0); };
     vmBodyFacesT(vm, v).filter(q => (sup || !q.thin || q.earth) && !q.ground && Math.abs(q.n[0] * sight[0] + q.n[1] * sight[1]) > 0.02)
-      .map(q => ({ q, d:q.P.reduce((s, p) => s + dOf(p), 0) / q.P.length })).sort((A, B) => B.d - A.d)
+      .map(q => ({ q, k:layer(q), d:q.P.reduce((s, p) => s + dOf(p), 0) / q.P.length })).sort((A, B) => A.k - B.k || B.d - A.d)
       .forEach(({ q }) => { const pts = q.P.map(p => [uXY(p[0], p[1]), p[2]]), curved = q.curved || q.wall === 'R';
         poly(pts, q.fill, curved || q.fascia || q.earth ? q.fill : null);
         /* where the ground cuts a wall: its line */
