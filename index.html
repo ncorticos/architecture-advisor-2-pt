@@ -6144,13 +6144,15 @@ function segWindow(sg, G) {
     const hAvail = ceil - base;
     if (o.sillZ + 0.3 > hAvail) return null;
     const head = Math.min(o.headZ, hAvail), h = Math.max(0.3, head - o.sillZ);
-    const w = o.bandM > 0 ? o.bandM : Math.min(sg.len * 0.92, o.wwr * sg.len * hAvail / Math.max(h, 0.3));
+    const w = Math.min(sg.len * 0.92, o.bandM > 0 ? o.bandM : o.wwr * sg.len * hAvail / Math.max(h, 0.3));   // never past the step wall's ends
     const rows = [{ sill:base + o.sillZ, head:base + head }], glass = o.wwr * sg.len * hAvail;
     return { f:'C', w, h, sill:o.sillZ, head, uc:sg.len / 2, n:1, rows, area:o.bandM > 0 ? glass : w * h, glass, base, ceil };
   }
   const n = Math.max(1, Math.round(G.fl || 1)), H0 = n * G.fh;
   const head = n > 1 ? Math.max(o.sillZ + 0.3, Math.min(o.headZ, G.fh - 0.1)) : o.headZ, h = Math.max(0.3, head - o.sillZ);
-  const w = o.bandM > 0 ? o.bandM : Math.min(sg.len * 0.92, o.wwr * sg.len * H0 / (n * h));
+  /* a side's band is measured on its longest wall; a shorter wall of the same side takes it only up to its own length,
+     so no glass ever runs past the end of a wall (the short walls of an H, a T or an L) */
+  const w = Math.min(sg.len * 0.92, o.bandM > 0 ? o.bandM : o.wwr * sg.len * H0 / (n * h));
   const zR = raiseH(MASS), rows = Array.from({ length:n }, (_, k) => ({ sill:zR + k * G.fh + o.sillZ, head:zR + k * G.fh + head }));
   return { f, w, h, sill:o.sillZ, head, uc:sg.len / 2, n, rows, area:o.bandM > 0 ? o.wwr * sg.len * H0 : n * w * h, glass:o.wwr * sg.len * H0 };
 }
@@ -25325,8 +25327,8 @@ function vmDoorStepEls(vm) {
   if (vm.geo) return out;   // a support structure keeps its own form and its own way up
   (vm.vols || []).forEach((v, vi) => {
     const z0 = v.raise || 0;
-    /* a body raised past half a metre without piers stands on another one's roof (a mirante): its door is reached from inside */
-    if (!v || v.kind !== 'rect' || v._onTop || z0 < 0.12 || (z0 > 0.5 && !v.piers) || !v.open) return;
+    /* a body standing on another one's roof (a mirante): its door is reached from inside */
+    if (!v || v.kind !== 'rect' || vmOnTop(vm.vols || [], v) || z0 < 0.12 || !v.open) return;
     VM_FACES.forEach(f => {
       if (v._party && v._party[f]) return;
       const len = f === 'S' || f === 'N' ? v.L : v.D;
@@ -25630,15 +25632,19 @@ function vmBBox(vm) {
 const vmPerim = v => v.kind === 'rect' ? 2 * (v.L + v.D) : Math.PI * (3 * (v.L + v.D) / 2 - Math.sqrt((3 * v.L / 2 + v.D / 2) * (v.L / 2 + 3 * v.D / 2))) ;
 const vmArea = v => v.kind === 'rect' ? v.L * v.D : Math.PI * v.L * v.D / 4;
 const vmH = v => v.fl * v.fh;
-/** Height of the roof's highest point above the wall head. */
+/** Height of the roof's highest point above the wall head, read off the rules the 3D model is built with: a gable or an A-frame
+    spans across its ridge, wherever the ridge was set; a shed rises over the depth, south to north, and its overhang on the high
+    side rises with it; scissor roofs are cells along the length. */
 function vmRoofRise(v) {
-  const r = v.roof, th = (r.th || 0) * Math.PI / 180, a = Math.min(v.L, v.D) / 2, A = Math.max(v.L, v.D);
+  const r = v.roof, th = (r.th || 0) * Math.PI / 180, a = Math.min(v.L, v.D) / 2;
+  const alongX = r.ridge === 'x' || (r.ridge !== 'y' && v.L >= v.D);
   switch (r.type) {
     case 'flat': return r.par || 0;
-    case 'shed': return Math.min(v.L, v.D) * Math.tan(th);
-    case 'gable': case 'hip': case 'pyramid': case 'cone': return (r.type === 'pyramid' || r.type === 'cone' ? Math.max(v.L, v.D) / 2 : a) * Math.tan(th);
-    case 'tesoura': return Math.min(a, A / (2 * Math.max(1, r.cells || 2))) * Math.tan(th);
-    case 'ground': return a * Math.tan(th);
+    case 'shed': return (v.D + (r.bei || 0)) * Math.tan(th);
+    case 'gable': case 'ground': return (alongX ? v.D : v.L) / 2 * Math.tan(th);
+    case 'hip': return a * Math.tan(th);
+    case 'pyramid': case 'cone': return Math.max(v.L, v.D) / 2 * Math.tan(th);
+    case 'tesoura': return Math.min(v.D / 2, v.L / (2 * Math.max(1, r.cells || 2))) * Math.tan(th);
     case 'dome': return a * 0.9;
   }
   return 0;
@@ -25740,6 +25746,27 @@ function vmRing(v, e, z, N) {
   N = N || 28;
   return Array.from({ length:N }, (_, i) => { const t = -Math.PI / 2 + i / N * 2 * Math.PI; return [v.x + a * Math.cos(t), v.y + b * Math.sin(t), z]; });
 }
+/** A planar polygon cut to lo ≤ x ≤ hi (Sutherland–Hodgman), its height carried along the cut edges. */
+function vmClipX(P, lo, hi) {
+  const clip = (Q, k, keep) => { const out = [];
+    for (let i = 0; i < Q.length; i++) { const A = Q[i], B = Q[(i + 1) % Q.length], ia = keep(A[0]), ib = keep(B[0]);
+      if (ia) out.push(A);
+      if (ia !== ib) { const t = (k - A[0]) / (B[0] - A[0]); out.push([k, A[1] + t * (B[1] - A[1]), A[2] + t * (B[2] - A[2])]); } }
+    return out.filter((p, i, a) => { const q = a[(i + 1) % a.length]; return a.length < 2 || Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) > 1e-6; }); };
+  let Q = P;
+  if (lo > -Infinity) Q = clip(Q, lo, x => x >= lo - 1e-9);
+  if (hi < Infinity && Q.length) Q = clip(Q, hi, x => x <= hi + 1e-9);
+  return Q;
+}
+/** The convex hull of points in a plane (monotone chain). */
+function vmHull2(pts) {
+  const p = pts.map(q => [q[0], q[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  if (p.length < 3) return p;
+  const lo = [], up = [];
+  p.forEach(q => { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); });
+  p.slice().reverse().forEach(q => { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); });
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
 /** The roof's height above the wall head at a plan point (for chimneys and stairs). */
 function vmRoofAt(v, x, y) {
   const r = v.roof, th = (r.th || 0) * Math.PI / 180, dx = Math.abs(x - v.x), dy = Math.abs(y - v.y);
@@ -25749,9 +25776,12 @@ function vmRoofAt(v, x, y) {
     case 'shed': return (y - (v.y - v.D / 2)) * Math.tan(th);
     case 'gable': case 'ground': return Math.max(0, ((alongX ? v.D : v.L) / 2 - (alongX ? dy : dx)) * Math.tan(th));
     case 'hip': return Math.max(0, Math.min(v.D / 2 - dy, v.L / 2 - dx) * Math.tan(th));
-    case 'pyramid': case 'cone': return Math.max(0, (Math.max(v.L, v.D) / 2 - Math.hypot(dx * Math.max(v.L, v.D) / v.L, dy * Math.max(v.L, v.D) / v.D)) * Math.tan(th));
+    case 'pyramid': case 'cone': { const M = Math.max(v.L, v.D), e = r.bei || 0, qx = dx / (v.L / 2 + e), qy = dy / (v.D / 2 + e);
+      /* as built: from the eaves, e beyond the walls and e·tan θ below their head, up to the apex M/2·tan θ above it — four planes on
+         a rectangular body (a pyramid), a cone on a round one */
+      return Math.max(0, (M / 2 - (M / 2 + e) * (v.kind === 'rect' ? Math.max(qx, qy) : Math.hypot(qx, qy))) * Math.tan(th)); }
     case 'tesoura': return Math.max(0, Math.min(v.D / 2 - dy, (v.L / Math.max(1, r.cells || 2)) / 2 - Math.abs(((x - v.x + v.L / 2) % (v.L / Math.max(1, r.cells || 2))) - v.L / Math.max(1, r.cells || 2) / 2)) * Math.tan(th));
-    case 'dome': { const rr = Math.min(v.L, v.D) / 2, q = Math.min(1, Math.hypot(dx, dy) / rr); return vmRoofRise(v) * Math.sqrt(1 - q * q); }
+    case 'dome': { const q = Math.min(1, Math.hypot(dx / (v.L / 2), dy / (v.D / 2))); return vmRoofRise(v) * Math.sqrt(1 - q * q); }   // an oval cap, as built
   }
   return 0;
 }
@@ -25776,7 +25806,9 @@ function vmVolFaces(v, opts) {
         /* its other two sides, for a model turned to be seen from behind */
         push([[px + 0.25, py + 0.25, 0], [px, py + 0.25, 0], [px, py + 0.25, z0], [px + 0.25, py + 0.25, z0]], '#77736A', { under:true }); push([[px, py + 0.25, 0], [px, py, 0], [px, py, z0], [px, py + 0.25, z0]], '#8E8A80', { under:true });
         push([[px - 0.12, py - 0.12, z0 - 0.05], [px + 0.37, py - 0.12, z0 - 0.05], [px + 0.37, py + 0.37, z0 - 0.05], [px - 0.12, py + 0.37, z0 - 0.05]], '#9A968C', { top:true, under:true }); }); } }
-    else if (v.kind === 'rect') { push([[x0, y0, 0], [x1, y0, 0], [x1, y0, z0], [x0, y0, z0]], '#8E8A80'); push([[x1, y0, 0], [x1, y1, 0], [x1, y1, z0], [x1, y0, z0]], '#77736A'); }
+    else if (v.kind === 'rect') { push([[x0, y0, 0], [x1, y0, 0], [x1, y0, z0], [x0, y0, z0]], '#8E8A80'); push([[x1, y0, 0], [x1, y1, 0], [x1, y1, z0], [x1, y0, z0]], '#77736A');
+      /* and its other two sides, for a model turned, or drawn in elevation, from the north or the west */
+      push([[x1, y1, 0], [x0, y1, 0], [x0, y1, z0], [x1, y1, z0]], '#8E8A80'); push([[x0, y1, 0], [x0, y0, 0], [x0, y0, z0], [x0, y1, z0]], '#77736A'); }
   }
   /* walls */
   if (v.kind === 'rect') {
@@ -25858,12 +25890,14 @@ function vmVolFaces(v, opts) {
         push([t1[i], t1[j], i1[j], i1[i]], lime && v.wall.barra ? v.wall.barra : wc, { par:true, cap:true }); } }
   } else if (r.type === 'cone' || r.type === 'pyramid' && v.kind !== 'rect') {
     const ring = vmRing(v, e, H - e * Math.tan(th)), apex = [v.x, v.y, H + vmRoofRise(v)], N = ring.length;
-    for (let i = 0; i < N; i++) rf([ring[i], ring[(i + 1) % N], apex]);
+    for (let i = 0; i < N; i++) rf([ring[i], ring[(i + 1) % N], apex], N > 4 ? { curved:true } : null);
   } else if (r.type === 'dome') {
     const K = 7, rr = vmRoofRise(v);
+    /* on a rectangular body the oval cap leaves the corners of the wall head: a flat roof covers them */
+    if (v.kind === 'rect') push(vmRing(v, 0, H), VM_ROOFMAT[r.mat] ? VM_ROOFMAT[r.mat].c : '#ECE8DE', { roof:true, top:true });
     const rect2 = v.kind === 'rect' ? Object.assign({}, v, { kind:'oval' }) : v;
     const R0 = Array.from({ length:K + 1 }, (_, k) => { const p = k / K * Math.PI / 2, s = Math.cos(p); return vmRing(Object.assign({}, rect2, { L:v.L * s, D:v.D * s }), 0, H + rr * Math.sin(p)); });
-    for (let k = 0; k < K; k++) { const A = R0[k], B = R0[k + 1], N = A.length; for (let i = 0; i < N; i++) { const j = (i + 1) % N; rf([A[i], A[j], B[j], B[i]], { fill:vmShade(rc, 0.92 + 0.02 * k) }); } }
+    for (let k = 0; k < K; k++) { const A = R0[k], B = R0[k + 1], N = A.length; for (let i = 0; i < N; i++) { const j = (i + 1) % N; rf([A[i], A[j], B[j], B[i]], { fill:vmShade(rc, 0.92 + 0.02 * k), curved:true }); } }
   } else if (r.type === 'shed') {
     const rise = v.D * Math.tan(th);
     rf([[x0 - e, y0 - e, H - e * Math.tan(th)], [x1 + e, y0 - e, H - e * Math.tan(th)], [x1 + e, y1 + e, H + rise + e * Math.tan(th)], [x0 - e, y1 + e, H + rise + e * Math.tan(th)]]);
@@ -25882,13 +25916,16 @@ function vmVolFaces(v, opts) {
   } else if (r.type === 'hip' || r.type === 'pyramid' || r.type === 'tesoura') {
     const cells = r.type === 'tesoura' ? Math.max(1, r.cells | 0 || 2) : 1, cw = v.L / cells;
     for (let c = 0; c < cells; c++) {
-      const cx0 = x0 + c * cw - (c === 0 ? e : 0), cx1 = x0 + (c + 1) * cw + (c === cells - 1 ? e : 0), dz = e * Math.tan(th);
+      /* each scissor cell is hipped over eaves on all four sides and cut where it meets the next cell: the cells then meet in a
+         gutter at the wall head, and no wall stands proud of the roof between two of them (hip and pyramid are one cell, uncut) */
+      const cx0 = x0 + c * cw - e, cx1 = x0 + (c + 1) * cw + e, dz = e * Math.tan(th);
+      const lo = c === 0 ? -Infinity : x0 + c * cw, hi = c === cells - 1 ? Infinity : x0 + (c + 1) * cw, rfc = P => { const Q = vmClipX(P, lo, hi); if (Q.length >= 3) rf(Q); };
       const L2 = cx1 - cx0, D2 = v.D + 2 * e, rr = r.type === 'pyramid' ? null : Math.min(L2, D2) / 2;
       const a = [cx0, y0 - e, H - dz], b = [cx1, y0 - e, H - dz], cc = [cx1, y1 + e, H - dz], d = [cx0, y1 + e, H - dz];
       if (r.type === 'pyramid') { const ap = [(cx0 + cx1) / 2, v.y, H - dz + Math.max(L2, D2) / 2 * Math.tan(th)]; rf([a, b, ap]); rf([b, cc, ap]); rf([cc, d, ap]); rf([d, a, ap]); continue; }
       const hz = H - dz + rr * Math.tan(th);
-      if (L2 >= D2) { const r0 = [cx0 + rr, v.y, hz], r1 = [cx1 - rr, v.y, hz]; rf([a, b, r1, r0]); rf([b, cc, r1]); rf([cc, d, r0, r1]); rf([d, a, r0]); }
-      else { const r0 = [(cx0 + cx1) / 2, y0 - e + rr, hz], r1 = [(cx0 + cx1) / 2, y1 + e - rr, hz]; rf([a, b, r0]); rf([b, cc, r1, r0]); rf([cc, d, r1]); rf([d, a, r0, r1]); }
+      if (L2 >= D2) { const r0 = [cx0 + rr, v.y, hz], r1 = [cx1 - rr, v.y, hz]; rfc([a, b, r1, r0]); rfc([b, cc, r1]); rfc([cc, d, r0, r1]); rfc([d, a, r0]); }
+      else { const r0 = [(cx0 + cx1) / 2, y0 - e + rr, hz], r1 = [(cx0 + cx1) / 2, y1 + e - rr, hz]; rfc([a, b, r0]); rfc([b, cc, r1, r0]); rfc([cc, d, r1]); rfc([d, a, r0, r1]); }
     }
   }
   /* the covering's own thickness along its free edges (eaves and verges, not ridges or hips): thin for slate and boards, thick for thatch and turf */
@@ -26167,17 +26204,29 @@ function vmFaces(vm) {
   if (VM_AZ) { const R = vmTurn(vm); F.forEach(q => { q.P = q.P.map(R); q.n = vmNorm(q.P); if (q.solid) q.solid = R(q.solid); }); }
   return vmCull(vm, F);
 }
+/** A body raised past half a metre, not on piers, whose centre stands over another body of the same house reaching up to near
+    its floor: a mirante on that body's roof, with no plinth of its own and its door reached from inside. Raised anywhere else it
+    stands on its own plinth, with steps up to its door. */
+function vmOnTop(vs, v) {
+  if (!v || !((v.raise || 0) > 0.5) || v.piers) return false;
+  return vs.some(w => w !== v && (w._r || 0) === (v._r || 0) && Math.abs(v.x - w.x) < w.L / 2 && Math.abs(v.y - w.y) < w.D / 2
+    && (w.raise || 0) + vmH(w) > v.raise - 0.6);
+}
+/** A body's faces as built; the main body of a support structure keeps the structure's own form, as its icon and the Ventilation
+    scene draw it, sized by that body — the 3D view and the elevations both take it from here. */
+const vmIsSup = (vm, v) => !!(vm.geo && v._i === 0 && VERN_TYPES[vm.geo] && typeof supGeo === 'function');
+function vmBodyFaces(vm, v) {
+  if (!vmIsSup(vm, v)) return vmVolFaces(v);
+  return supGeo(vm.geo, v.L, v.D).map(f => { const P = f.pts.map(p => [v.x + p[0], v.y + p[1], (v.raise || 0) + p[2]]);
+    return { P, fill:f.fill, n:vmNorm(P), roof:!!f.roof, thin:!!f.thin, ground:!!f.ground, top:!!f.roof, nocull:true }; });
+}
 /** Every face of the model, the far ones too, in world metres — what vmFaces culls and what the 3D export writes whole. */
 function vmGather(vm) {
   const vs = vmAllVols(vm);
   /* a body on top of another (a mirante) stands on its roof */
-  vs.forEach(v => { if (v.raise > 0.5 && !v.piers) v._onTop = true; });
+  vs.forEach(v => { v._onTop = vmOnTop(vs, v); });
   let F = vmCourtFaces(vm);
-  vs.forEach(v => { if (vm.geo && v._i === 0 && VERN_TYPES[vm.geo] && typeof supGeo === 'function') {
-      /* a support structure keeps its own form, as its icon and the Ventilation scene draw it, sized by its main body */
-      supGeo(vm.geo, v.L, v.D).forEach(f => { const P = f.pts.map(p => [v.x + p[0], v.y + p[1], (v.raise || 0) + p[2]]); F.push({ P, fill:f.fill, n:vmNorm(P), vol:0, rr:v._r || 0, roof:!!f.roof, thin:!!f.thin, ground:!!f.ground, top:!!f.roof, nocull:true }); });
-      return; }
-    vmVolFaces(v).forEach(q => F.push(Object.assign(q, { vol:v._i, rr:v._r || 0 }))); });
+  vs.forEach(v => vmBodyFaces(vm, v).forEach(q => F.push(Object.assign(q, { vol:v._i, rr:v._r || 0 }))));
   return F.concat(vmElFaces(vm, vs));
 }
 function vmCull(vm, F) {
@@ -26538,23 +26587,24 @@ function vmElevSVG(vm, face, w, opts) {
   const P = (uu, z) => [((uu - umin) * s).toFixed(1), (h - (z + 0.6) * s).toFixed(1)], o = [], opH = [];
   o.push('<rect width="' + w + '" height="' + h + '" fill="' + (opts.bg || '#FBFAF7') + '"/>');
   o.push('<line x1="0" y1="' + P(0, 0)[1] + '" x2="' + w + '" y2="' + P(0, 0)[1] + '" stroke="#3A3530" stroke-width="1.5"/>');
-  vs.slice().sort((a, b) => depth(b) - depth(a)).forEach(v => {
-    const c = u(v), hw = half(v), z0 = v.raise || 0, H = z0 + vmH(v), r = v.roof, th = (r.th || 0) * Math.PI / 180, e = r.type === 'flat' ? 0 : r.bei || 0;
-    const wc = vmWallC(v), rc = vmRoofC(v);
+  /* far bodies first, so that the nearer one is painted over them */
+  vs.slice().sort((a, b) => depth(a) - depth(b)).forEach(v => {
+    const c = u(v), hw = half(v), z0 = v.raise || 0;
     const poly = (pts, f, st) => o.push('<polygon points="' + pts.map(p => P(p[0], p[1]).join(',')).join(' ') + '" fill="' + f + '" stroke="' + (st || '#3A3530') + '" stroke-width="1"/>');
-    poly([[c - hw, z0], [c + hw, z0], [c + hw, H], [c - hw, H]], wc);
+    /* the body exactly as the 3D model builds it: every face turned to this side, projected square-on, the farthest first — the
+       gable's triangle in the wall, a shed's rising walls, the hips of a scissor roof, a dome, a cone and their eaves */
+    const sight = { S:[0, 1], N:[0, -1], E:[-1, 0], W:[1, 0] }[face], dOf = p => p[0] * sight[0] + p[1] * sight[1], hull = { wall:[], roof:[] };
+    /* a support structure's doors and windows are part of its form (thin faces); a body's own are drawn from its list below */
+    const sup = vmIsSup(vm, v);
+    vmBodyFaces(vm, v).filter(q => (sup || !q.thin) && !q.ground && Math.abs(q.n[0] * sight[0] + q.n[1] * sight[1]) > 0.02)
+      .map(q => ({ q, d:q.P.reduce((s, p) => s + dOf(p), 0) / q.P.length })).sort((A, B) => B.d - A.d)
+      .forEach(({ q }) => { const pts = q.P.map(p => [uXY(p[0], p[1]), p[2]]), curved = q.curved || q.wall === 'R';
+        poly(pts, q.fill, curved || q.fascia ? q.fill : null);
+        if (curved) hull[q.wall === 'R' ? 'wall' : 'roof'].push(...pts); });
+    /* a round wall and a curved roof outlined once, not facet by facet */
+    Object.values(hull).forEach(pts => { if (pts.length > 2) o.push('<polygon points="' + vmHull2(pts).map(p => P(p[0], p[1]).join(',')).join(' ') + '" fill="none" stroke="#3A3530" stroke-width="1"/>'); });
     if (v.wall.barra && v.wall.mat === 'whitewash') poly([[c - hw, z0], [c + hw, z0], [c + hw, z0 + 0.45], [c - hw, z0 + 0.45]], v.wall.barra, 'none');
-    const alongX = r.ridge === 'x' || (r.ridge !== 'y' && v.L >= v.D), rise = vmRoofRise(v), seenSlope = across ? alongX : !alongX;
-    if (r.type === 'flat') { if (r.par) poly([[c - hw, H], [c + hw, H], [c + hw, H + r.par], [c - hw, H + r.par]], wc); }
-    else if (r.type === 'dome') { const pts = []; for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI; pts.push([c - hw * Math.cos(a), H + rise * Math.sin(a)]); } poly(pts, rc); }
-    else if (r.type === 'cone' || r.type === 'pyramid') poly([[c - hw - e, H - e * Math.tan(th)], [c + hw + e, H - e * Math.tan(th)], [c, H + rise]], rc);
-    else if (r.type === 'shed') poly(across ? [[c - hw - e, H], [c + hw + e, H], [c + hw + e, H + 0.25], [c - hw - e, H + 0.25]] : [[c - hw - e, H], [c + hw + e, H + rise], [c + hw + e, H + rise + 0.2], [c - hw - e, H + 0.2]], rc);
-    else if (r.type === 'tesoura') { const n = Math.max(1, r.cells | 0 || 2); for (let i = 0; i < n; i++) { const a = c - hw + i * 2 * hw / n, b = a + 2 * hw / n; poly([[a - (i ? 0 : e), H], [b + (i === n - 1 ? e : 0), H], [(a + b) / 2, H + Math.min(hw / n, v.D / 2) * Math.tan(th)]], rc); } }
-    else if (seenSlope && (r.type === 'gable' || r.type === 'ground')) poly([[c - hw - e, H - e * Math.tan(th)], [c + hw + e, H - e * Math.tan(th)], [c + hw + e, H + rise], [c - hw - e, H + rise]], rc);
-    else if (r.type === 'gable' || r.type === 'ground') poly([[c - hw - e, H - e * Math.tan(th)], [c + hw + e, H - e * Math.tan(th)], [c, H + rise]], rc);
-    else { const run = Math.min(v.L, v.D) / 2, top = Math.max(0, hw - run), y = H - e * Math.tan(th);
-      poly(top > 0.05 ? [[c - hw - e, y], [c + hw + e, y], [c + top, H + rise], [c - top, H + rise]] : [[c - hw - e, y], [c + hw + e, y], [c, H + rise]], rc); }
-    (v.open[face] || []).filter(q => q.fl < v.fl).forEach(q => { const len = across ? v.L : v.D, uu = (face === 'S' || face === 'E' ? -hw + q.pos * len : hw - q.pos * len) + c, z = z0 + q.fl * v.fh + vmSillOf(q), zz = Math.min(z + q.h, z0 + (q.fl + 1) * v.fh - 0.1);
+    (sup ? [] : v.open[face] || []).filter(q => q.fl < v.fl).forEach(q => { const len = across ? v.L : v.D, uu = (face === 'S' || face === 'E' ? -hw + q.pos * len : hw - q.pos * len) + c, z = z0 + q.fl * v.fh + vmSillOf(q), zz = Math.min(z + q.h, z0 + (q.fl + 1) * v.fh - 0.1);
       poly([[uu - q.w / 2, z], [uu + q.w / 2, z], [uu + q.w / 2, zz], [uu - q.w / 2, zz]], q.t === 'd' ? '#5A4632' : '#3E4C57');
       if (opts.handles && !v._r) { const qi = v.open[face].indexOf(q), id = v._i + ':' + face + ':' + qi, dot = (zq, e, tt) => { const p = P(uu, zq);
           opH.push('<rect data-opz="' + id + ':' + e + '" x="' + (+p[0] - 5) + '" y="' + (+p[1] - 5) + '" width="10" height="10" fill="#B5772A" stroke="#fff" stroke-width="1.5" style="cursor:ns-resize"><title>' + tt + '</title></rect>'); };
@@ -26665,8 +26715,15 @@ function vmDXF(vm) {
   const bb = vmBBox(vm), dy = bb[1] - 6;
   vs.forEach(v => { const z0 = v.raise || 0, H = z0 + vmH(v), x0 = v.x - v.L / 2, x1 = v.x + v.L / 2, rise = vmRoofRise(v);
     poly([[x0, dy + z0], [x1, dy + z0], [x1, dy + H], [x0, dy + H]], 'ELEV_S_WALL');
-    if (v.roof.type !== 'flat') { if (['cone', 'pyramid', 'dome'].indexOf(v.roof.type) >= 0 || (v.roof.type === 'gable' && v.L < v.D)) { line([x0, dy + H], [v.x, dy + H + rise], 'ELEV_S_ROOF'); line([v.x, dy + H + rise], [x1, dy + H], 'ELEV_S_ROOF'); }
-      else { line([x0, dy + H], [x0, dy + H + rise], 'ELEV_S_ROOF'); line([x0, dy + H + rise], [x1, dy + H + rise], 'ELEV_S_ROOF'); line([x1, dy + H + rise], [x1, dy + H], 'ELEV_S_ROOF'); } }
+    if (v.roof.type !== 'flat') { const t = v.roof.type, aX = v.roof.ridge === 'x' || (v.roof.ridge !== 'y' && v.L >= v.D), base = dy + H, top = base + rise, tn = Math.tan((v.roof.th || 0) * Math.PI / 180);
+      const pl = pts => pts.slice(1).forEach((p, i) => line(pts[i], p, 'ELEV_S_ROOF'));
+      /* the roof seen from the south, as built: a gable's end where the ridge runs north–south, a hip's trapezoid, each scissor cell */
+      if (t === 'dome') pl(Array.from({ length:13 }, (_, i) => { const a = i / 12 * Math.PI; return [v.x - v.L / 2 * Math.cos(a), base + rise * Math.sin(a)]; }));
+      else if (t === 'cone' || t === 'pyramid' || ((t === 'gable' || t === 'ground') && !aX)) pl([[x0, base], [v.x, top], [x1, base]]);
+      else if (t === 'hip') { const k = Math.max(0, (v.L - v.D) / 2); pl(k > 0.01 ? [[x0, base], [v.x - k, top], [v.x + k, top], [x1, base]] : [[x0, base], [v.x, top], [x1, base]]); }
+      else if (t === 'tesoura') { const n = Math.max(1, v.roof.cells | 0 || 2), cw = v.L / n, rr = Math.min(cw, v.D) / 2;
+        for (let i = 0; i < n; i++) { const a = x0 + i * cw, b = a + cw, z = base + rr * tn; pl(cw / 2 - rr > 0.01 ? [[a, base], [a + rr, z], [b - rr, z], [b, base]] : [[a, base], [(a + b) / 2, z], [b, base]]); } }
+      else pl([[x0, base], [x0, top], [x1, top], [x1, base]]); }
     (v.open.S || []).forEach(q => { const u = x0 + q.pos * v.L, z = z0 + q.fl * v.fh + (q.t !== 'w' ? 0 : vmSillOf(q)); poly([[u - q.w / 2, dy + z], [u + q.w / 2, dy + z], [u + q.w / 2, dy + z + q.h], [u - q.w / 2, dy + z + q.h]], 'ELEV_S_OPEN'); }); });
   return ['0', 'SECTION', '2', 'ENTITIES'].concat(L, ['0', 'ENDSEC', '0', 'EOF']).join('\n');
 }
