@@ -1,7 +1,7 @@
 {
-  "name": "Architecture Advisor PT",
-  "short_name": "AA PT",
-  "description": "Desenho bioclimático para estudantes de arquitetura: o clima do lugar, a casa popular e a forma, a cobertura, os vãos, o sol e o vento.",
+  "name": "Architecture Advisor 2 PT",
+  "short_name": "AA2 PT",
+  "description": "Versão 2 do Architecture Advisor: o estúdio de desenho bioclimático para estudantes de arquitetura.",
   "lang": "pt-PT",
   "dir": "ltr",
   "start_url": "./",

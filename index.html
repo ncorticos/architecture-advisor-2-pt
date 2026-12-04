@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AA PT—Bioclimatic Design</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect rx='112' fill='%23000'/%3E%3Cpath d='M98.0 360.0 V242.0 L160.0 150.0 L222.0 242.0 V360.0' fill='none' stroke='%230EA64E' stroke-width='30' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M88.0 242.0 H232.0' stroke='%230EA64E' stroke-width='30' stroke-linecap='round'/%3E%3Cpath d='M290.0 360.0 V242.0 L352.0 150.0 L414.0 242.0 V360.0' fill='none' stroke='%23E23A3A' stroke-width='30' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M280.0 242.0 H424.0' stroke='%23E23A3A' stroke-width='30' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>AA2 PT—Bioclimatic Design</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect rx='112' fill='%23000'/%3E%3Cpath d='M98.0 360.0 V242.0 L160.0 150.0 L222.0 242.0 V360.0' fill='none' stroke='%230EA64E' stroke-width='30' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M88.0 242.0 H232.0' stroke='%230EA64E' stroke-width='30' stroke-linecap='round'/%3E%3Cpath d='M290.0 360.0 V242.0 L352.0 150.0 L414.0 242.0 V360.0' fill='none' stroke='%23E23A3A' stroke-width='30' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M280.0 242.0 H424.0' stroke='%23E23A3A' stroke-width='30' stroke-linecap='round'/%3E%3Ctext x='352' y='338' font-family='Inter, Arial, sans-serif' font-size='92' font-weight='800' fill='%232DD4BF' text-anchor='middle'%3E2%3C/text%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="AA PT">
+<meta name="apple-mobile-web-app-title" content="AA2 PT">
 <style>
 :root{
   --bg:#ffffff;
@@ -619,7 +619,7 @@ details.more[open] > summary{color:var(--ink)}
 
 <header>
   <div class="hbar">
-    <div class="brand"><b>Architecture Advisor PT</b><span data-t="brandsub">Bioclimatic Design</span></div>
+    <div class="brand"><b>Architecture Advisor 2 PT</b><span data-t="brandsub">Bioclimatic Design</span></div>
     <div class="filechip sitechip" id="sitechip">
       <span class="loc" id="chipLoc"></span>
       <span class="meta" id="chipMeta"></span>
@@ -908,10 +908,11 @@ details.more[open] > summary{color:var(--ink)}
   <div class="foot">
     <div class="foot-top">
       <div>
-        <span class="appname">Architecture Advisor PT</span><span class="ver" id="footVer">v1.106.0</span>
+        <span class="appname">Architecture Advisor 2 PT</span><span class="ver" id="footVer">v1.106.0</span>
         <p class="tag" data-t="footTag">A bioclimatic design advisor for architecture students, written for the
            decisions that are made before a regulation has anything to say about them.</p>
         <p class="tag" data-t="footInstall">To use it as an app: in Chrome or Edge, the install icon in the address bar; on Android, menu ⋮ → Install app; on iPhone or iPad, Safari → Share → Add to Home Screen.</p>
+        <p class="tag" data-t="footV2">This is version 2, in development. Version 1 stays where it was: <a href="https://ncorticos.github.io/architecture-advisor-pt/">ncorticos.github.io/architecture-advisor-pt</a>; a study saved in either opens in the other.</p>
       </div>
       <div>
         <h5 data-t="footAuthor">Author</h5>
@@ -988,9 +989,9 @@ details.more[open] > summary{color:var(--ink)}
    run well past the 24 m the plan used to stop at. */
 const L_MAX = 50;
 const APP = {
-  name:        'Architecture Advisor PT',
-  tag:         'AA PT',
-  version:     '1.222.0',
+  name:        'Architecture Advisor 2 PT',
+  tag:         'AA2 PT',
+  version:     '2.0.0-alpha.1',
   author:      'Nuno Dinis Cortiços',
   institution: 'Lisbon School of Architecture, Universidade de Lisboa',
   builtWith:   'Claude Opus 5 (Anthropic)',
@@ -24724,7 +24725,7 @@ const VPPTX = (() => {
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" ' +
       'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">' +
-      '<Application>Architecture Advisor PT</Application><Slides>' + slides.length + '</Slides></Properties>';
+      '<Application>Architecture Advisor 2 PT</Application><Slides>' + slides.length + '</Slides></Properties>';
     const head = (shapes) =>
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
@@ -24987,7 +24988,7 @@ const VODP = (() => {
     F['meta.xml'] =
       '<?xml version="1.0" encoding="UTF-8"?>' +
       '<office:document-meta ' + NSMETA + ' office:version="1.2">' +
-      '<office:meta><meta:generator>Architecture Advisor PT</meta:generator>' +
+      '<office:meta><meta:generator>Architecture Advisor 2 PT</meta:generator>' +
       '<dc:title>Architecture Advisor — popular model report</dc:title>' +
       '<dc:creator>Nuno Dinis Cortiços</dc:creator><dc:date>' + now + '</dc:date>' +
       '</office:meta></office:document-meta>';
@@ -26401,7 +26402,7 @@ function vmPlanSVG(vm, w, opts) {
   const P = (x, y) => [((x - X0) * s).toFixed(1), ((Y1 - y) * s).toFixed(1)], o = [];
   o.push('<rect width="' + w + '" height="' + h + '" fill="' + (opts.bg || '#FBFAF7') + '"/>');
   o.push('<defs><pattern id="vmrec" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#C9B89C" stroke-width="1.2"/></pattern></defs>');
-  const c = vm.court, courtH = [];
+  const c = vm.court, courtH = [], volH = [];
   if (c && c.on) { const a = P(c.x - c.L / 2, c.y + c.D / 2); o.push('<rect x="' + a[0] + '" y="' + a[1] + '" width="' + (c.L * s).toFixed(1) + '" height="' + (c.D * s).toFixed(1) + '" fill="#F1EDE3" stroke="#8A8274" stroke-width="' + (0.4 * s).toFixed(1) + '" stroke-dasharray="' + (c.gate ? '' : '') + '"/>');
     /* its four corners, dragged to grow or shrink the yard */
     if (!opts.noLabels) [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy], ci) => { const q = P(c.x + sx * c.L / 2, c.y + sy * c.D / 2);
@@ -26415,6 +26416,8 @@ function vmPlanSVG(vm, w, opts) {
     const fillC = sel ? '#F4E3C2' : '#EFEAE0', st = sel ? '#B5772A' : '#3A3530';
     if (v.kind === 'rect') vmButtAt(v, v.L).forEach(u => [[-1, v.y - v.D / 2 - 0.6], [1, v.y + v.D / 2]].forEach(([sg, yb]) => { const a = P(v.x - v.L / 2 + u - 0.3, yb + 0.6);
       o.push('<rect x="' + a[0] + '" y="' + a[1] + '" width="' + (0.6 * s).toFixed(1) + '" height="' + (0.6 * s).toFixed(1) + '" fill="#D8D1C4" stroke="#3A3530" stroke-width="1"/>'); }));
+    if (v.kind === 'rect' && !opts.noLabels && opts.sel === v._i) [[-1, -1, 'nesw'], [1, -1, 'nwse'], [1, 1, 'nesw'], [-1, 1, 'nwse']].forEach(([sx, sy, cur], ci) => { const q = P(v.x + sx * v.L / 2, v.y + sy * v.D / 2);
+      volH.push('<rect data-volsize="' + v._i + ':' + ci + '" x="' + (+q[0] - 7) + '" y="' + (+q[1] - 7) + '" width="14" height="14" fill="#3A3530" stroke="#fff" stroke-width="1.5" style="cursor:' + cur + '-resize"><title>' + VMT('Drag a corner to stretch the body', 'Arraste um canto para esticar o corpo') + '</title></rect>'); });
     if (v.kind === 'rect') { const a = P(v.x - v.L / 2, v.y + v.D / 2); o.push('<rect data-vol="' + v._i + '" x="' + a[0] + '" y="' + a[1] + '" width="' + (v.L * s).toFixed(1) + '" height="' + (v.D * s).toFixed(1) + '" fill="' + fillC + '" stroke="' + st + '" stroke-width="' + Math.max(1.5, Wt * s).toFixed(1) + '" style="cursor:move"/>'); }
     else { const a = P(v.x, v.y); o.push('<ellipse data-vol="' + v._i + '" cx="' + a[0] + '" cy="' + a[1] + '" rx="' + (v.L / 2 * s).toFixed(1) + '" ry="' + (v.D / 2 * s).toFixed(1) + '" fill="' + fillC + '" stroke="' + st + '" stroke-width="' + Math.max(1.5, Wt * s).toFixed(1) + '" style="cursor:move"/>'); }
     /* openings: a gap in the wall line, a door's swing */
@@ -26496,10 +26499,11 @@ function vmPlanSVG(vm, w, opts) {
       hit([A, B], VMT('Platform — ', 'Plataforma — ') + tMove); ends(E.a || 0, (E.a || 0) + (E.w || 3), (E.d || 2.2) / 2); depthDot((E.a || 0) + (E.w || 3) / 2, E.d || 2.2);
       (E.stairs || []).forEach(S => vmDeckStair(vm, v, E, S).treads.forEach(t => { const a = P(Math.min(t.p[0], t.q[0]), Math.max(t.p[1], t.q[1])), b = P(Math.max(t.p[0], t.q[0]), Math.min(t.p[1], t.q[1]));
         o.push('<rect x="' + a[0] + '" y="' + a[1] + '" width="' + (+b[0] - +a[0]).toFixed(1) + '" height="' + (+b[1] - +a[1]).toFixed(1) + '" fill="none" stroke="#6E4B2E" stroke-width="1"/>'); })); }
-    if (E.t === 'oven') { const r = E.r || 0.9, p = P(...at((E.pos || 0.5) * len, r * 0.6)); o.push('<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + (r * s).toFixed(1) + '" fill="#E7DFD0" stroke="#3A3530" stroke-width="1.5"/>'); }
+    if (E.t === 'oven') { const r = E.r || 0.9, p = P(...at((E.pos || 0.5) * len, r * 0.6)); o.push('<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + (r * s).toFixed(1) + '" fill="#E7DFD0" stroke="#3A3530" stroke-width="1.5"/>');
+      const cu = (E.pos || 0.5) * len; hit([P(...at(cu - r, r * 1.6)), P(...at(cu + r, 0))], VMT('Projecting oven — ', 'Forno saliente — ') + tMove); depthDot(cu, r * 1.6); }
   }));
   /* rooms */
-  (opts.rooms || []).forEach((q, i) => { const a = P(q.x - q.w / 2, q.y + q.d / 2);
+  (opts.rooms || []).map((q, i) => [q, i]).sort((A, B) => B[0].w * B[0].d - A[0].w * A[0].d).forEach(([q, i]) => { const a = P(q.x - q.w / 2, q.y + q.d / 2);
     o.push('<rect data-room="' + i + '" x="' + a[0] + '" y="' + a[1] + '" width="' + (q.w * s).toFixed(1) + '" height="' + (q.d * s).toFixed(1) + '" fill="' + (q.bad ? 'rgba(217,140,140,.35)' : 'rgba(127,179,163,.28)') + '" stroke="' + (q === VM_ROOMSEL ? '#B5772A' : q.bad ? '#B55' : '#4E8A78') + '" stroke-width="' + (q === VM_ROOMSEL ? 3 : 1) + '"' + (q === VM_ROOMSEL ? ' stroke-dasharray="6 3"' : '') + ' style="cursor:move"/>');
     if (q.wc && VM_WC[q.wc]) o.push(vmWcSVG(q, P, s));
     /* name and area kept inside their room: the type shrinks to the room's width and height */
@@ -26508,9 +26512,12 @@ function vmPlanSVG(vm, w, opts) {
     const c = P(lx, ly), nm = VL(q.n), fs = Math.max(6, Math.min(10, (wcK && q.wc === 'bath' ? q.w - 0.7 : q.w) * s / Math.max(4, nm.length * 0.6), (wcK ? q.d - 0.7 : q.d) * s / 2.6));
     o.push('<text x="' + c[0] + '" y="' + (+c[1] - fs * 0.15).toFixed(1) + '" font-size="' + fs.toFixed(1) + '" text-anchor="middle" fill="#2E4A42" font-family="sans-serif" pointer-events="none">' + nm.replace(/&/g, '&amp;') + '</text>');
     o.push('<text x="' + c[0] + '" y="' + (+c[1] + fs * 1.05).toFixed(1) + '" font-size="' + (fs * 0.9).toFixed(1) + '" text-anchor="middle" fill="#2E4A42" font-family="sans-serif" pointer-events="none">' + fmt(vmRoomArea(vm, q), 1) + ' m²</text>');
-    const h2 = P(q.x + q.w / 2, q.y - q.d / 2); o.push('<rect data-roomsize="' + i + '" x="' + (+h2[0] - 5) + '" y="' + (+h2[1] - 5) + '" width="9" height="9" fill="#4E8A78" style="cursor:nwse-resize"/>'); });
+    /* a handle at each corner: dragged, the opposite corner stays */
+    [[-1, -1, 'nesw'], [1, -1, 'nwse'], [1, 1, 'nesw'], [-1, 1, 'nwse']].forEach(([sx, sy, cur], ci) => { const h2 = P(q.x + sx * q.w / 2, q.y + sy * q.d / 2);
+      o.push('<rect data-roomsize="' + i + ':' + ci + '" x="' + (+h2[0] - 6) + '" y="' + (+h2[1] - 6) + '" width="12" height="12" fill="#4E8A78" stroke="#fff" stroke-width="1.5" style="cursor:' + cur + '-resize"><title>' + VMT('Drag a corner to make the room larger or smaller', 'Arraste um canto para aumentar ou reduzir a divisão') + '</title></rect>'); }); });
   o.push(...elTop);
   o.push(...courtH);
+  o.push(...volH);
   /* the chimneys over the rooms, so they can always be picked and dragged */
   o.push(...chimTop);
   /* north and a scale bar of 5 m */
@@ -27588,7 +27595,7 @@ function buildModeller(host) {
     const elSpan = (E, v) => { const f = E.face || 'S', len = f === 'S' || f === 'N' ? v.L : v.D;
       if (E.t === 'deck') return { len, a:E.a || 0, b:(E.a || 0) + (E.w || 3) };
       if (E.t === 'stair') { const u0 = (E.pos || 0) * len; return { len, a:u0, b:u0 + (E.w || 1.1) }; }
-      const w = E.w || 4, c = (E.pos === undefined ? 0.5 : E.pos) * len; return { len, a:c - w / 2, b:c + w / 2 }; };
+      const w = E.t === 'oven' ? 2 * (E.r || 0.9) : (E.w || 4), c = (E.pos === undefined ? 0.5 : E.pos) * len; return { len, a:c - w / 2, b:c + w / 2 }; };
     /* a stair's upper door — the first door or varandim above the ground on its wall, at its landing — goes where the stair goes */
     const stairDoor = (E, v) => { const f = E.face || 'S', len = f === 'S' || f === 'N' ? v.L : v.D, u0 = (E.pos || 0) * len, lw = E.landing ? 1.2 : (E.w || 1.1);
       const ds = (v.open[f] || []).filter(q => q.fl >= 1 && q.t !== 'w').map(q => ({ q, c:q.pos * len })).filter(o => o.c >= u0 - 0.6 && o.c <= u0 + lw + 0.6).sort((a, b) => a.q.fl - b.q.fl);
@@ -27618,7 +27625,8 @@ function buildModeller(host) {
       const t = ev.target, p = pt(ev), M = vm(), rooms = R.V.rooms.filter(q => q.fl === fl);
       if (t.dataset.court !== undefined) { const c = M.court, ci = +t.dataset.court, sx = ci === 1 || ci === 2 ? 1 : -1, sy = ci >= 2 ? 1 : -1;
         drag = { kind:'court', c, p, fx:c.x - sx * c.L / 2, fy:c.y - sy * c.D / 2, cx:c.x + sx * c.L / 2, cy:c.y + sy * c.D / 2 }; }
-      else if (t.dataset.roomsize !== undefined) drag = { kind:'size', q:rooms[+t.dataset.roomsize], p, w0:rooms[+t.dataset.roomsize].w, d0:rooms[+t.dataset.roomsize].d };
+      else if (t.dataset.roomsize !== undefined) { const [ri, ci] = t.dataset.roomsize.split(':').map(Number), q = rooms[ri], sx = ci === 1 || ci === 2 ? 1 : -1, sy = ci >= 2 ? 1 : -1;
+        if (q) { VM_ROOMSEL = q; drag = { kind:'size', q, p, fx:q.x - sx * q.w / 2, fy:q.y - sy * q.d / 2, cx:q.x + sx * q.w / 2, cy:q.y + sy * q.d / 2 }; } }
       else if (t.dataset.room !== undefined) { const q = rooms[+t.dataset.room]; VM_ROOMSEL = q; VM_OPSEL = null; drag = { kind:'room', q, p, x0:q.x, y0:q.y };
         if (!drag.moved) { const PLs = vmPlanSVG(vm(), 520, { sel:VM_SEL, fl, rooms:R.V.rooms.filter(r => r.fl === fl) }); svg.innerHTML = PLs.svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, ''); } }
       else if (t.dataset.chim !== undefined) { const E = (M.els || [])[+t.dataset.chim]; if (E) drag = { kind:'chim', E, p }; }
@@ -27630,6 +27638,8 @@ function buildModeller(host) {
         if (E && v) { const W = elWall(p, v, E.face || 'S'), sp = elSpan(E, v); drag = { kind:'el', E, v, p, off:W.u - sp.a, door:E.t === 'stair' ? stairDoor(E, v) : null }; } }
       else if (t.dataset.elw !== undefined) { const [i, k] = t.dataset.elw.split(':'), E = (M.els || [])[+i], v = E && M.vols[E.vol || 0];
         if (E && v) { const sp = elSpan(E, v); drag = { kind:'elw', E, v, p, end:+k, a:sp.a, b:sp.b }; } }
+      else if (t.dataset.volsize !== undefined) { const [vi, ci] = t.dataset.volsize.split(':').map(Number), v = M.vols[vi], sx = ci === 1 || ci === 2 ? 1 : -1, sy = ci >= 2 ? 1 : -1;
+        if (v) drag = { kind:'vsize', v, p, fx:v.x - sx * v.L / 2, fy:v.y - sy * v.D / 2, cx:v.x + sx * v.L / 2, cy:v.y + sy * v.D / 2 }; }
       else if (t.dataset.vol !== undefined) { const i = +t.dataset.vol, v = M.vols[i]; VM_SEL = i; drag = { kind:'vol', v, p, x0:v.x, y0:v.y }; }
       if (drag) { svg.setPointerCapture(ev.pointerId); ev.preventDefault(); }
     });
@@ -27637,13 +27647,18 @@ function buildModeller(host) {
       if (!drag) return;
       const p = pt(ev); if (Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) > 3) drag.moved = true; if (!drag.moved) return;
       const dx = Math.round((p[0] - drag.p[0]) / PL.s * 4) / 4, dy = -Math.round((p[1] - drag.p[1]) / PL.s * 4) / 4;
+      const fdx = Math.round((p[0] - drag.p[0]) / PL.s * 20) / 20, fdy = -Math.round((p[1] - drag.p[1]) / PL.s * 20) / 20;   // 5 cm steps
       if (drag.kind === 'op') { const W = wallAt(p, drag.vi, drag.f); if (W) { const len = drag.f === 'S' || drag.f === 'N' ? drag.v.L : drag.v.D; drag.op.pos = +clamp(W.t, drag.op.w / 2 / len + 0.02, 1 - drag.op.w / 2 / len - 0.02).toFixed(3); } }
       else if (drag.kind === 'vol') { drag.v.x = drag.x0 + dx; drag.v.y = drag.y0 + dy; }
       else if (drag.kind === 'chim') { /* the chimney goes where the student puts it: anywhere inside a body, onto another body as well */
         const [wx, wy] = toW(p), vols = vm().vols, inside = vols.findIndex(v => v.kind === 'rect' ? Math.abs(wx - v.x) <= v.L / 2 && Math.abs(wy - v.y) <= v.D / 2 : Math.hypot((wx - v.x) / (v.L / 2), (wy - v.y) / (v.D / 2)) <= 1);
         const vi = inside >= 0 ? inside : (drag.E.vol || 0), v = vols[vi]; drag.E.vol = vi;
         drag.E.u = +clamp((wx - (v.x - v.L / 2)) / v.L, 0.05, 0.95).toFixed(3); drag.E.v = +clamp((wy - (v.y - v.D / 2)) / v.D, 0.05, 0.95).toFixed(3); }
-      else if (drag.kind === 'room') { drag.q.x = drag.x0 + dx; drag.q.y = drag.y0 + dy; }
+      else if (drag.kind === 'room') { drag.q.x = +(drag.x0 + fdx).toFixed(3); drag.q.y = +(drag.y0 + fdy).toFixed(3); }
+      else if (drag.kind === 'vsize') { const v = drag.v, nx = drag.cx + fdx, ny = drag.cy + fdy;   /* the opposite corner stays; a body keeps at least 2 m a side */
+        if (Math.abs(nx - drag.fx) >= 2) { v.L = +Math.abs(nx - drag.fx).toFixed(2); v.x = +((nx + drag.fx) / 2).toFixed(3); }
+        if (Math.abs(ny - drag.fy) >= 2) { v.D = +Math.abs(ny - drag.fy).toFixed(2); v.y = +((ny + drag.fy) / 2).toFixed(3); }
+        toast(VMT('Body ', 'Corpo ') + fmt(v.L, 2) + ' × ' + fmt(v.D, 2) + ' m'); }
       else if (drag.kind === 'el') { const E = drag.E, v = drag.v, cur = E.face || 'S', [wx, wy] = toW(p), x0 = v.x - v.L / 2, y0 = v.y - v.D / 2, x1 = x0 + v.L, y1 = y0 + v.D;
         /* it stays on its face while the pointer is inside the body or in front of that face; only past the corner does it turn */
         const inFront = cur === 'S' ? wy < y0 + 1 : cur === 'N' ? wy > y1 - 1 : cur === 'E' ? wx > x1 - 1 : wx < x0 + 1, inside = wx > x0 && wx < x1 && wy > y0 && wy < y1;   // 1 m past the corner before it turns
@@ -27667,13 +27682,17 @@ function buildModeller(host) {
         if (E.t === 'varanda' && E.kind === 'reentrante') E.d = r5(clamp(-out, 0.6, Math.max(0.6, Math.min(4, (f === 'S' || f === 'N' ? v.D : v.L) - 1))));
         else if (E.t === 'varanda') E.d = r5(clamp(out, 0.3, 3));
         else if (E.t === 'deck') E.d = r5(clamp(out, 0.6, 8));
+        else if (E.t === 'oven') E.r = r5(clamp(out / 1.6, 0.4, 2));
         else E.d = r5(clamp(out, 1, 6));
-        toast(VMT('Depth ', 'Profundidade ') + fmt(E.d, 2) + ' m'); }
+        if (E.t === 'oven') toast(VMT('Radius ', 'Raio ') + fmt(E.r, 2) + ' m'); else toast(VMT('Depth ', 'Profundidade ') + fmt(E.d, 2) + ' m'); }
       else if (drag.kind === 'ist') { const [wx, wy] = toW(p), v = vm().vols[drag.E.vol || 0];
         if (v) { drag.E.u = +clamp((wx - (v.x - v.L / 2)) / v.L, 0.05, 0.95).toFixed(3); drag.E.v = +clamp((wy - (v.y - v.D / 2)) / v.D, 0.05, 0.95).toFixed(3); } }
       else if (drag.kind === 'court') { /* the opposite corner stays; the yard keeps at least 2 m a side */
         const nx = drag.cx + dx, ny = drag.cy + dy, c = drag.c; if (Math.abs(nx - drag.fx) >= 2) { c.L = Math.abs(nx - drag.fx); c.x = (nx + drag.fx) / 2; } if (Math.abs(ny - drag.fy) >= 2) { c.D = Math.abs(ny - drag.fy); c.y = (ny + drag.fy) / 2; } }
-      else { drag.q.w = Math.max(1, drag.w0 + dx); drag.q.d = Math.max(1, drag.d0 - dy); }
+      else if (drag.kind === 'size') { const q = drag.q, nx = drag.cx + fdx, ny = drag.cy + fdy;   /* the opposite corner stays; a room keeps at least 0.8 m a side */
+        if (Math.abs(nx - drag.fx) >= 0.8) { q.w = +Math.abs(nx - drag.fx).toFixed(2); q.x = +((nx + drag.fx) / 2).toFixed(3); }
+        if (Math.abs(ny - drag.fy) >= 0.8) { q.d = +Math.abs(ny - drag.fy).toFixed(2); q.y = +((ny + drag.fy) / 2).toFixed(3); }
+        toast(VMT('Room ', 'Divisão ') + fmt(q.w, 2) + ' × ' + fmt(q.d, 2) + ' m'); }
       const PL2 = vmPlanSVG(vm(), 520, { sel:VM_SEL, fl, rooms:(vmRoomChecks(vm(), R.V.rooms), R.V.rooms.filter(q => q.fl === fl)) });
       svg.innerHTML = PL2.svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
     });
@@ -32890,6 +32909,7 @@ $$('#langsel button').forEach(b =>
 Object.assign(STATIC_PT, {
   brandsub: 'Desenho Bioclimático',
   btnReload: 'Mudar de local',
+  footV2: "Esta é a versão 2, em desenvolvimento. A versão 1 continua onde estava: <a href=\"https://ncorticos.github.io/architecture-advisor-pt/\">ncorticos.github.io/architecture-advisor-pt</a>; um estudo guardado numa abre na outra.",
   btnInstall: "Instalar app",
   footInstall: "Para a usar como app: no Chrome ou no Edge, o ícone de instalação na barra de endereço; no Android, menu ⋮ → Instalar app; no iPhone ou iPad, Safari → Partilhar → Adicionar ao ecrã principal.",
   setupTitle: 'Onde vai construir, e em que clima?',
