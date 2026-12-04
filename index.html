@@ -8393,50 +8393,60 @@ function buildEnvironment(host) {
 }
 
 /* ---- the Site optimum for Portugal: Olgyay adapted ----------------------
-   Olgyay's anchors (1963) are New York, Phoenix, Miami and Minneapolis;
-   none is Portuguese, and his hot-arid Phoenix is not the Portuguese Csa,
-   whose winters are wet and still ask for heat. For the two Portuguese
-   Köppen classes the optimum is this application's teaching adaptation,
-   set against the regional houses the Inquérito à Arquitectura Popular em
-   Portugal (1961) and Oliveira & Galhano (1992) record — the single-storey
-   house of the south that grows in length, the house on two floors of the
-   north:
-   · Csa: one storey; 1:1.6 where the year is continental (Alentejo,
-     Ribatejo, Beira Baixa, the Douro and the Terra Quente), 1:1.3 where the
-     sea tempers it (Lisbon, Setúbal, the islands). Continentality is read
-     from the site's own normals as the annual range of the monthly means:
-     13 K or less maritime, 14 K or more continental, in proportion between.
-   · The Algarve keeps 1:1.3 and one storey, and its reading points to the
-     region's own house: small, compact, flat roofs and patios.
-   · Csb: two storeys; 1:1.3 on the mild coast, 1:1.1 in the cold interior
-     (Terra Fria, Beira Alta, Serra da Estrela), read as the coldest month's
-     mean: 9 °C or more mild, 5 °C or less cold, in proportion between.
-   · The Csb of the south-west coast (Alentejo Litoral, the Algarve's west)
-     owes its letter to a cool summer; its winter is the mildest on the
-     mainland and its house the southern one: 1:1.3, one storey.
-   Orientation keeps Olgyay's figures: the main facade 20° (Csa) or 17°
-   (Csb) east of south. Null outside Csa and Csb. */
-function ptOptimum(code, tMonths, nuts) {
-  if (code !== 'Csa' && code !== 'Csb') return null;
-  const Tc = Math.min(...tMonths), A = Math.max(...tMonths) - Tc;
-  const base = { pt:true, A, Tc };
-  if (code === 'Csa') {
-    if (nuts === 'Algarve') return Object.assign(base, { az:160, r:1.3, fl:1, type:'algarve' });
-    const s = clamp(A - 13, 0, 1);
-    return Object.assign(base, { az:160, r:+(1.3 + 0.3 * s).toFixed(2), fl:1, type:s >= 0.5 ? 'csa-cont' : 'csa-mar' });
-  }
-  if (nuts === 'Alentejo Litoral' || nuts === 'Algarve') return Object.assign(base, { az:163, r:1.3, fl:1, type:'csb-south' });
-  const c = clamp((9 - Tc) / 4, 0, 1);
-  return Object.assign(base, { az:163, r:+(1.3 - 0.2 * c).toFixed(2), fl:2, type:c >= 0.5 ? 'csb-cold' : 'csb-mild' });
+   Olgyay's anchors (1963) are New York, Phoenix, Miami and Minneapolis; none is Portuguese. On the mainland the optimum is the
+   course's rule, drawn on the divide between the Atlantic north and the Mediterranean south along the Cordilheira Central
+   (Orlando Ribeiro, Portugal, o Mediterrâneo e o Atlântico, 1945) and on Olgyay's own proportions, 1:1.6 temperate, 1:1.1 cool:
+   · South of the line from the Serra de Montejunto to the Serra da Estrela — carried on south-west to the sea north of Sintra
+     and, past the Estrela, east along the Sistema Central to the border: one storey, 1:1.6, the long sides north and south.
+   · North of it, on the coast: two storeys, the plan squarer step by step northwards, 1:1.6 at the line to 1:1.1 in the Minho
+     (180 km north of the line, at Viana do Castelo).
+   · North of it, inland: two storeys on a square plan.
+   · Coast and interior by the distance to the sea: within 30 km the coast's figure, from 70 km the interior's, in step between.
+   · The Azores and Madeira: the regional model this site would build (islOptimum).
+   Orientation keeps Olgyay's figures: the main facade 20° east of south south of the line, 17° north of it. Outside Portugal,
+   null: Olgyay's own anchors by Köppen class. */
+const PT_LINE = { M:[39.176, -9.057], E:[40.322, -7.613] };   // Serra de Montejunto, Serra da Estrela (Torre)
+/** The west coast from the line to the Minho, lat/lon, every 20–40 km — enough for a 30–70 km band. */
+const PT_COAST = [[38.87, -9.47], [38.963, -9.418], [39.36, -9.41], [39.51, -9.14], [39.60, -9.075], [39.76, -9.03], [40.15, -8.87], [40.46, -8.80],
+  [40.62, -8.75], [41.00, -8.645], [41.15, -8.68], [41.35, -8.75], [41.53, -8.79], [41.69, -8.85], [41.87, -8.87]];
+/** A plane in km about the middle of the mainland. */
+const ptKm = (lat, lon) => [(lon + 8) * 85.6, (lat - 39.75) * 110.6];
+/** Signed distance from the Montejunto–Estrela line, km: north of it positive. */
+function ptLineKm(lat, lon) {
+  if (lon > PT_LINE.E[1]) return (lat - PT_LINE.E[0]) * 110.6;   // past the Estrela the Sistema Central runs east
+  const a = ptKm(...PT_LINE.M), b = ptKm(...PT_LINE.E), p = ptKm(lat, lon), u = [b[0] - a[0], b[1] - a[1]];
+  return (u[0] * (p[1] - a[1]) - u[1] * (p[0] - a[0])) / Math.hypot(u[0], u[1]);
 }
+/** Distance from the west coast between the line and the Minho, km. */
+function ptSeaKm(lat, lon) {
+  const p = ptKm(lat, lon); let best = Infinity;
+  for (let i = 0; i + 1 < PT_COAST.length; i++) {
+    const a = ptKm(...PT_COAST[i]), b = ptKm(...PT_COAST[i + 1]), d = [b[0] - a[0], b[1] - a[1]];
+    const t = clamp(((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]), 0, 1);
+    best = Math.min(best, Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]));
+  }
+  return best;
+}
+function ptOptimum(code, tMonths, nuts, S) {
+  S = S || STATE.site;
+  if (!S || !isFinite(S.lat) || !isFinite(S.lon)) return null;
+  const main = isMainland(S) || (typeof inPortugal === 'function' && inPortugal(S.lat, S.lon) && S.lon > -9.6 && S.lat > 36.9);
+  if (!main) return null;
+  const Tc = Math.min(...tMonths), A = Math.max(...tMonths) - Tc, dN = ptLineKm(S.lat, S.lon);
+  const base = { pt:true, geo:true, A, Tc, dN };
+  if (dN <= 0) return Object.assign(base, { az:160, r:1.6, fl:1, type:'pt-south' });
+  const sea = ptSeaKm(S.lat, S.lon), w = clamp((sea - 30) / 40, 0, 1), tc = clamp(dN / 180, 0, 1);
+  const r = (1.6 - 0.5 * tc) * (1 - w) + 1.0 * w;
+  return Object.assign(base, { sea, w, tc, az:163, r:+r.toFixed(2), fl:2, type:w >= 0.5 ? 'pt-north-int' : 'pt-north-coast' });
+}
+/** Where the optimum was read, in a line: the side of the line and, north of it, the distance to the sea. */
+const ptWhere = OI => OI.dN <= 0 ? fmt(-OI.dN, 0) + ' km ' + t('south of the Montejunto–Estrela line')
+  : fmt(OI.dN, 0) + ' km ' + t('north of the Montejunto–Estrela line') + ' · ' + fmt(OI.sea, 0) + ' km ' + t('from the sea');
 /** What each Portuguese type of the optimum asks for, in a line. */
 const PT_TYPE = {
-  'csa-cont':'Csa continental — a long single-storey house',
-  'csa-mar':'Csa maritime — a single-storey house, less elongated',
-  'algarve':'Algarve — the region’s small, compact single-storey house',
-  'csb-mild':'Csb mild — a compact house on two storeys',
-  'csb-cold':'Csb cold interior — a squarer house on two storeys',
-  'csb-south':'Csb of the south-west coast — the southern single-storey house' };
+  'pt-south':'South of the Montejunto–Estrela line — one storey, 1:1.6, east–west',
+  'pt-north-coast':'North of the line, on the coast — two storeys, squarer towards the Minho',
+  'pt-north-int':'North of the line, inland — two storeys on a square plan' };
 
 function buildSite(host) {
   const S = STATE.site, C = STATE.clim, K = C.k;
@@ -8466,18 +8476,19 @@ function buildSite(host) {
   const info = right.appendChild(el('div', { class:'sidegrp' }));     // the readings
   const props = right.appendChild(el('div', { class:'sidegrp' }));   // wall colour
   const stick = () => benchStage(stage);
-  /* Csa and Csb take the optimum adapted to Portugal (ptOptimum); other
-     classes interpolate Olgyay's own anchors. */
-  const OI = vernOptimum(C) || ptOptimum(K.code, C.t, S.nuts) || ({
+  /* Portugal takes the course's optimum (ptOptimum; the islands their regional model, islOptimum);
+     elsewhere the Köppen class interpolates Olgyay's own anchors. */
+  const OI = vernOptimum(C) || islOptimum(C) || ptOptimum(K.code, C.t, S.nuts, S) || ({
                Cfb:{ az:170, r:1.4 }, Cfa:{ az:170, r:1.4 }, Csc:{ az:170, r:1.4 },
                BSk:{ az:160, r:1.3 }, BSh:{ az:160, r:1.3 } }[K.code] || { az:163, r:1.4 });
-  const OPT_NAME = OI.vern ? 'Popular model' : OI.pt ? 'Optimum for Portugal' : 'Olgyay optimum';
+  const OPT_NAME = OI.isl ? 'Regional model' : OI.vern ? 'Popular model' : OI.pt ? 'Optimum for Portugal' : 'Olgyay optimum';
   host.appendChild(section('Plan geometry — stretch it, turn it',
-    OI.vern ? VL({ en:'The solid plan is yours; the green dashed plan is the popular model —', pt:'A planta a cheio é a sua; a planta verde a tracejado é o modelo popular —' }) + ' ' + t(PT_TYPE[OI.type])
+    OI.isl ? VL({ en:'The solid plan is yours; the green dashed plan is the regional model —', pt:'A planta a cheio é a sua; a planta verde a tracejado é o modelo regional —' }) + ' ' + t(PT_TYPE[OI.type])
+    : OI.vern ? VL({ en:'The solid plan is yours; the green dashed plan is the popular model —', pt:'A planta a cheio é a sua; a planta verde a tracejado é o modelo popular —' }) + ' ' + t(PT_TYPE[OI.type])
     : OI.pt ? t('The solid plan is yours; the green dashed plan is the optimum for Portugal —') + ' ' + t(PT_TYPE[OI.type])
           : t('The solid plan is yours; the green dashed plan is the Olgyay optimum for') + ' ' + K.code));
   host.appendChild(hint('ori-lab',
-    'Olgyay put the most sun on the facade in the underheated period and the least in the overheated one: New York–New Jersey came out <b>17° east of south</b>, Phoenix <b>25° east of south</b>, heat weighted four-to-one (1963, p. 58). For form, the square is never the optimum, north–south elongation is worse than the square, and the optimum always lies somewhere along east–west — 1:1.6 adopted for New York, 1:1.3 for Phoenix (p. 88), with east–west elongation “definitely desirable” in the temperate zone (p. 90). Outside Portugal’s two classes the green form interpolates those anchors for <b>%1</b>; in Csa and Csb it follows the adaptation to Portugal set out below. Stretch and turn yours against it.',
+    'Olgyay put the most sun on the facade in the underheated period and the least in the overheated one: New York–New Jersey came out <b>17° east of south</b>, Phoenix <b>25° east of south</b>, heat weighted four-to-one (1963, p. 58). For form, the square is never the optimum, north–south elongation is worse than the square, and the optimum always lies somewhere along east–west — 1:1.6 adopted for New York, 1:1.3 for Phoenix (p. 88), with east–west elongation “definitely desirable” in the temperate zone (p. 90). Outside Portugal the green form interpolates those anchors for <b>%1</b>; in Portugal it follows the course’s rule set out below, which makes the square the optimum inland north of the Montejunto–Estrela line. Stretch and turn yours against it.',
     [K.code]));
 
   if (lat < 0) OI.az = (180 + OI.az) % 360;   // southern hemisphere: mirror to east of north
@@ -8515,9 +8526,10 @@ function buildSite(host) {
     const dev = circDev(G.rot, OI.az);
     const ori = Math.max(0, 100 - dev * (100 / 90));
     const prox = Math.max(0, 1 - Math.abs(labRatio() - OI.r) / 1.5);
-    const k = { ew:1, diag:0.8, sq:0.6, ns:0.4 }[formClass()];
+    /* square plans are discounted only where the optimum is elongated: north of the line, inland, the square is the optimum */
+    const k = { ew:1, diag:0.8, sq:OI.r < 1.3 ? 1 : 0.6, ns:0.4 }[formClass()];
     const form = 100 * prox * k;
-    /* where the climate asks for storeys (Csa: one; Csb: two), they weigh a fifth:
+    /* where the optimum asks for storeys (in Portugal: one south of the Montejunto–Estrela line, two north of it), they weigh a fifth:
        full marks on the number asked, 60 one above it, none below it */
     if (OI.fl) {
       const st = G.fl === OI.fl ? 100 : G.fl > OI.fl ? 60 : 0;
@@ -8847,9 +8859,11 @@ function buildSite(host) {
     if (dev <= 10) { pillOri.className = 'pill ok'; pillOri.textContent = t(OI.pt ? 'At the optimum' : 'At the Olgyay optimum'); }
     else if (dev <= 25) { pillOri.className = 'pill empty'; pillOri.textContent = t('Close — nudge it east of south'); }
     else { pillOri.className = 'pill bad'; pillOri.textContent = t('Far from the optimum — follow the green normal'); }
-    if (fc === 'ew' && Math.abs(r - OI.r) <= 0.35) { pillForm.className = 'pill ok'; pillForm.textContent = t('East–west near 1 : ') + fmt(OI.r, 1); }
+    if (fc === 'sq' && OI.r < 1.3) { pillForm.className = 'pill ok'; pillForm.textContent = t('Compact, near 1 : ') + fmt(OI.r, 1); }
+    else if (fc === 'ew' && Math.abs(r - OI.r) <= 0.35) { pillForm.className = 'pill ok'; pillForm.textContent = t('East–west near 1 : ') + fmt(OI.r, 1); }
     else if (fc === 'ns') { pillForm.className = 'pill bad'; pillForm.textContent = t('North–south — the least efficient'); }
-    else if (fc === 'sq') { pillForm.className = 'pill empty'; pillForm.textContent = t('Square — never the optimum'); }
+    else if (fc === 'sq') { pillForm.className = 'pill empty'; pillForm.textContent = t('Square — this site asks for a plan stretched east–west'); }
+    else if (fc === 'ew' && r > OI.r) { pillForm.className = 'pill empty'; pillForm.textContent = t('East–west, longer than this site asks — square it toward 1 : ') + fmt(OI.r, 1); }
     else if (fc === 'ew') { pillForm.className = 'pill empty'; pillForm.textContent = t('East–west — stretch toward 1 : ') + fmt(OI.r, 1); }
     else { pillForm.className = 'pill empty'; pillForm.textContent = t('Diagonal — settle the long axis east–west'); }
     pillFl.style.display = OI.fl ? '' : 'none';
@@ -9486,11 +9500,12 @@ function buildSite(host) {
       return csvRows([['Parameter', 'Value'],
       ['Student length (m)', +G.L.toFixed(1)], ['Student depth (m)', +G.D.toFixed(1)],
       ['Student main facade azimuth (°)', +G.rot.toFixed(0)],
-      ['Optimum rule', OI.vern ? 'Popular model: ' + PT_TYPE[OI.type] : OI.pt ? 'Olgyay adapted to Portugal: ' + PT_TYPE[OI.type] : 'Olgyay (1963), ' + K.code],
+      ['Optimum rule', OI.isl ? 'Regional model: ' + PT_TYPE[OI.type] : OI.vern ? 'Popular model: ' + PT_TYPE[OI.type] : OI.pt ? 'Olgyay adapted to Portugal: ' + PT_TYPE[OI.type] : 'Olgyay (1963), ' + K.code],
       ['Optimum azimuth (°)', +OI.az.toFixed(0)],
       ['Optimum elongation (long:short)', +OI.r.toFixed(2)],
-      ...(OI.pt ? [['Annual range of the monthly means (K)', +OI.A.toFixed(1)], ['Coldest month mean (°C)', +OI.Tc.toFixed(1)]] : []),
-      ['Storeys the climate asks for', OI.fl || 'any'], ['Student storeys', G.fl],
+      ...(OI.geo ? [['Distance north of the Montejunto–Estrela line (km; south negative)', +OI.dN.toFixed(0)]].concat(OI.dN > 0 ? [['Distance from the sea (km)', +OI.sea.toFixed(0)]] : [])
+        : OI.pt ? [['Annual range of the monthly means (K)', +OI.A.toFixed(1)], ['Coldest month mean (°C)', +OI.Tc.toFixed(1)]] : []),
+      ['Storeys the optimum asks for', OI.fl || 'any'], ['Student storeys', G.fl],
       ['Envelope per floor area (m²/m²)', +(labFF().A / (planOf().area * G.fl)).toFixed(2)],
       ['Deviation (°)', +circDev(G.rot, OI.az).toFixed(0)],
       [OI.pt ? 'Optimum fit (0–100)' : 'Olgyay fit (0–100)', labScore().total],
@@ -9724,9 +9739,10 @@ function buildSite(host) {
   optGrp.appendChild(el('div', { class:'gh', text:'Optimum' }));
   optGrp.appendChild(el('div', { class:'rgroup' }, [snap]));
   /* the rule the optimum follows, and the site's own figures it read */
-  optGrp.appendChild(el('div', { class:'hint', html:(OI.vern ? '<b>' + VL({ en:'Popular model', pt:'Modelo popular' }) + '</b> · ' + t(PT_TYPE[OI.type]) : OI.pt ? '<b>' + t('Olgyay adapted to Portugal') + '</b> · ' + t(PT_TYPE[OI.type]) : '<b>' + t('Olgyay (1963)') + '</b> · ' + K.code)
-    + ' — 1 : ' + fmt(OI.r, 2) + (OI.fl ? ' · ' + t(OI.fl === 1 ? 'one storey' : 'two storeys') : '') + ' · ' + fmt(Math.abs(180 - OI.az), 0) + '° ' + t('east of south')
-    + (OI.pt ? '<br>' + t('annual range') + ' ' + fmt(OI.A, 1) + ' K · ' + t('coldest month') + ' ' + fmt(OI.Tc, 1) + ' °C' : '') }));
+  optGrp.appendChild(el('div', { class:'hint', html:(OI.isl ? '<b>' + VL({ en:'Regional model', pt:'Modelo regional' }) + '</b> · ' + t(PT_TYPE[OI.type]) : OI.vern ? '<b>' + VL({ en:'Popular model', pt:'Modelo popular' }) + '</b> · ' + t(PT_TYPE[OI.type]) : OI.pt ? '<b>' + t('Olgyay adapted to Portugal') + '</b> · ' + t(PT_TYPE[OI.type]) : '<b>' + t('Olgyay (1963)') + '</b> · ' + K.code)
+    + ' — 1 : ' + fmt(OI.r, 2) + (OI.fl ? ' · ' + t(OI.fl === 1 ? 'one storey' : 'two storeys') : '') + ' · '
+    + (Math.abs(180 - OI.az) < 0.5 ? t('facing south') : fmt(Math.abs(180 - OI.az), 0) + '° ' + t(OI.az < 180 ? 'east of south' : 'west of south'))
+    + (OI.geo ? '<br>' + ptWhere(OI) : OI.pt && !OI.vern ? '<br>' + t('annual range') + ' ' + fmt(OI.A, 1) + ' K · ' + t('coldest month') + ' ' + fmt(OI.Tc, 1) + ' °C' : '') }));
   rail.appendChild(el('div', { class:'keys', text:t('Drag the black points on the model: a corner stretches the bar, the break’s point sizes a wing or carves a recess (a U has one on each leg and one in the middle of its court), the patio’s corner point opens it wider or deeper and its centre point moves it, a balcony’s round point slides it along the walls and round the corners, its square point sizes it.') }));
   syncFormTools();
   /* the readings, under the model: what each decision does, in words */
@@ -9749,18 +9765,18 @@ function buildSite(host) {
   host.appendChild(hint('site-balc',
     '<b>Balconies</b>, up to six, each on a wall of the outline. <b>Projecting</b>: a slab at the floor of its storey with a 1.0 m parapet round its free edges — from the first floor up, since on the ground floor it would be a terrace; to the storey below it is an overhang, and Openings and Shadowing counts it as one over the windows it spans. <b>Recessed</b>: a loggia, the storey’s box cut back from the wall — on the ground floor, a porch. Its window moves to its back wall, and its ceiling and sides shade it: Openings and Shadowing counts an overhang at the ceiling and a fin at each closed side. The volume changes too: a loggia leaves the heated volume, and its sides, ceiling and floor become envelope where the building continues past them, so the <b>Form factor</b> rises; a projecting balcony leaves both untouched, though its slab is a thermal bridge the form factor does not see. On the model, a balcony’s <b>round point</b> slides it along the wall nearest the pointer — past a corner it moves to the next wall, and near either end it snaps flush into the corner — and its <b>square point</b> sets its width along the wall and its depth off it. In a corner the wall turns away from, a projecting balcony wraps it as an L, as deep on both faces, and a loggia opens onto both. The rail sets the same: projecting or recessed, one floor or all of them, the wall it faces, a side or either corner, width and depth. A loggia keeps at least 1.5 m of building behind it; a projecting balcony keeps 0.3 m clear of any wall it faces. Every 3D view draws them, and the CAD export writes them — slabs, parapets, and each loggia cut into walls, floor and roof.'));
   host.appendChild(hint('ori-score',
-    'The badge is a didactic index, not an energy prediction: 60 % orientation — full marks on the green normal, zero at 90° off — plus 40 % form — closeness to the 1:X elongation, discounted for square, diagonal and north–south plans. Where the climate asks for a number of storeys (Csa: one; Csb: two) the weights become 50 % orientation, 30 % form and 20 % storeys — full marks on the number asked, 60 above it, none below — so the wrong number cannot reach 100. Two plans can share a score and behave differently; read it with the pills.'));
+    'The badge is a didactic index, not an energy prediction: 60 % orientation — full marks on the green normal, zero at 90° off — plus 40 % form — closeness to the 1:X elongation, discounted for diagonal and north–south plans, and for square ones where the optimum is elongated. Where the climate asks for a number of storeys (in Portugal: one south of the Montejunto–Estrela line, two north of it) the weights become 50 % orientation, 30 % form and 20 % storeys — full marks on the number asked, 60 above it, none below — so the wrong number cannot reach 100. Two plans can share a score and behave differently; read it with the pills.'));
   host.appendChild(hint('ori-height',
-    'The two boxes extrude the plan — floors above ground times an editable floor height. The sun below it is driven, not decorative: pick 21 December, 20 March or 21 June, drag the solar hour — or press play — and the shadow follows the trajectory, long and northern in the December morning, short and tight at the June noon. The December noon shadow stays the governing case for spacing. Height moves the fit badge only where the climate asks for a number of storeys (Csa: one; Csb: two); elsewhere the badge knows orientation and plan form alone.'));
-  if (OI.pt && !OI.vern) host.appendChild(hint('site-pt',
-    '<b>Olgyay adapted to Portugal.</b> Olgyay’s four anchors — New York, Phoenix, Miami, Minneapolis — include no Portuguese climate, and his hot-arid Phoenix is not the Portuguese Csa, whose winters are wet and still ask for heat. In Csa and Csb the green form follows this application’s adaptation instead, set against the regional houses recorded by the <i>Inquérito à Arquitectura Popular em Portugal</i> (1961) and by Oliveira &amp; Galhano (1992): the single-storey house of the south, which grew in length rather than in height, and the house on two floors of the north. <b>Csa</b> asks for one storey: 1:1.6 where the year is continental — the Alentejo, the Ribatejo, Beira Baixa, the Douro and the Terra Quente — and 1:1.3 where the sea tempers it — Lisbon, Setúbal, the islands. The <b>Algarve</b> keeps 1:1.3 and one storey, and points to the region’s own house: small, compact, with flat roofs (açoteias) and patios — the patio on the left opens one. <b>Csb</b> asks for two storeys and grows squarer as the winter hardens: 1:1.3 on the mild coast, 1:1.1 in the cold interior — the Terra Fria, Beira Alta, Serra da Estrela. The Csb of the south-west coast — the Alentejo coast and the Algarve’s west — owes its letter to a cool summer; its winter is the mildest on the mainland and its house the southern one, so it keeps 1:1.3 and one storey. Continental and maritime are read from this site’s own normals, as the annual range of the monthly means (13 K or less maritime, 14 K or more continental), and the winter as the coldest month’s mean (9 °C or more mild, 5 °C or less cold); between the limits the proportion moves in step. Here: <b>%1</b> — range %2 K, coldest month %3 °C, so 1:%4. The classes follow IPMA’s reading of Köppen for the mainland: Csa south of the Montejunto–Estrela ridge and in the inner Douro valley, Csb to the north and on the west coasts of the Alentejo and the Algarve. The proportions and storeys are this application’s teaching values, read from the pattern of those surveys — neither a regulation nor figures printed in them. One tension to keep in view: the traditional house of Trás-os-Montes, the Terra Quente included, stands on two floors — animals and stores below, the dwelling above — for reasons of the farm and the winter that a thermal optimum does not weigh. Orientation keeps Olgyay’s figures: the main facade 20° east of south in Csa, 17° in Csb.',
-    [t(PT_TYPE[OI.type]), fmt(OI.A, 1), fmt(OI.Tc, 1), fmt(OI.r, 2)]));
-  if (OI.fl === 1) host.appendChild(hint('site-storey1',
-    'In <b>%1</b> the optimum stands on one storey. The southern house grew in length, not in height: one floor keeps every room on the ground and within reach of cross-ventilation, and a long east–west bar gives each room a south wall for the low winter sun and short ends to the low east and west sun of summer. <b>Snap to the optimum for Portugal</b> keeps your floor area and lays it out on one storey; the green volume shows it. A second storey is not wrong — it halves the roof and the footprint — but it gives up the plan’s reach to the south, so the badge holds it at 60 for storeys.',
-    [K.code]));
-  else if (OI.fl) host.appendChild(hint('site-storeys',
-    'In <b>%1</b> the optimum stands on two storeys, on a squarer plan than the south’s. The compactness a heating-led climate asks for is found in section as well as in plan — the same floor area on two storeys stands on half the footprint, with half the roof and half the ground floor to lose heat through, against more wall: for the 96 m² starting bar, 15 to 20 % less envelope per square metre of floor (3.9 to 3.1 m²/m² under a 41° pitched roof, 3.3 to 2.8 under a flat one). The <b>Form factor</b> divides by volume and counts a pitched roof’s attic as heated, so under a steep roof it can hide that gain; the CSV gives the envelope per floor area. <b>Snap to the optimum for Portugal</b> keeps your floor area and re-cuts it onto two storeys; the green volume shows the optimum at that height. A third storey adds stairs, catches more wind and throws a longer winter shadow on its neighbours, so it earns less than two.',
-    [K.code]));
+    'The two boxes extrude the plan — floors above ground times an editable floor height. The sun below it is driven, not decorative: pick 21 December, 20 March or 21 June, drag the solar hour — or press play — and the shadow follows the trajectory, long and northern in the December morning, short and tight at the June noon. The December noon shadow stays the governing case for spacing. Height moves the fit badge only where the climate asks for a number of storeys (in Portugal: one south of the Montejunto–Estrela line, two north of it); elsewhere the badge knows orientation and plan form alone.'));
+  if (OI.geo) host.appendChild(hint('site-pt',
+    '<b>Olgyay adapted to Portugal.</b> Olgyay’s four anchors — New York, Phoenix, Miami, Minneapolis — include no Portuguese climate. On the mainland the green form follows the course’s rule instead, drawn on the divide between the Atlantic north and the Mediterranean south along the Cordilheira Central (Orlando Ribeiro, <i>Portugal, o Mediterrâneo e o Atlântico</i>, 1945) and on Olgyay’s own proportions: 1:1.6 for the temperate zone, 1:1.1 for the cool. <b>South of the line from the Serra de Montejunto to the Serra da Estrela</b> — carried on south-west to the sea north of Sintra and, past the Estrela, east along the Sistema Central to the border — the house stands on <b>one storey, 1:1.6</b>, its long sides facing north and south: the Algarve, the Alentejo, the Ribatejo, Lisbon and Beira Baixa. <b>North of the line, on the coast</b>, it rises to <b>two storeys</b> and grows squarer step by step northwards, from 1:1.6 at the line to <b>1:1.1 in the Minho</b>. <b>North of the line, inland</b> — Trás-os-Montes, the Douro, the Beira Alta — it stands on <b>two storeys on a square plan</b>. Coast and interior are read from the distance to the sea: within 30 km the coast’s figure, from 70 km the interior’s, in step between. <b>The Azores and Madeira</b> take the proportion and storeys of the regional model this site would build. Here: <b>%1</b> — %2, so 1:%3. These are the course’s teaching values, not a regulation. The square of the interior goes one step past Olgyay, who found 1:1.1 better than the square even in the cool zone; the difference is a tenth, and the badge gives a square plan there full marks for form. The line is a schematic divide, sharp where the climate changes gradually: a site a few kilometres either side of it may read the other figure. Orientation keeps Olgyay’s figures: the main facade 20° east of south south of the line, 17° north of it.',
+    [t(PT_TYPE[OI.type]), ptWhere(OI), fmt(OI.r, 2)]));
+  if (OI.fl === 1 && !OI.isl) host.appendChild(hint('site-storey1',
+    '<b>%1</b>, the optimum stands on one storey. The southern house grew in length, not in height: one floor keeps every room on the ground and within reach of cross-ventilation, and a long east–west bar gives each room a south wall for the low winter sun and short ends to the low east and west sun of summer. <b>Snap to the optimum for Portugal</b> keeps your floor area and lays it out on one storey; the green volume shows it. A second storey is not wrong — it halves the roof and the footprint — but it gives up the plan’s reach to the south, so the badge holds it at 60 for storeys.',
+    [OI.geo ? t('South of the Montejunto–Estrela line') : K.code]));
+  else if (OI.fl && !OI.isl) host.appendChild(hint('site-storeys',
+    '<b>%1</b>, the optimum stands on two storeys, on a squarer plan than the south’s. The compactness a heating-led climate asks for is found in section as well as in plan — the same floor area on two storeys stands on half the footprint, with half the roof and half the ground floor to lose heat through, against more wall: for the 96 m² starting bar, 15 to 20 % less envelope per square metre of floor (3.9 to 3.1 m²/m² under a 41° pitched roof, 3.3 to 2.8 under a flat one). The <b>Form factor</b> divides by volume and counts a pitched roof’s attic as heated, so under a steep roof it can hide that gain; the CSV gives the envelope per floor area. <b>Snap to the optimum for Portugal</b> keeps your floor area and re-cuts it onto two storeys; the green volume shows the optimum at that height. A third storey adds stairs, catches more wind and throws a longer winter shadow on its neighbours, so it earns less than two.',
+    [OI.geo ? t('North of the Montejunto–Estrela line') : K.code]));
   host.appendChild(hint('site-windows',
     'The windows on the model are the ones sized on <b>Openings and Shadowing</b> — the same width, sill and head, each set by its facade’s window-to-wall ratio — so turning the plan here turns them with it. Each blue tag names the way that window really faces once the plan is turned, then its width × height and the facade’s WWR; on Openings and Shadowing the facades keep the names they have with the main facade to the south. The rule to read them by: <b>the larger the window, the more it should face south; the smaller, the more it faces north</b> (north and south swap below the equator). South glass collects the low winter sun and is the easiest to shade from the high summer sun; north glass gives even, diffuse light but gains almost no winter sun while it loses heat (Lechner; Gonçalves &amp; Graça). <b>Window fit</b> reads it: every window counts as an arrow out of its facade, as long as the glass its WWR asks for, and the fit is 100 when their sum points due south, 50 east or west, 0 north. The sizes change on Openings and Shadowing; the plan’s turn, here, decides where they look. Openings and Shadowing draws each window as one strip on the ground floor, no wider than 92 % of its wall — on two or three floors the strips can reach that limit and look alike while their WWR, and the fit, still differ. On a broken plan every wall at least 1.5 m long carries its orientation’s window, sized from its own area, and the tag counts the windows facing that way with their widths; <b>Window fit</b> then adds all the glass of each orientation.'));
   host.appendChild(hint('site-sce-sol',
@@ -20670,6 +20686,16 @@ function vernRead() {
 function vernOptimum(C) {
   const R = vernRead();
   if (!R || !isPopular()) return null;
+  return vernOptimumOf(R, C);
+}
+/** On the Azores and Madeira the optimum is the regional model this site would build — its proportion, storeys and facing —
+    whatever the method of study. */
+function islOptimum(C) {
+  const R = vernRead();
+  if (!R || (R.reg.key !== 'azores' && R.reg.key !== 'madeira')) return null;
+  return Object.assign(vernOptimumOf(R, C), { isl:true });
+}
+function vernOptimumOf(R, C) {
   const m = R.T.model, Tc = Math.min(...C.t);
   return { pt:true, vern:true, A:Math.max(...C.t) - Tc, Tc, az:m.rot, r:+(m.L / m.D).toFixed(2), fl:m.fl, type:R.type };
 }
@@ -26881,7 +26907,7 @@ function vmVariantsBox(R, M, ref, cur, open, redraw) {
 /** The site's optimum by Olgyay (adapted to Portugal), the archetype and the student's model. */
 function vmOlgyay(R, vm) {
   const C = STATE.clim, K = C && C.k, code = K ? K.code : '';
-  const OI = (typeof ptOptimum === 'function' && C ? ptOptimum(code, C.t, STATE.site.nuts) : null) || ({ Cfb:{ az:170, r:1.4 }, Cfa:{ az:170, r:1.4 }, Csc:{ az:170, r:1.4 }, BSk:{ az:160, r:1.3 }, BSh:{ az:160, r:1.3 } }[code] || { az:163, r:1.4 });
+  const OI = (typeof ptOptimum === 'function' && C ? (islOptimum(C) || ptOptimum(code, C.t, STATE.site.nuts, STATE.site)) : null) || ({ Cfb:{ az:170, r:1.4 }, Cfa:{ az:170, r:1.4 }, Csc:{ az:170, r:1.4 }, BSk:{ az:160, r:1.3 }, BSh:{ az:160, r:1.3 } }[code] || { az:163, r:1.4 });
   const m = R.T.model, b = vmMetrics(vm);
   const rows = [
     [VMT('Proportion (long/short side)', 'Proporção (lado maior/menor)'), fmt(OI.r, 2), fmt(Math.max(m.L, m.D) / Math.min(m.L, m.D), 2), fmt(Math.max(b.ratio, 1 / b.ratio), 2)],
@@ -33195,6 +33221,18 @@ Object.assign(PT, {
   "Enter the normals": "Introduza as normais",
   /* the Site optimum for Portugal */
   "Optimum for Portugal": "Óptimo para Portugal",
+  "Regional model": "Modelo regional",
+  "South of the Montejunto–Estrela line — one storey, 1:1.6, east–west": "A sul da linha Montejunto–Estrela — um piso, 1:1,6, nascente–poente",
+  "North of the line, on the coast — two storeys, squarer towards the Minho": "A norte da linha, no litoral — dois pisos, mais quadrada para o Minho",
+  "North of the line, inland — two storeys on a square plan": "A norte da linha, no interior — dois pisos em planta quadrada",
+  "south of the Montejunto–Estrela line": "a sul da linha Montejunto–Estrela",
+  "north of the Montejunto–Estrela line": "a norte da linha Montejunto–Estrela",
+  "from the sea": "do mar",
+  "South of the Montejunto–Estrela line": "A sul da linha Montejunto–Estrela",
+  "North of the Montejunto–Estrela line": "A norte da linha Montejunto–Estrela",
+  "Compact, near 1 : ": "Compacta, perto de 1 : ",
+  "Square — this site asks for a plan stretched east–west": "Quadrada — este local pede uma planta alongada de nascente a poente",
+  "East–west, longer than this site asks — square it toward 1 : ": "Nascente–poente, mais comprida do que este local pede — aproxime de 1 : ",
   "Snap to the optimum for Portugal": "Acertar pelo óptimo para Portugal",
   "Snapped to the optimum for Portugal": "Acertado pelo óptimo para Portugal",
   "At the optimum": "No óptimo",
@@ -33213,6 +33251,8 @@ Object.assign(PT, {
   "compact, heavy mass": "compacta, massa pesada",
   "Orientation diagram": "Diagrama de orientação",
   "east of south": "a leste do sul",
+  "west of south": "a oeste do sul",
+  "facing south": "virada a sul",
   "annual range": "amplitude anual",
   "coldest month": "mês mais frio",
   "One storey — the single-storey house this climate asks for": "Um piso — a casa térrea que este clima pede",
@@ -34586,17 +34626,17 @@ Object.assign(PT_HINT, {
   'ori-form':
     'Eixo longo de nascente a poente, topos curtos a nascente e poente (Ching &amp; Shapiro; DeKay &amp; Brown): a fachada sul recolhe o Inverno, a norte dá luz difusa, e os dois topos que nenhuma pala consegue sombrear ficam curtos.',
   'ori-lab':
-    'Olgyay pôs o máximo sol na fachada no período subaquecido e o mínimo no sobreaquecido: Nova Iorque–Nova Jérsia deu <b>17° a leste do sul</b>, Phoenix <b>25° a leste do sul</b>, com o calor pesado quatro-para-um (1963, p. 58). Para a forma, o quadrado nunca é o óptimo, o alongamento norte–sul é pior que o quadrado, e o óptimo está sempre algures ao longo de nascente–poente — 1:1,6 adoptado para Nova Iorque, 1:1,3 para Phoenix (p. 88), sendo o alongamento nascente–poente “definitivamente desejável” na zona temperada (p. 90). Fora das duas classes portuguesas a forma verde interpola essas âncoras para <b>%1</b>; em Csa e Csb segue a adaptação a Portugal exposta abaixo. Estique e rode a sua contra ela.',
+    'Olgyay pôs o máximo sol na fachada no período subaquecido e o mínimo no sobreaquecido: Nova Iorque–Nova Jérsia deu <b>17° a leste do sul</b>, Phoenix <b>25° a leste do sul</b>, com o calor pesado quatro-para-um (1963, p. 58). Para a forma, o quadrado nunca é o óptimo, o alongamento norte–sul é pior que o quadrado, e o óptimo está sempre algures ao longo de nascente–poente — 1:1,6 adoptado para Nova Iorque, 1:1,3 para Phoenix (p. 88), sendo o alongamento nascente–poente “definitivamente desejável” na zona temperada (p. 90). Fora de Portugal a forma verde interpola essas âncoras para <b>%1</b>; em Portugal segue a regra da disciplina exposta abaixo, que faz do quadrado o óptimo no interior a norte da linha Montejunto–Estrela. Estique e rode a sua contra ela.',
   'ori-score':
-    'A nota é um índice didáctico, não uma previsão energética: 60 % orientação — nota máxima sobre a normal verde, zero a 90° de desvio — mais 40 % forma — proximidade do alongamento 1:X, com desconto para plantas quadradas, diagonais e norte–sul. Onde o clima pede um número de pisos (Csa: um; Csb: dois), os pesos passam a 50 % orientação, 30 % forma e 20 % pisos — nota máxima no número pedido, 60 acima dele, nenhuma abaixo — pelo que o número errado não chega a 100. Duas plantas podem partilhar a nota e comportar-se de modo diferente; leia-a com as pastilhas.',
+    'A nota é um índice didáctico, não uma previsão energética: 60 % orientação — nota máxima sobre a normal verde, zero a 90° de desvio — mais 40 % forma — proximidade do alongamento 1:X, com desconto para plantas diagonais e norte–sul, e para as quadradas onde o óptimo é alongado. Onde o clima pede um número de pisos (em Portugal: um a sul da linha Montejunto–Estrela, dois a norte dela), os pesos passam a 50 % orientação, 30 % forma e 20 % pisos — nota máxima no número pedido, 60 acima dele, nenhuma abaixo — pelo que o número errado não chega a 100. Duas plantas podem partilhar a nota e comportar-se de modo diferente; leia-a com as pastilhas.',
   'ori-height':
-    'As duas caixas extrudem a planta — pisos acima do solo vezes uma altura de piso editável. O sol abaixo é comandado, não decorativo: escolha 21 de Dezembro, 20 de Março ou 21 de Junho, arraste a hora solar — ou carregue em reproduzir — e a sombra segue a trajectória, longa e para norte na manhã de Dezembro, curta e contida no meio-dia de Junho. A sombra do meio-dia de Dezembro continua a ser o caso condicionante para afastamentos. A altura só move a nota de ajuste onde o clima pede um número de pisos (Csa: um; Csb: dois); nos restantes a nota conhece apenas a orientação e a forma da planta.',
+    'As duas caixas extrudem a planta — pisos acima do solo vezes uma altura de piso editável. O sol abaixo é comandado, não decorativo: escolha 21 de Dezembro, 20 de Março ou 21 de Junho, arraste a hora solar — ou carregue em reproduzir — e a sombra segue a trajectória, longa e para norte na manhã de Dezembro, curta e contida no meio-dia de Junho. A sombra do meio-dia de Dezembro continua a ser o caso condicionante para afastamentos. A altura só move a nota de ajuste onde o clima pede um número de pisos (em Portugal: um a sul da linha Montejunto–Estrela, dois a norte dela); nos restantes a nota conhece apenas a orientação e a forma da planta.',
   'site-storeys':
-    'Em <b>%1</b> o óptimo assenta em dois pisos, numa planta mais quadrada do que a do sul. A compacidade que um clima de aquecimento pede encontra-se no corte tanto quanto na planta — a mesma área de pavimento em dois pisos assenta em metade da implantação, com metade da cobertura e metade do pavimento térreo por onde perder calor, contra mais parede: para a barra inicial de 96 m², menos 15 a 20 % de envolvente por metro quadrado de pavimento (3,9 para 3,1 m²/m² sob uma cobertura inclinada de 41°, 3,3 para 2,8 sob uma plana). O <b>Factor de forma</b> divide pelo volume e conta o desvão de uma cobertura inclinada como aquecido, pelo que sob uma cobertura íngreme pode esconder esse ganho; o CSV dá a envolvente por área de pavimento. <b>Acertar pelo óptimo para Portugal</b> mantém a sua área de pavimento e recorta-a em dois pisos; o volume verde mostra o óptimo a essa altura. Um terceiro piso acrescenta escadas, apanha mais vento e lança uma sombra de Inverno mais longa sobre os vizinhos, pelo que vale menos do que dois.',
+    '<b>%1</b>, o óptimo assenta em dois pisos, numa planta mais quadrada do que a do sul. A compacidade que um clima de aquecimento pede encontra-se no corte tanto quanto na planta — a mesma área de pavimento em dois pisos assenta em metade da implantação, com metade da cobertura e metade do pavimento térreo por onde perder calor, contra mais parede: para a barra inicial de 96 m², menos 15 a 20 % de envolvente por metro quadrado de pavimento (3,9 para 3,1 m²/m² sob uma cobertura inclinada de 41°, 3,3 para 2,8 sob uma plana). O <b>Factor de forma</b> divide pelo volume e conta o desvão de uma cobertura inclinada como aquecido, pelo que sob uma cobertura íngreme pode esconder esse ganho; o CSV dá a envolvente por área de pavimento. <b>Acertar pelo óptimo para Portugal</b> mantém a sua área de pavimento e recorta-a em dois pisos; o volume verde mostra o óptimo a essa altura. Um terceiro piso acrescenta escadas, apanha mais vento e lança uma sombra de Inverno mais longa sobre os vizinhos, pelo que vale menos do que dois.',
   'site-storey1':
-    'Em <b>%1</b> o óptimo assenta num só piso. A casa do sul cresceu em comprimento, não em altura: um piso mantém todos os compartimentos sobre o terreno e ao alcance da ventilação cruzada, e uma barra comprida de nascente a poente dá a cada compartimento uma parede a sul para o sol baixo de Inverno e topos curtos ao sol baixo de nascente e de poente do Verão. <b>Acertar pelo óptimo para Portugal</b> mantém a sua área de pavimento e dispõe-na num só piso; o volume verde mostra-o. Um segundo piso não está errado — reduz a metade a cobertura e a implantação — mas perde o alcance da planta a sul, pelo que a nota o deixa em 60 nos pisos.',
+    '<b>%1</b>, o óptimo assenta num só piso. A casa do sul cresceu em comprimento, não em altura: um piso mantém todos os compartimentos sobre o terreno e ao alcance da ventilação cruzada, e uma barra comprida de nascente a poente dá a cada compartimento uma parede a sul para o sol baixo de Inverno e topos curtos ao sol baixo de nascente e de poente do Verão. <b>Acertar pelo óptimo para Portugal</b> mantém a sua área de pavimento e dispõe-na num só piso; o volume verde mostra-o. Um segundo piso não está errado — reduz a metade a cobertura e a implantação — mas perde o alcance da planta a sul, pelo que a nota o deixa em 60 nos pisos.',
   'site-pt':
-    '<b>Olgyay adaptado a Portugal.</b> As quatro âncoras de Olgyay — Nova Iorque, Phoenix, Miami, Minneapolis — não incluem nenhum clima português, e a sua Phoenix quente e árida não é o Csa português, cujos Invernos são húmidos e ainda pedem aquecimento. Em Csa e Csb a forma verde segue antes a adaptação desta aplicação, confrontada com as casas regionais registadas pelo <i>Inquérito à Arquitectura Popular em Portugal</i> (1961) e por Oliveira &amp; Galhano (1992): a casa térrea do sul, que cresceu em comprimento e não em altura, e a casa de dois pisos do norte. O <b>Csa</b> pede um piso: 1:1,6 onde o ano é continental — o Alentejo, o Ribatejo, a Beira Baixa, o Douro e a Terra Quente — e 1:1,3 onde o mar o tempera — Lisboa, Setúbal, as ilhas. O <b>Algarve</b> mantém 1:1,3 e um piso, e remete para a casa da própria região: pequena, compacta, com açoteias e pátios — o pátio, à esquerda, abre um. O <b>Csb</b> pede dois pisos e torna-se mais quadrado à medida que o Inverno endurece: 1:1,3 no litoral ameno, 1:1,1 no interior frio — a Terra Fria, a Beira Alta, a Serra da Estrela. O Csb da costa sudoeste — a costa alentejana e o oeste do Algarve — deve a letra a um Verão fresco; o seu Inverno é o mais ameno do continente e a sua casa é a do sul, pelo que mantém 1:1,3 e um piso. Continental e marítimo lêem-se nas normais deste local, como a amplitude anual das médias mensais (13 K ou menos marítimo, 14 K ou mais continental), e o Inverno como a média do mês mais frio (9 °C ou mais ameno, 5 °C ou menos frio); entre os limites a proporção acompanha. Aqui: <b>%1</b> — amplitude %2 K, mês mais frio %3 °C, logo 1:%4. As classes seguem a leitura de Köppen do IPMA para o continente: Csa a sul do sistema Montejunto–Estrela e no vale interior do Douro, Csb a norte e nas costas ocidentais do Alentejo e do Algarve. As proporções e os pisos são valores didácticos desta aplicação, lidos no padrão desses levantamentos — nem regulamento nem números impressos neles. Uma tensão a ter presente: a casa tradicional de Trás-os-Montes, Terra Quente incluída, assenta em dois pisos — animais e arrumos em baixo, a habitação em cima — por razões da lavoura e do Inverno que um óptimo térmico não pesa. A orientação mantém os números de Olgyay: a fachada principal 20° a leste do sul em Csa, 17° em Csb.',
+    '<b>Olgyay adaptado a Portugal.</b> As quatro âncoras de Olgyay — Nova Iorque, Phoenix, Miami, Minneapolis — não incluem nenhum clima português. No continente a forma verde segue antes a regra da disciplina, assente na divisão entre o Norte atlântico e o Sul mediterrâneo pela Cordilheira Central (Orlando Ribeiro, <i>Portugal, o Mediterrâneo e o Atlântico</i>, 1945) e nas proporções do próprio Olgyay: 1:1,6 para a zona temperada, 1:1,1 para a fria. <b>A sul da linha que une a Serra de Montejunto à Serra da Estrela</b> — prolongada para sudoeste até ao mar a norte de Sintra e, para lá da Estrela, para nascente pelo Sistema Central até à fronteira — a casa tem <b>um piso, 1:1,6</b>, com as fachadas longas a norte e a sul: o Algarve, o Alentejo, o Ribatejo, Lisboa e a Beira Baixa. <b>A norte da linha, no litoral</b>, sobe a <b>dois pisos</b> e vai ficando mais quadrada para norte, de 1:1,6 junto à linha até <b>1:1,1 no Minho</b>. <b>A norte da linha, no interior</b> — Trás-os-Montes, o Douro, a Beira Alta — tem <b>dois pisos em planta quadrada</b>. Litoral e interior lêem-se pela distância ao mar: até 30 km o valor do litoral, a partir de 70 km o do interior, em proporção entre os dois. <b>Os Açores e a Madeira</b> tomam a proporção e os pisos do modelo regional que este local construiria. Aqui: <b>%1</b> — %2, logo 1:%3. São valores didácticos da disciplina, não um regulamento. O quadrado do interior vai um passo além de Olgyay, que achou 1:1,1 melhor do que o quadrado mesmo na zona fria; a diferença é de um décimo, e a nota dá ali à planta quadrada a pontuação máxima de forma. A linha é uma divisão esquemática, nítida onde o clima muda aos poucos: um local a poucos quilómetros de qualquer dos lados pode ler o outro valor. A orientação mantém os números de Olgyay: a fachada principal 20° a leste do sul a sul da linha, 17° a norte dela.',
   'site-albedo':
     'A cor das paredes decide quanto do sol a envolvente absorve. Os acabamentos seguem as três classes de cor da regulamentação térmica portuguesa — clara α 0,4, média 0,5, escura 0,8 (RCCTE, Quadro V.5, retomado no REH pelo Despacho n.º 15793-K/2013) — e o albedo indicado é a parte reflectida, 1 − α. A cor é uma decisão de Verão: o REH só conta o sol absorvido pelas paredes opacas na estação de arrefecimento, e as superfícies claras são o conselho corrente para climas quentes (Lechner; Gonçalves &amp; Graça). Por isso o <b>Ajuste do albedo</b> pesa cada degrau acima da classe clara pelo verão deste local — de Junho a Setembro a média é aqui de <b>%1 °C</b>, um verão <b>%2</b> — sem peso a 17 °C ou menos e com peso total a 23 °C ou mais. A caixa abaixo dá o próprio albedo e nomeia o verão contra o qual é lido. Dentro de cada classe a regulamentação dá um só valor; uma caiação fresca reflecte mais do que uma tinta creme. As faixas de cor 80/50 são cortes didácticos desta aplicação. As paredes tomam a cor em todas as vistas 3D; a cobertura mantém o seu acabamento.',
   'roof-score':
