@@ -25493,7 +25493,7 @@ function vmFitOpenings(vm) {
 function vmDedupeEls(vm) {
   const seen = {}, els = vm.els || [];
   for (let i = els.length - 1; i >= 0; i--) {
-    const e = els[i]; if (e.t !== 'stair' && e.t !== 'varanda') continue;
+    const e = els[i]; if ((e.t !== 'stair' && e.t !== 'varanda') || e.multi) continue;   // each house of a row its own stair and balcony
     const key = e.t + ':' + (e.vol || 0) + ':' + (e.face || 'S') + ':' + (e.t === 'varanda' ? (e.kind === 'reentrante' ? 'r' : '') + (e.floor || 0) : '');
     if (seen[key]) els.splice(i, 1); else seen[key] = true;
   }
@@ -26145,13 +26145,15 @@ function vmStairSideRun(vm, v, f, s, w) {
 /** The run of a stair led to what it serves (vmStairTarget): its treads, landings and form, in its wall's frame. */
 function vmStairPlan(vm, v, E, T) {
   const f = E.face || 'S', len = f === 'S' || f === 'N' ? v.L : v.D, x0 = v.x - v.L / 2, y0 = v.y - v.D / 2, x1 = v.x + v.L / 2, y1 = v.y + v.D / 2;
-  const w = E.w || 1.1, tr = 0.28, zt = T.z, nn = Math.max(4, Math.round(zt / 0.19)), hs = i => zt * (1 - (i + 1) / (nn + 1)), R = nn * tr, treads = [];
+  const w = E.w || 1.1, tr = E.tread || 0.28, zt = T.z, nn = Math.max(4, Math.round(zt / (E.riser || 0.19))), hs = i => zt * (1 - (i + 1) / (nn + 1)), R = nn * tr, treads = [];
   const door = T.kind === 'door';
   let la = T.a, lb = T.b;
   /* before a door, a landing as wide as the door and a hand each side, a slab the store door below may open under */
   if (door) { const lw = Math.max(w, T.b - T.a + 0.3), cc = (T.a + T.b) / 2; la = clamp(cc - lw / 2, 0, Math.max(0, len - lw)); lb = la + lw;
     treads.push({ ua:la, ub:lb, da:0, db:w, h:zt, z0:zt - 0.2, landing:true, head:true }); }
-  const res = form => ({ treads, onGal:!door, turn:form !== 'one' && form !== 'perp', w, form, T, la, lb, iron:false });
+  /* a cast-iron stair: open treads, a door may stand under its higher end */
+  const res = form => { if (E.iron) treads.forEach(t => { if (t.z0 == null) t.z0 = t.h - 0.06; });
+    return { treads, onGal:!door, turn:form !== 'one' && form !== 'perp', w, form, T, la, lb, iron:!!E.iron }; };
   if (door && E.along === 'perp') { const cc = (la + lb) / 2;
     for (let i = 0; i < nn; i++) treads.push({ ua:cc - w / 2, ub:cc + w / 2, da:w + i * tr, db:w + (i + 1) * tr, h:hs(i) });
     return res('perp'); }
@@ -26353,6 +26355,12 @@ function vmElFaces(vm, vs) {
         const SR = vmStairRuns(vm, v, E, top);
         if (SR.iron) { const iron = '#45484C'; SR.treads.forEach(r => { const p = at(r.ua, r.da), q = at(r.ub, r.db), z = r.z0 || 0;
             box(Math.min(p[0], q[0]), Math.min(p[1], q[1]), z, Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1]), r.h - z, iron, o); });
+          /* a single flight of cast iron: its outer string and its handrail, from the foot to the top */
+          const run = SR.treads.filter(r => !r.landing);
+          if (SR.form === 'one' && run.length > 1) { const a = run[0], b = run[run.length - 1], ua = (a.ua + a.ub) / 2, ub2 = (b.ua + b.ub) / 2, dO = a.db;
+            push([[...at(ua, dO), a.h - 0.28], [...at(ub2, dO), b.h - 0.28], [...at(ub2, dO), b.h + 0.01], [...at(ua, dO), a.h + 0.01]], iron, o);
+            push([[...at(ua, dO), a.h + 0.86], [...at(ub2, dO), b.h + 0.86], [...at(ub2, dO), b.h + 0.92], [...at(ua, dO), a.h + 0.92]], iron, o);
+            [a, b].forEach(r => { const q = at((r.ua + r.ub) / 2, dO); box(q[0] - 0.02, q[1] - 0.02, r.h, 0.04, 0.04, 0.88, iron, o); }); }
           /* the railing along the outer edge of each flight and landing */
           SR.treads.filter(r => r.landing).forEach(r => { const p = at(r.ua, r.db), q = at(r.ub, r.db); push([[p[0], p[1], r.h], [q[0], q[1], r.h], [q[0], q[1], r.h + 0.95], [p[0], p[1], r.h + 0.95]], 'rgba(40,42,46,.35)', o); }); }
         else SR.treads.forEach(r => boxUD(r.ua, r.ub, r.da, r.db, r.z0 || 0, r.h - (r.z0 || 0)));
@@ -26449,9 +26457,9 @@ function vmElFaces(vm, vs) {
       const dd = d;
       /* its floor and its rail: timber, or — where the sources say so — granite slabs */
       if (E.rail === 'slab') { bx(u0, u0 + w, 0, dd, z - 0.14, 0.14, stoneC); bx(u0, u0 + w, dd - 0.1, dd, z, 0.9, stoneC); }
-      else { bx(u0, u0 + w, 0, dd, z - 0.12, 0.12, wood);
-        quad(u0, u0 + w, dd, z, z + 0.95, 'rgba(110,80,50,.45)');
-        for (let t = 0; t <= w + 1e-6; t += Math.max(0.12, w / 18)) quad(u0 + t, u0 + t + 0.04, dd + 0.005, z, z + 0.95, '#5E4126'); }
+      else { bx(u0, u0 + w, 0, dd, z - 0.12, 0.12, E.iron ? stoneC : wood);
+        quad(u0, u0 + w, dd, z, z + 0.95, E.iron ? 'rgba(40,42,46,.28)' : 'rgba(110,80,50,.45)');
+        for (let t = 0; t <= w + 1e-6; t += Math.max(0.12, w / 18)) quad(u0 + t, u0 + t + 0.03, dd + 0.005, z, z + 0.95, E.iron ? '#45484C' : '#5E4126'); }
       /* what carries it (above), up to the roof carried on over it — or to its own lean-to roof */
       if (E.kind === 'corrida' && under) carry(zU(dd), dd);
       else if (E.kind === 'corrida') { carry(z + v.fh - 0.1, dd);
@@ -26657,9 +26665,15 @@ function vmCull(vm, F) {
   const G = new Map(), gOf = q => q.el === 'chimney' ? 'v' + q.ev + '.' + q.rr : q.el ? 'e' + q.ei + '.' + q.rr : q.vol !== undefined && !q.court ? 'v' + q.vol + '.' + q.rr : 'f' + q.k;
   F.forEach(q => { const g = gOf(q); if (!G.has(g)) G.set(g, []); G.get(g).push(q); });
   const rank = q => q.earth ? rank(q.host) + 0.01 : q.ground ? -1 : q.under ? -0.5 : q.nocull && q.thin ? 0.5 : q.el === 'chimney' ? 2 : q.par ? 1.5 : q.roof || q.top ? 1 : 0, out = [];
-  [...G.values()].map(A => { const pts = A.filter(q => q.el !== 'chimney').flatMap(q => q.P), lo = [0, 1, 2].map(j => Math.min(...pts.map(p => p[j]))), hi = [0, 1, 2].map(j => Math.max(...pts.map(p => p[j])));
-    return { A, k: A.length === 1 ? A[0].k : vmKey([lo, hi]) }; })
-    .sort((a, b) => a.k - b.k).forEach(g => g.A.sort((a, b) => rank(a) - rank(b) || a.k - b.k).forEach(q => out.push(q)));
+  const gs = [...G.entries()].map(([id, A]) => { const pts = A.filter(q => q.el !== 'chimney').flatMap(q => q.P), lo = [0, 1, 2].map(j => Math.min(...pts.map(p => p[j]))), hi = [0, 1, 2].map(j => Math.max(...pts.map(p => p[j])));
+    return { id, A, k: A.length === 1 ? A[0].k : vmKey([lo, hi]) }; });
+  /* what stands before a wall the eye sees — a stair, a varanda, a porch — is painted after its own body, however long that
+     body is: by the middles alone, a stair at the far end of a long front fell behind the wall it stands before */
+  const kOf = new Map(gs.map(g => [g.id, g.k])), ED = typeof vmElsDrawn === 'function' ? vmElsDrawn(vm) : (vm.els || []);
+  gs.forEach(g => { const q = g.A[0]; if (!q.el || q.el === 'chimney' || g.id[0] !== 'e') return; const E = ED[q.ei]; if (!E) return;
+    const nf = { S:[0, -1], N:[0, 1], E:[1, 0], W:[-1, 0] }[E.face || 'S']; if (!nf || nf[0] * VM_VIEW[0] + nf[1] * VM_VIEW[1] <= 0) return;
+    const kb = kOf.get('v' + q.ev + '.' + (q.rr || 0)); if (kb !== undefined && g.k < kb + 1e-4) g.k = kb + 1e-4; });
+  gs.sort((a, b) => a.k - b.k).forEach(g => g.A.sort((a, b) => rank(a) - rank(b) || a.k - b.k).forEach(q => out.push(q)));
   return out;
 }
 
@@ -28831,8 +28845,9 @@ Object.assign(VERN_SRC, {
     pt:'Um espaço mais ou menos regular no interior do quarteirão, rodeado de pequenas habitações que para ele se abrem (Teixeira). A partir de meados do século XIX as famílias atraídas pelas fábricas instalaram-se onde havia lugar — terrenos vagos, ruínas e pátios de palácios e conventos — primeiro em casas improvisadas pelas quais pagavam renda, depois em correntezas construídas para arrendar: dois pisos de fogos de cerca de 35 m² e três divisões, uma delas a cozinha, os de cima servidos por uma galeria exterior corrida e uma escada de pedra no topo. Um só fontanário no pátio para todos, latrinas comuns, sem esgoto. Contaram-se cerca de 739 pátios por volta de 1900, a par de 416 vilas.' };
   const at = x => +((x - 0.96) / 22.08).toFixed(3);
   const units = [];
-  for (let i = 0; i < 4; i++) units.push(D(at(6 * i + 1.6), 0.04, [{ door:true }, { door:true }]), W(at(6 * i + 4), 0.035, [{ on:true }, { on:true }]));
-  T.model = { L:24, D:6, fl:2, fh:2.8, rot:180, form:'rect', balc:19.6, balcAt:0.4167, roof:{ n:2, th:22, bei:0.3 },
+  /* the dwellings keep to the middle of the row: its two end bays belong to the stone stairs that climb to the gallery (BAG) */
+  for (let i = 0; i < 4; i++) units.push(D(at(5.4 + 3.75 * i), 0.04, [{ door:true }, { door:true }]), W(at(7.1 + 3.75 * i), 0.035, [{ on:true }, { on:true }]));
+  T.model = { L:24, D:6, fl:2, fh:2.8, rot:180, form:'rect', balc:15, balcAt:0.5, roof:{ n:2, th:22, bei:0.3 },
     open:{ S:vOpen(units, 0.3, 0.9, 1.9), N:vOpen([W(0.15, 0.03, [{ on:false }, { on:true }]), W(0.4, 0.03, [{ on:false }, { on:true }]), W(0.65, 0.03, [{ on:false }, { on:true }]), W(0.9, 0.03, [{ on:false }, { on:true }])], 0.05), E:{ wwr:0, units:vOff() }, W:{ wwr:0, units:vOff() } },
     render:{ en:'whitewash walls, tile roof, timber door', pt:'parede caiada, telha, porta de madeira' },
     walls:{ en:'rubble and brick, rendered and whitewashed; timber or iron gallery, stone stair', pt:'alvenaria e tijolo, rebocados e caiados; galeria de madeira ou ferro, escada de pedra' } };
@@ -28849,7 +28864,11 @@ Object.assign(VERN_SRC, {
     vWall({ en:'whitewash', pt:'caiada' }, ['whitewash', 'plaster'], 'PER')
   ];
   VM_OVR['pt-lisboa-patio'] = (vm, b) => { vm.court = { on:true, x:0, y:-b.D / 2 - 4, L:b.L, D:8, h:2.4, open:'N', gate:{ face:'S', pos:0.5, w:2 } };
-    vm.els = vm.els.filter(e => e.t !== 'chimney'); vm.els.push({ t:'varanda', vol:0, face:'S', kind:'corrida', pos:0.41, w:19.6, floor:1 }, { t:'stair', vol:0, face:'S', along:'par', pos:0.9, w:1.0, landing:false, porch:false }); };
+    /* «a continuous outside gallery, the yard's common landing, reached by stone stairs at the ends» (BAG): one up each end */
+    vm.els = vm.els.filter(e => e.t !== 'chimney' && e.t !== 'varanda' && e.t !== 'stair');
+    vm.els.push({ t:'varanda', vol:0, face:'S', kind:'corrida', pos:0.5, w:15, floor:1 },
+      { t:'stair', vol:0, face:'S', along:'par', pos:0.1, w:1.0, dir:-1, dirUser:true, landing:false, porch:false, multi:true },
+      { t:'stair', vol:0, face:'S', along:'par', pos:0.9, w:1.0, dir:1, dirUser:true, landing:false, porch:false, multi:true }); };
   const g = ARCH_BIB.find(x => x.r.pt === 'Portugal — inquéritos e sínteses');
   if (g) g.refs.push('Pereira, N. T. (1994). Pátios e vilas de Lisboa, 1870–1930: A promoção privada do alojamento operário. <i>Análise Social</i>, <i>29</i>(127), 509–524. https://revistas.rcaap.pt/analisesocial/article/view/40380',
     'Vieira, C. (2020). As habitações operárias em Lisboa, na segunda metade do século dezanove. <i>Cadernos do Arquivo Municipal</i>, 2.ª série, <i>13</i>.',
@@ -28874,7 +28893,10 @@ Object.assign(VERN_SRC, {
     summary:{ en:'From the 1880s, workers’ housing built as a whole by one promoter — an industrialist or a small investor — rather than occupied: rows (correntezas) of small two-storey houses, sometimes over a cellar, along a private street or yard closed to the city by a gate or a passage through a street building. Each house has its own door and its own two fronts, the street and a small yard behind; the upper floors are reached by outside stairs and balconies of cast iron. More than two hundred by 1902 and 416 at the turn of the century, mostly at the industrial edges; Pereira & Buarque name five forms of layout, the row along a street among them. Vila Berta (1908), two bands across its street, is the best known.',
       pt:'A partir da década de 1880, habitação operária construída de uma vez por um só promotor — um industrial ou um pequeno investidor — em vez de ocupada: correntezas de pequenas casas de dois pisos, por vezes sobre cave, ao longo de uma rua ou pátio privados, fechados à cidade por um portão ou por uma passagem sob um prédio da rua. Cada casa tem a sua porta e as suas duas frentes, a rua e um pequeno quintal atrás; os pisos de cima servem-se por escadas e varandas exteriores de ferro fundido. Mais de duzentas em 1902 e 416 na viragem do século, sobretudo nas margens industriais; Pereira & Buarque distinguem cinco formas de implantação, entre elas a correnteza ao longo de uma via. A Vila Berta (1908), duas bandas frente a frente na sua rua, é a mais conhecida.' },
     model:{ L:30, D:7, fl:2, fh:3.0, rot:180, form:'rect', roof:{ n:2, th:20, bei:0.3 },
-      open:{ S:vOpen([0, 1, 2, 3, 4].flatMap(i => [D(+(0.06 + i * 0.2).toFixed(3), 0.03, [{ door:true }, { door:true }]), W(+(0.14 + i * 0.2).toFixed(3), 0.035, [{ on:true }, { on:true }])]), 0.2, 0.9, 2.0),
+      /* each house (6 m): its door under the top of its iron stair, a window beside it; above, the door onto its balcony and a
+         window over the foot of the stair (VBE) */
+      open:{ S:vOpen([0, 1, 2, 3, 4].flatMap(i => [D(+((6 * i + 2.5) / 30).toFixed(4), 0.03, [{ door:true }, { on:false }]), W(+((6 * i + 0.8) / 30).toFixed(4), 0.035, [{ on:true }, { on:false }]),
+          D(+((6 * i + 1.5) / 30).toFixed(4), 0.03, [{ on:false }, { door:true }]), W(+((6 * i + 4.5) / 30).toFixed(4), 0.035, [{ on:false }, { on:true }])]), 0.2, 0.9, 2.0),
         N:vOpen([0, 1, 2, 3, 4].map(i => W(+(0.1 + i * 0.2).toFixed(3), 0.03, [{ on:true }, { on:true }])), 0.08), E:{ wwr:0, units:vOff() }, W:{ wwr:0, units:vOff() } },
       render:{ en:'plaster walls, tile roof, green door', pt:'parede rebocada, telha, porta verde' },
       walls:{ en:'rubble and brick, rendered and painted; cast-iron stairs and balconies', pt:'alvenaria e tijolo, rebocados e pintados; escadas e varandas de ferro fundido' } },
@@ -28891,10 +28913,12 @@ Object.assign(VERN_SRC, {
   VERN_DIST['pt-vila-operaria'] = ['Lisboa'];
   VM_OVR['pt-vila-operaria'] = (vm, b) => { vm.court = { on:true, x:0, y:-b.D / 2 - 3.5, L:b.L + 2, D:7, h:2.6, open:'N', gate:{ face:'W', pos:0.5, w:3 } };
     vm.els = vm.els.filter(e => e.t !== 'chimney');
-    /* the balcony stops short of the east end, by the room the stair needs to climb along the front to it — two flights side
-       by side, up one way and back (it never stands out square to the front) */
-    const nn = Math.max(4, Math.round(((b.raise || 0) + b.fh) / 0.19)), need = Math.ceil(nn / 2) * 0.28 + 0.9 + 0.4, gw = b.L - 1 - need;
-    vm.els.push({ t:'varanda', vol:0, face:'S', kind:'sacada', pos:+((1 + gw / 2) / b.L).toFixed(4), w:+gw.toFixed(2), floor:1 }, { t:'stair', vol:0, face:'S', along:'par', pos:0.92, w:0.9, landing:false, porch:false });
+    /* «each house its own door, a window beside it, and the upper floor reached by an outside cast-iron stair and balcony» (VBE):
+       a balcony before each upper door, its stair climbing along the front to it from over the house's own door */
+    vm.els = vm.els.filter(e => e.t !== 'varanda' && e.t !== 'stair');
+    const hH = b.L / 5;
+    for (let i = 0; i < 5; i++) vm.els.push({ t:'varanda', vol:0, face:'S', kind:'sacada', pos:+((i * hH + 1.5 * hH / 6) / b.L).toFixed(4), w:1.3, d:0.6, floor:1, iron:true, multi:true },
+      { t:'stair', vol:0, face:'S', along:'par', pos:+((i * hH + 2 * hH / 6) / b.L).toFixed(4), w:0.8, dir:1, dirUser:true, iron:true, tread:0.24, riser:0.21, landing:false, porch:false, multi:true });
     /* five houses side by side, each a kitchen and a sala below, two bedrooms above (an inference: the sources give the type, not the plan) */
     const x0 = (b.x || 0) - b.L / 2, y = b.y || 0, hw = b.L / 5, d = Math.max(1.5, b.D - 0.9), R = [];
     for (let i = 0; i < 5; i++) { const xa = x0 + i * hw, q = (n, k, fl) => R.push({ n, x:xa + (k + 0.5) * hw / 2, y, w:hw / 2 - 0.3, d, fl });
