@@ -22130,6 +22130,22 @@ Object.assign(MN_TYPES, {
       vRoofN(null, { en:'two slopes', pt:'duas águas' }, [2], 'NER'),
       vS('ventilation', { en:'Timber gallery on the front', pt:'Galeria de madeira na frente' }, { en:'yes', pt:'sim' }, () => vLatada() > 0, [true], 'NER', v => v ? '✓' : '—'),
       vWall({ en:'timber', pt:'madeira' }, ['timber'], 'NER')
+    ] },
+  'pt-avieiro-alv':{ region:'mainland',
+    name:{ en:'Avieiro house with a masonry part (Tagus)', pt:'Casa avieira com parte em alvenaria (Tejo)' },
+    where:{ en:'The Tagus banks — Palhota (Cartaxo)', pt:'As margens do Tejo — Palhota (Cartaxo)' },
+    summary:{ en:'The avieiro timber house on stakes with one part built in masonry: the kitchen, its hearth, and over it a heavy masonry chimney — which stands on the masonry, never on the timber alone. At Palhota every house was tiled, the kitchen inside, and all but one had a chimney of solid masonry.',
+      pt:'A casa avieira de madeira sobre estacas com uma parte construída em alvenaria: a cozinha, a lareira e, sobre ela, uma chaminé pesada de alvenaria — que assenta na alvenaria, nunca só na madeira. Na Palhota todas as casas eram de telha, com a cozinha dentro, e todas menos uma tinham chaminé de sólida alvenaria.' },
+    model:{ L:7, D:4, fl:1, fh:2.4, rot:180, form:'rect', raise:{ h:1.2, kind:'piers' }, roof:{ n:2, th:25, bei:0.3, porch:true },
+      open:{ S:vOpen([W(0.2, 0.25), D(0.5, 0.35), W(0.8, 0.25)], 0.12), N:{ wwr:0.02, units:vOff() }, E:{ wwr:0.02, units:vOff() }, W:{ wwr:0.02, units:vOff() } },
+      render:{ en:'timber walls, tile roof, blue door', pt:'paredes de madeira, telhado de telha, porta azul' }, paint:'#6E9CC4',
+      walls:{ en:'timber boards on a timber frame, raised on stakes; the kitchen in masonry', pt:'tábuas de madeira sobre estrutura de madeira, erguida em estacas; a cozinha em alvenaria' } },
+    feats:[
+      vFloors({ en:'1, on stakes', pt:'1, sobre estacas' }, 1, 1, 'NER'),
+      vRaise({ en:'on stakes above the flood line', pt:'sobre estacas acima da linha das cheias' }, 0.9, 1.2, 'NER'),
+      vRoofN(null, { en:'two slopes', pt:'duas águas' }, [2], 'NER'),
+      vS('ventilation', { en:'Timber gallery on the front', pt:'Galeria de madeira na frente' }, { en:'yes', pt:'sim' }, () => vLatada() > 0, [true], 'NER', v => v ? '✓' : '—'),
+      vWall({ en:'timber, the kitchen in masonry', pt:'madeira, a cozinha em alvenaria' }, ['timber'], 'NER')
     ] }
 });
 Object.assign(VERN_TYPES, MN_TYPES);
@@ -22163,7 +22179,7 @@ VERN_REGIONS.push({ key:'mainland', name:{ en:'Portuguese vernacular', pt:'Vern�
     else if (g === 'gandara' && S.nuts === 'Baixo Mondego' && S.lat > 40.25 && S.lat < 40.42 && S.lon < -8.62) cand = S.lon < -8.8 && alt < 15 ? ['pt-palheiro', 'pt-tocha', 'pt-gandara'] : ['pt-tocha', 'pt-gandara', 'pt-palheiro'];
     else if (g === 'gandara') cand = S.nuts === 'Pinhal Litoral' ? ['pt-alpendrada', 'pt-palheiro', 'pt-gandara'] : alt < 15 ? ['pt-palheiro', 'pt-gandara', 'pt-alpendrada'] : ['pt-gandara', 'pt-palheiro', 'pt-alpendrada'];
     else if (g === 'estremadura') cand = ['pt-saloia', 'pt-torreada', 'pt-saloia-corrida', 'pt-saloia-elementar'];
-    else if (g === 'ribatejo') cand = S.nuts === 'Médio Tejo' ? ['pt-rib-vila', 'pt-ribatejo', 'pt-pinhal'] : alt < 15 ? ['pt-ribatejo', 'pt-avieiro', 'pt-rib-vila'] : S.lat > 39.25 ? ['pt-rib-vila', 'pt-ribatejo', 'pt-avieiro'] : ['pt-ribatejo', 'pt-rib-vila', 'pt-avieiro'];
+    else if (g === 'ribatejo') cand = S.nuts === 'Médio Tejo' ? ['pt-rib-vila', 'pt-ribatejo', 'pt-pinhal'] : alt < 15 ? ['pt-ribatejo', 'pt-avieiro', 'pt-avieiro-alv', 'pt-rib-vila'] : S.lat > 39.25 ? ['pt-rib-vila', 'pt-ribatejo', 'pt-avieiro', 'pt-avieiro-alv'] : ['pt-ribatejo', 'pt-rib-vila', 'pt-avieiro', 'pt-avieiro-alv'];
     else if (g === 'setubal') cand = ['pt-setubal', 'pt-saloia', 'pt-alentejo'];
     /* the town house: two floors in the Marble Zone and the north, single storey beyond the Guadiana and in the south */
     else if (g === 'alentejo') cand = S.nuts === 'Baixo Alentejo' || S.nuts === 'Alentejo Litoral' ? ['pt-alentejo', 'pt-monte-patio', 'pt-ale-a1a', 'pt-ale-c1', 'pt-ale-b2', 'pt-povoado', 'pt-ale-d', 'pt-alg-taipa'] : ['pt-alentejo', 'pt-monte-patio', 'pt-povoado', 'pt-ale-a1a', 'pt-ale-b2', 'pt-ale-c1', 'pt-ale-d'];
@@ -22216,6 +22232,10 @@ vAdd('pt-alg-acoteia', [
   vI('visualization', { en:'White, with the platibandas, skirtings and frames painted blue or green.', pt:'Branco, com as platibandas, os rodapés e as guarnições pintados de azul ou de verde.' }, 'MOU')]);
 vAdd('pt-avieiro', [
   vI('site', { en:'Moutinho’s Casa de Madeira takes the same form on the Tagus, there called the «casa avieira».', pt:'A Casa de Madeira de Moutinho aparece com a mesma forma nas margens do Tejo, aí chamada «casa avieira».' }, 'MOU')]);
+vAdd('pt-avieiro-alv', [
+  vI('roof', { en:'Always two slopes; at Palhota every house tiled, with a solid masonry chimney but one.', pt:'Sempre duas águas; na Palhota todas de telha, e todas com chaminé de sólida alvenaria excepto uma.' }, 'NER'),
+  vI('ventilation', { en:'At Palhota the kitchen, with its fire, is inside the house; elsewhere on the Tagus it is outside, in a timber annex or under a small screen against the wind.', pt:'Na Palhota a cozinha, com o lume, é dentro de casa; noutros pontos do Tejo é fora, num anexo de madeira ou sob um pequeno abrigo contra o vento.' }, 'NER'),
+  vI('site', { en:'Inside (the Casa Típica of Escaroupim): the kitchen with its hearth lined in brick and filled with beaten earth.', pt:'Por dentro (a Casa Típica do Escaroupim): a cozinha com a lareira ladeada de tijolo e cheia de terra batida.' }, 'CSM')]);
 
 vAdd('pt-alentejo', [
   vI('site', { en:'Taipa raised in blocks of 0.50 m high, 1.60 m long and 0.50 m thick; three men made about twelve a day — four courses, 2 m of wall, on a good day; the better rammed, the slower.', pt:'Taipa erguida em taipais de 0,50 m de altura, 1,60 m de comprimento e 0,50 m de espessura; três homens faziam cerca de doze por dia — quatro fiadas, 2 m de parede, num bom dia; quanto mais devagar, mais bem batida.' }, 'FIA'),
@@ -22883,6 +22903,7 @@ vAdd('pt-avieiro', [
 ]);
 (() => { const g = ARCH_BIB.find(x => x.types && x.types.indexOf('pt-avieiro') >= 0) || ARCH_BIB.find(x => x.r.pt === 'Portugal — inquéritos e sínteses');
   if (g) { if (g.types && g.types.indexOf('pt-avieiro') < 0) g.types.push('pt-avieiro');
+    if (g.types && g.types.indexOf('pt-avieiro-alv') < 0) g.types.push('pt-avieiro-alv');
     g.refs.push('Andarilho. (2022, March 9). <i>Palhota, uma das mais bonitas aldeias avieiras</i>. https://andarilho.pt/2022/03/09/palhota-uma-das-mais-bonitas-aldeias-avieiras/',
       'Alma de Aventureiros. (n.d.). <i>Escaroupim e Palhota: Histórias de avieiros no Tejo</i>. https://almadeaventureiros.pt/ainda-existem-avieiros-no-tejo/',
       'Câmara Municipal de Salvaterra de Magos. (n.d.). <i>Casa típica avieira</i>. https://www.cm-salvaterrademagos.pt/concelho/aldeia-avieira-do-escaroupim/item/3622-casa-tipica-avieira',
@@ -24313,7 +24334,7 @@ const VERN_DIST = {
   'pt-moinho-rodizio':['Viseu', 'Aveiro', 'Castelo Branco', 'Bragança'], 'pt-alentejo':['Évora', 'Beja', 'Portalegre'],
   'pt-alg-taipa':['Faro'], 'pt-alg-acoteia':['Faro'], 'pt-alg-serra':['Faro'], 'pt-alg-trave':['Faro'], 'pt-alg-pescadores':['Faro'],
   'pt-alg-central':['Faro'], 'pt-alg-monchique':['Faro'],
-  'pt-ribatejo':['Santarém'], 'pt-rib-vila':['Santarém'], 'pt-setubal':['Setúbal'], 'pt-avieiro':['Santarém', 'Lisboa'],
+  'pt-ribatejo':['Santarém'], 'pt-rib-vila':['Santarém'], 'pt-setubal':['Setúbal'], 'pt-avieiro':['Santarém', 'Lisboa'], 'pt-avieiro-alv':['Santarém'],
   'pt-palheiro':['Aveiro', 'Coimbra', 'Leiria'], 'pt-costa-nova':['Aveiro'], 'pt-alpendrada':['Leiria'], 'pt-povoado':['Évora', 'Beja', 'Portalegre'],
   'pt-ale-a1a':['Beja'], 'pt-ale-c1':['Beja', 'Portalegre'], 'pt-ale-b2':['Beja', 'Évora'], 'pt-ale-d':['Évora', 'Beja'], 'pt-monte-patio':['Beja', 'Évora'],
   'pt-pinhal':['Coimbra', 'Castelo Branco'], 'pt-candeeiros':['Leiria', 'Santarém'], 'pt-alcobaca':['Leiria'], 'pt-freita':['Aveiro'],
@@ -25166,7 +25187,7 @@ const VM_CHIM = {
     none where the sources say the smoke left through the tiles (the icon and the modeller draw that smoke instead); else the
     kind its place builds — or the type's own (Esposende's corner chimney, Felgar's jar top, Cercal's Alentejo stack) — and
     where it stands, u along the house west→east and v across it south→north, 0–1. */
-const VM_CHIM_OWN = { 'pt-esposende':{ kind:'esp', u:0.84, v:0.3, h:1.2 }, 'pt-tm-alpendrada':{ kind:'talha', u:0.7, v:0.5, h:0.6 }, 'pt-cercal':{ kind:'ale', u:0.3, v:0.3, h:1.5 } };
+const VM_CHIM_OWN = { 'pt-avieiro-alv':{ kind:'rib', vol:1, u:0.12, v:0.02, h:2.0 }, 'pt-esposende':{ kind:'esp', u:0.84, v:0.3, h:1.2 }, 'pt-tm-alpendrada':{ kind:'talha', u:0.7, v:0.5, h:0.6 }, 'pt-cercal':{ kind:'ale', u:0.3, v:0.3, h:1.5 } };
 function vmChimOf(k, wm, rmat) {
   const T = VERN_TYPES[k];
   if (!T || T.support || ['windmill', 'watermill'].indexOf(T.model.icon) >= 0) return null;
@@ -25305,7 +25326,7 @@ function vmFromType(k) {
    The access of a palheiro or an avieira house is a timber platform: the varanda, balcão or passadiço by which it is entered.
    On these models alone the student sets each one in metres — its wall, length, depth, height and place along the wall — lays
    several at different heights, and joins them to each other and to the ground by stairs of a chosen number of steps. */
-const VM_DECK_TYPES = ['pt-palheiro', 'pt-costa-nova', 'pt-avieiro'];
+const VM_DECK_TYPES = ['pt-palheiro', 'pt-costa-nova', 'pt-avieiro', 'pt-avieiro-alv'];
 const VM_OUT = { S:[0, -1], N:[0, 1], E:[1, 0], W:[-1, 0] }, VM_BACK = { S:'N', N:'S', E:'W', W:'E' };
 const vmDecks = vm => (vm.els || []).filter(e => e.t === 'deck');
 /** The platform in plan: its rectangle in world metres and its height over the ground. */
@@ -25574,6 +25595,13 @@ const VM_REVIEW = {
   /* the houses on stakes: the porch is a platform the student can move, and more can be added */
   'pt-palheiro':(vm, b) => vmPorchToDeck(vm, b),
   'pt-avieiro':(vm, b) => vmPorchToDeck(vm, b),
+  /* the avieiro house with a masonry part: the kitchen built in masonry against the east end, on a solid base at the floor
+     of the house and under its own lower roof; its heavy chimney (VM_CHIM_OWN) stands on it */
+  'pt-avieiro-alv':(vm, b) => { vmPorchToDeck(vm, b);
+    vm.vols.push(vmVol({ name:{ en:'Masonry kitchen', pt:'Cozinha de alvenaria' }, x:b.x + b.L / 2 + 1.3, y:b.y + b.D / 2 - 1.5, L:2.6, D:3, fl:1, fh:2.2, raise:b.raise || 0,
+      roof:{ type:'gable', th:b.roof.th || 25, bei:0.25, mat:b.roof.mat, ridge:'x', par:0, cells:2, beirado:b.roof.beirado || 1 },
+      wall:{ mat:'whitewash', barra:'#3F6FA8', cunhais:true, frames:'cor', buttress:0 },
+      open:{ S:[vmOp('w', 0.75, 0.6, 0.6)], E:[vmOp('w', 0.5, 0.6, 0.6)], N:[], W:[] } })); },
   /* town houses: the medieval casa corrente's «yard or garden behind», Angra's «kitchen and garden behind» */
   'pt-casa-corrente':(vm, b) => { vm.court = { on:true, x:b.x, y:b.y + b.D / 2 + 3, L:b.L, D:6, h:2.0, open:'S', gate:{ face:'N', pos:0.5, w:1.0 } }; },
   'az-angra':(vm, b) => { vm.court = { on:true, x:b.x, y:b.y + b.D / 2 + 4, L:b.L, D:8, h:2.0, open:'S', gate:{ face:'N', pos:0.5, w:1.0 } }; },
@@ -26940,6 +26968,27 @@ function vmElevSVG(vm, face, w, opts) {
       return n; };
     const roofy = q => !!(q.roof || q.top || q.fascia), layer = q => { const h = q.earth || q.thin ? q.host || q : q, n = out2(h), front = -(n[0] * sight[0] + n[1] * sight[1]) > 0.02;
       return !front ? 0 : (roofy(h) ? 2 : 1) + (h !== q ? 0.5 : 0); };
+    /* its chimneys painted with it, never over everything: after its own faces, but only above what of the body stands
+       before them on this side — the near wall, a gable end, the ridge of the slope in front —; a nearer body, painted later,
+       covers what it hides */
+    const chims = v._r ? [] : (vm.els || []).filter(E => E.t === 'chimney' && (E.vol || 0) === v._i).map(E => vmChimBox(v, E, z0));
+    const chimPoly = B => {
+      const ua = uXY(B.x0, B.y0), ub = uXY(B.x1, B.y1), a = Math.min(ua, ub), b = Math.max(ua, ub);
+      const dFront = Math.min(...[[B.x0, B.y0], [B.x1, B.y0], [B.x0, B.y1], [B.x1, B.y1]].map(dOf));
+      const XY = (uu, d) => face === 'S' ? [uu, d] : face === 'N' ? [-uu, -d] : face === 'E' ? [-d, uu] : [d, -uu];
+      const inside = p => v.kind === 'round' ? Math.hypot((p[0] - v.x) / (v.L / 2), (p[1] - v.y) / (v.D / 2)) <= 1 + 1e-6
+        : Math.abs(p[0] - v.x) <= v.L / 2 + 1e-6 && Math.abs(p[1] - v.y) <= v.D / 2 + 1e-6;
+      const ds = [[v.x - v.L / 2, v.y - v.D / 2], [v.x + v.L / 2, v.y + v.D / 2]].map(dOf), dA = Math.min(...ds), dB = Math.min(Math.max(...ds), dFront);
+      const Hw = z0 + vmH(v);
+      /* the highest point of the body standing before the chimney, along the line of sight at uu */
+      const occ = uu => { let m = -Infinity; if (dB <= dA) return m;
+        for (let i = 0; i <= 40; i++) { const p = XY(uu, dA + (dB - dA) * i / 40); if (inside(p)) m = Math.max(m, Hw + vmRoofAt(v, p[0], p[1])); }
+        return m; };
+      const bot = [];
+      for (let i = 0; i <= 8; i++) { const uu = a + (b - a) * i / 8; bot.push([uu, Math.min(B.z1, Math.max(B.z0, occ(uu)))]); }
+      if (bot.every(p => p[1] >= B.z1 - 1e-6)) return;
+      o.push('<polygon points="' + bot.concat([[b, B.z1], [a, B.z1]]).map(p => P(p[0], p[1]).join(',')).join(' ') + '" fill="' + (B.metal ? '#5E6266' : '#F2EFE6') + '" stroke="#3A3530" stroke-width="1"/>');
+    };
     vmBodyFacesT(vm, v).filter(q => (sup || !q.thin || q.earth) && !q.ground && Math.abs(q.n[0] * sight[0] + q.n[1] * sight[1]) > 0.02)
       .map(q => ({ q, k:layer(q), d:q.P.reduce((s, p) => s + dOf(p), 0) / q.P.length })).sort((A, B) => A.k - B.k || B.d - A.d)
       .forEach(({ q }) => { const pts = q.P.map(p => [uXY(p[0], p[1]), p[2]]), curved = q.curved || q.wall === 'R';
@@ -26956,6 +27005,7 @@ function vmElevSVG(vm, face, w, opts) {
           opH.push('<rect data-opz="' + id + ':' + e + '" x="' + (+p[0] - 5) + '" y="' + (+p[1] - 5) + '" width="10" height="10" fill="#B5772A" stroke="#fff" stroke-width="1.5" style="cursor:ns-resize"><title>' + tt + '</title></rect>'); };
         dot(zz, 't', VL({ en:'Drag up or down: the head of this ' + (q.t === 'w' ? 'window' : 'door'), pt:'Arraste para cima ou para baixo: a verga ' + (q.t === 'w' ? 'desta janela' : 'desta porta') }));
         if (q.t === 'w') dot(z, 'b', VL({ en:'Drag up or down: the sill of this window', pt:'Arraste para cima ou para baixo: o peitoril desta janela' })); } });
+    chims.forEach(chimPoly);
   });
   /* the ground in front, over the foot of everything behind it */
   if (earthy) { const a = P(umin, gF(umin)), b = P(umax, gF(umax));
@@ -26968,9 +27018,6 @@ function vmElevSVG(vm, face, w, opts) {
   /* a black dot on top of each body's wall: drag it down or up to take a storey off or put one back, the roof riding on top */
   if (opts.handles) vs.filter(v => !v._r).forEach(v => { const z0 = gzOf(v) + (v.raise || 0), H = z0 + vmH(v), p = P(u(v), H);
     o.push('<circle data-hvol="' + v._i + '" cx="' + p[0] + '" cy="' + p[1] + '" r="7" fill="#1F1C19" stroke="#fff" stroke-width="2" style="cursor:ns-resize"><title>' + VL({ en:'Drag down or up: storeys of this body', pt:'Arraste para baixo ou para cima: pisos deste corpo' }) + '</title></circle>'); });
-  (vm.els || []).filter(E => E.t === 'chimney').forEach(E => vs.filter(v => v._i === E.vol && !v._r).forEach(v => {
-    const B = vmChimBox(v, E, gzOf(v) + (v.raise || 0)), ua = uXY(B.x0, B.y0), ub = uXY(B.x1, B.y1), a = Math.min(ua, ub), b = Math.max(ua, ub);
-    o.push('<polygon points="' + [[a, B.z0], [b, B.z0], [b, B.z1], [a, B.z1]].map(p => P(p[0], p[1]).join(',')).join(' ') + '" fill="' + (B.metal ? '#5E6266' : '#F2EFE6') + '" stroke="#3A3530" stroke-width="1"/>'); }));
   o.push('<text x="10" y="16" font-family="sans-serif" font-size="12" fill="#3A3530">' + VL({ en:{ S:'South', E:'East', N:'North', W:'West' }[face] + ' elevation', pt:'Alçado ' + { S:'sul', E:'nascente', N:'norte', W:'poente' }[face] }) + '</text>');
   /* the platforms and their stairs, in front of the walls */
   vmDecks(vm).forEach(E => { const v = vm.vols[E.vol || 0]; if (!v) return; const R = vmDeckRect(v, E), a = Math.min(uXY(R.x0, R.y0), uXY(R.x1, R.y1)), b = Math.max(uXY(R.x0, R.y0), uXY(R.x1, R.y1)), g0 = vmGz(vm, v), z = R.z + g0;
@@ -29355,6 +29402,7 @@ const VERN_SITES = (() => {
     'pt-alg-serra':[S('Alcoutim', 'Algarve', 37.470, -7.470, 80, 'Faro')], 'pt-ribatejo':[S('Almeirim', 'Lezíria do Tejo', 39.210, -8.630, 20, 'Santarém')],
     'pt-setubal':[S('Sesimbra', 'Península de Setúbal', 38.444, -9.100, 100, 'Setúbal')],
     'pt-avieiro':[S('Cartaxo', 'Lezíria do Tejo', 39.160, -8.790, 20, 'Santarém'), S('Azambuja', 'Lezíria do Tejo', 39.070, -8.870, 10, 'Lisboa')],
+    'pt-avieiro-alv':[S('Cartaxo', 'Lezíria do Tejo', 39.160, -8.790, 20, 'Santarém')],
     'pt-costa-nova':[S('Ílhavo', 'Baixo Vouga', 40.613, -8.752, 3, 'Aveiro')],
     'pt-palheiro':[S('Ílhavo', 'Baixo Vouga', 40.600, -8.750, 5, 'Aveiro'), S('Mira', 'Baixo Mondego', 40.430, -8.800, 5, 'Coimbra'), S('Marinha Grande', 'Pinhal Litoral', 39.870, -8.970, 5, 'Leiria')],
     'pt-alpendrada':[S('Leiria', 'Pinhal Litoral', 39.744, -8.807, 50, 'Leiria')],
