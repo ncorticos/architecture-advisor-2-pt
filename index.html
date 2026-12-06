@@ -26385,12 +26385,33 @@ function vmElFaces(vm, vs) {
       const quad = (ua, ub, dd, za, zb, c) => push([[...at(ua, dd), za], [...at(ub, dd), za], [...at(ub, dd), zb], [...at(ua, dd), zb]], c, o);
       if (E.kind === 'reentrante') { quad(u0, u0 + w, 0.03, z, z + v.fh * 0.92, 'rgba(40,32,26,.6)');
         [u0 + 0.15, u0 + w - 0.4].forEach(cx => bx(cx, cx + 0.25, 0, 0.25, z, v.fh * 0.92, '#CFC6B4')); return; }
-      if (E.kind === 'envidracada') { bx(u0, u0 + w, 0, d, z, v.fh * 0.95, '#B9D3E2'); for (let i = 1; i < 6; i++) quad(u0 + i * w / 6, u0 + i * w / 6 + 0.05, d + 0.01, z, z + v.fh * 0.95, '#F4F1EA'); return; }
+      /* on the top storey, under an eave, the roof itself is carried on over a running or a glazed varanda: its slope goes on
+         past the wall — a little flatter where it must, to leave 1.9 m at the varanda's front — and the varanda stands under it */
+      const rf = v.roof || {}, alongX = rf.ridge === 'x' || (rf.ridge !== 'y' && v.L >= v.D), thr = (rf.th || 0) * Math.PI / 180;
+      const eaveF = (rf.type === 'gable' && (alongX ? f === 'S' || f === 'N' : f === 'E' || f === 'W')) || rf.type === 'hip' || (rf.type === 'shed' && f === 'S');
+      const under = (E.kind === 'corrida' || E.kind === 'envidracada') && eaveF && (E.floor || 0) === v.fl - 1 && thr > 0.05;
+      const zH = z + v.fh, tk = Math.min(Math.tan(thr), Math.max(0.1, (v.fh - 1.9) / d)), zU = q => zH - q * tk;
+      if (under) { const de = d + 0.35, ua = Math.max(-0.25, u0 - 0.3), ub = Math.min(len + 0.25, u0 + w + 0.3), rc = vmRoofC(v), tt = 0.12, ro = Object.assign({}, o, { roof:true });
+        push([[...at(ua, 0), zU(0) + tt], [...at(ub, 0), zU(0) + tt], [...at(ub, de), zU(de) + tt], [...at(ua, de), zU(de) + tt]], rc, ro);
+        push([[...at(ua, de), zU(de)], [...at(ub, de), zU(de)], [...at(ub, de), zU(de) + tt], [...at(ua, de), zU(de) + tt]], vmShade(rc, 0.7), ro);
+        [ua, ub].forEach(uu => push([[...at(uu, 0), zU(0)], [...at(uu, de), zU(de)], [...at(uu, de), zU(de) + tt], [...at(uu, 0), zU(0) + tt]], vmShade(rc, 0.82), ro)); }
+      if (E.kind === 'envidracada') {
+        if (!under) { bx(u0, u0 + w, 0, d, z, v.fh * 0.95, '#B9D3E2'); for (let i = 1; i < 6; i++) quad(u0 + i * w / 6, u0 + i * w / 6 + 0.05, d + 0.01, z, z + v.fh * 0.95, '#F4F1EA'); return; }
+        /* glazed under the roof carried on: its front as high as the roof's underside lets it */
+        const g = '#B9D3E2', zo = zU(d) - 0.02, zi = zU(0) - 0.02;
+        push([[...at(u0, d), z], [...at(u0 + w, d), z], [...at(u0 + w, d), zo], [...at(u0, d), zo]], g, o);
+        push([[...at(u0, 0), z], [...at(u0, d), z], [...at(u0, d), zo], [...at(u0, 0), zi]], vmShade(g, 0.9), o);
+        push([[...at(u0 + w, d), z], [...at(u0 + w, 0), z], [...at(u0 + w, 0), zi], [...at(u0 + w, d), zo]], vmShade(g, 0.82), o);
+        for (let i = 1; i < 6; i++) quad(u0 + i * w / 6, u0 + i * w / 6 + 0.05, d + 0.01, z, zo, '#F4F1EA');
+        return; }
       const dd = d;
       bx(u0, u0 + w, 0, dd, z - 0.12, 0.12, wood);
       quad(u0, u0 + w, dd, z, z + 0.95, 'rgba(110,80,50,.45)');
       for (let t = 0; t <= w + 1e-6; t += Math.max(0.12, w / 18)) quad(u0 + t, u0 + t + 0.04, dd + 0.005, z, z + 0.95, '#5E4126');
-      if (E.kind === 'corrida') { [u0, u0 + w - 0.12].forEach(cx => bx(cx, cx + 0.12, dd - 0.12, dd, z, v.fh - 0.1, wood));
+      /* under the roof carried on: posts along its front up to the roof, one at each end and none more than 3 m apart */
+      if (E.kind === 'corrida' && under) { const n = Math.max(1, Math.ceil(w / 3));
+        for (let i = 0; i <= n; i++) { const cx = clamp(u0 + i * w / n - 0.06, u0, u0 + w - 0.12); bx(cx, cx + 0.12, dd - 0.12, dd, z, zU(dd) - z, wood); } }
+      else if (E.kind === 'corrida') { [u0, u0 + w - 0.12].forEach(cx => bx(cx, cx + 0.12, dd - 0.12, dd, z, v.fh - 0.1, wood));
         push([[...at(u0 - 0.2, dd + 0.3), z + v.fh - 0.1], [...at(u0 + w + 0.2, dd + 0.3), z + v.fh - 0.1], [...at(u0 + w + 0.2, 0), z + v.fh + 0.25], [...at(u0 - 0.2, 0), z + v.fh + 0.25]], vmRoofC(v), o); }
       return;
     }
