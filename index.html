@@ -26267,6 +26267,9 @@ function vmDoorsOffStairs(vm) {
   return moved;
 }
 /** The pieces the elements add: chimneys, stairs, varandas, ovens, porches, pergolas. */
+/** Where the pillars of a varanda, a porch or a pergola stand along its front, from ua to ub (each pw wide): one at each end
+    and none more than 3 m apart. */
+const vmPillarsAt = (ua, ub, pw) => { const n = Math.max(1, Math.ceil((ub - ua - pw) / 3 - 1e-9)); return Array.from({ length:n + 1 }, (_, i) => ua + (ub - ua - pw) * i / n); };
 function vmElFaces(vm, vs) {
   const F = [], push = (P, fill, o) => F.push(Object.assign({ P, fill, n:vmNorm(P) }, o || {}));
   const box = (x, y, z, w, d, h, c, o) => { const X = x + w, Y = y + d, Z = z + h;
@@ -26279,6 +26282,8 @@ function vmElFaces(vm, vs) {
     /* a point on a face: u along it (west→east, south→north), d out of it */
     const at = (u, d) => f === 'S' ? [x0 + u, y0 - d] : f === 'N' ? [x0 + u, y1 + d] : f === 'E' ? [x1 + d, y0 + u] : [x0 - d, y0 + u];
     const o = { el:E.t, ei, ev:E.vol, rr:v._r || 0 };
+    /* the pillars of what stands out from the wall: granite where the house is of stone, timber elsewhere */
+    const stoneH = ['granite', 'stone', 'schist', 'basalt', 'limestone'].includes(v.wall.mat), pilC = stoneH ? (v.wall.mat === 'basalt' ? '#5E5E62' : '#A7A39A') : '#8A6A48', pilW = stoneH ? 0.25 : 0.14;
     if (E.t === 'chimney') {
       /* the stack as built (vmChimBox): inside the walls, its foot on the roof at each corner, narrowing to its top */
       const G = vmChimBox(v, E, z0), k = G.k, cc = G.metal ? '#5E6266' : k === 'talha' ? '#9C5A3C' : k === 'gran' ? '#A39C8F' : k === 'rib' ? wc : v.wall.chimC || wc;
@@ -26396,6 +26401,10 @@ function vmElFaces(vm, vs) {
         push([[...at(ua, de), zU(de)], [...at(ub, de), zU(de)], [...at(ub, de), zU(de) + tt], [...at(ua, de), zU(de) + tt]], vmShade(rc, 0.7), ro);
         [ua, ub].forEach(uu => push([[...at(uu, 0), zU(0)], [...at(uu, de), zU(de)], [...at(uu, de), zU(de) + tt], [...at(uu, 0), zU(0) + tt]], vmShade(rc, 0.82), ro)); }
       if (E.kind === 'envidracada') {
+        /* it stands out from the wall: on a slab, the slab on pillars from the ground — under the roof carried on, the pillars go
+           up to the roof between the panes */
+        bx(u0, u0 + w, 0, d, z - 0.12, 0.12, stoneH ? '#9C978C' : wood);
+        vmPillarsAt(u0, u0 + w, pilW).forEach(cx => bx(cx, cx + pilW, d - pilW, d + (under ? 0.01 : 0), 0, (under ? zU(d) - 0.02 : z - 0.12), pilC));
         if (!under) { bx(u0, u0 + w, 0, d, z, v.fh * 0.95, '#B9D3E2'); for (let i = 1; i < 6; i++) quad(u0 + i * w / 6, u0 + i * w / 6 + 0.05, d + 0.01, z, z + v.fh * 0.95, '#F4F1EA'); return; }
         /* glazed under the roof carried on: its front as high as the roof's underside lets it */
         const g = '#B9D3E2', zo = zU(d) - 0.02, zi = zU(0) - 0.02;
@@ -26408,10 +26417,10 @@ function vmElFaces(vm, vs) {
       bx(u0, u0 + w, 0, dd, z - 0.12, 0.12, wood);
       quad(u0, u0 + w, dd, z, z + 0.95, 'rgba(110,80,50,.45)');
       for (let t = 0; t <= w + 1e-6; t += Math.max(0.12, w / 18)) quad(u0 + t, u0 + t + 0.04, dd + 0.005, z, z + 0.95, '#5E4126');
-      /* under the roof carried on: posts along its front up to the roof, one at each end and none more than 3 m apart */
-      if (E.kind === 'corrida' && under) { const n = Math.max(1, Math.ceil(w / 3));
-        for (let i = 0; i <= n; i++) { const cx = clamp(u0 + i * w / n - 0.06, u0, u0 + w - 0.12); bx(cx, cx + 0.12, dd - 0.12, dd, z, zU(dd) - z, wood); } }
-      else if (E.kind === 'corrida') { [u0, u0 + w - 0.12].forEach(cx => bx(cx, cx + 0.12, dd - 0.12, dd, z, v.fh - 0.1, wood));
+      /* it stands on pillars from the ground along its front, one at each end and none more than 3 m apart, up to the roof
+         carried on over it — or to its own lean-to roof */
+      if (E.kind === 'corrida' && under) vmPillarsAt(u0, u0 + w, pilW).forEach(cx => bx(cx, cx + pilW, dd - pilW, dd, 0, zU(dd), pilC));
+      else if (E.kind === 'corrida') { vmPillarsAt(u0, u0 + w, pilW).forEach(cx => bx(cx, cx + pilW, dd - pilW, dd, 0, z + v.fh - 0.1, pilC));
         push([[...at(u0 - 0.2, dd + 0.3), z + v.fh - 0.1], [...at(u0 + w + 0.2, dd + 0.3), z + v.fh - 0.1], [...at(u0 + w + 0.2, 0), z + v.fh + 0.25], [...at(u0 - 0.2, 0), z + v.fh + 0.25]], vmRoofC(v), o); }
       return;
     }
@@ -26431,7 +26440,7 @@ function vmElFaces(vm, vs) {
         const eOver = eaveS > 0 ? Math.min(rr.bei || 0, d - 0.3) : 0, run = d + 0.2 - eOver;
         const zTop = H - eaveS - 0.05, floor = z0 > 0.15 ? z0 : 0, zOut = clamp(zTop - run * Math.tan(15 * Math.PI / 180), Math.min(zTop, floor + 2.1), zTop);
         const zPost = zOut + (zTop - zOut) * 0.2 / run, wood = '#8A6240';
-        [u0 + 0.1, u0 + w - 0.25].forEach(cx => bx(cx, cx + 0.15, d - 0.15, d, 0, zPost, '#E9E4D8'));
+        vmPillarsAt(u0 + 0.1, u0 + w - 0.1, pilW).forEach(cx => bx(cx, cx + pilW, d - pilW, d, 0, zPost, pilC));
         push([[...at(u0 - 0.2, d + 0.2), zOut], [...at(u0 + w + 0.2, d + 0.2), zOut], [...at(u0 + w + 0.2, eOver), zTop], [...at(u0 - 0.2, eOver), zTop]], vmRoofC(v), o);
         /* over a raised floor, a timber deck from the door to the posts, railed, with a side stair down */
         if (floor > 0.15 && E.deck !== false) {
@@ -26457,7 +26466,7 @@ function vmElFaces(vm, vs) {
         }
         return;
       }
-      [u0 + 0.1, u0 + w - 0.25].forEach(cx => bx(cx, cx + 0.15, d - 0.15, d, 0, z, '#6E4B2E'));
+      vmPillarsAt(u0 + 0.1, u0 + w - 0.1, pilW).forEach(cx => bx(cx, cx + pilW, d - pilW, d, 0, z, pilC));
       if (E.t === 'latada') { for (let t = 0; t <= w + 1e-6; t += 0.6) push([[...at(u0 + t, d), z], [...at(u0 + t + 0.06, d), z], [...at(u0 + t + 0.06, 0), z], [...at(u0 + t, 0), z]], '#6E4B2E', o);
         push([[...at(u0, d), z + 0.08], [...at(u0 + w, d), z + 0.08], [...at(u0 + w, 0), z + 0.08], [...at(u0, 0), z + 0.08]], 'rgba(110,150,70,.55)', o); }
       else push([[...at(u0 - 0.2, d + 0.2), z], [...at(u0 + w + 0.2, d + 0.2), z], [...at(u0 + w + 0.2, 0), z + 0.45], [...at(u0 - 0.2, 0), z + 0.45]], vmRoofC(v), o);
