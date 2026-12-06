@@ -25267,6 +25267,24 @@ function vmOpenOf(m, L, D) {
   return o;
 }
 /** The archetype as the modeller draws it: its own model, then what its sources add. */
+/** How a varanda, a porch or a pergola is carried and closed where its sources say so — the sources before any rule; elsewhere
+    pillars from the ground at each end and every 3 m at most (vmPillarsAt). */
+const VM_SUPPORT = {
+  /* DEL: «all of timber — not on granite pillars as in the Minho — projecting on extended beams» */
+  'pt-tmontes':{ varanda:{ sup:'beams' } },
+  /* «the timber varanda crowns the top storey», the timber-framed taipa beiroa */
+  'pt-paul':{ varanda:{ sup:'beams' } },
+  /* «the porched balcony (balcão alpendrado), on a platform of the same dry stone» */
+  'pt-beira':{ varanda:{ sup:'platform' } },
+  /* «a slab rail on slab pillars» */
+  'pt-lajes':{ varanda:{ rail:'slab' } },
+  /* «the closed varanda along the long front, lit by two or three windows in its tabique wall» */
+  'pt-esposende':{ varanda:{ closed:'tabique' } },
+  /* Marinha Grande: «the porch … on two Tuscan columns standing on an open low wall» */
+  'pt-alpendrada':{ alpendre:{ cols:2, low:true } },
+  /* «a porch on a low stone parapet (pial)» */
+  'pt-candeeiros':{ alpendre:{ pial:true } }
+};
 function vmFromType(k) {
   const T = VERN_TYPES[k];
   if (!T) return null;
@@ -25306,6 +25324,9 @@ function vmFromType(k) {
   if (ov) ov(vm, base);
   const rv = VM_REVIEW[k];
   if (rv) rv(vm, vm.vols[0]);
+  /* what carries each varanda and porch, as its sources say */
+  const spt = VM_SUPPORT[k];
+  if (spt) vm.els.forEach(e => { const p = spt[e.t === 'gallery' ? 'varanda' : e.t]; if (p) Object.keys(p).forEach(q => { if (e[q] === undefined) e[q] = p[q]; }); });
   vmDedupeEls(vm);
   /* a support structure is drawn in its own form (supGeo), its main body only giving the size and the plan */
   if (T.support) { vm.geo = k; vm.vols = vm.vols.slice(0, 1); vm.row = { n:1 }; vm.els = []; vm.court.on = false; }
@@ -26400,27 +26421,40 @@ function vmElFaces(vm, vs) {
         push([[...at(ua, 0), zU(0) + tt], [...at(ub, 0), zU(0) + tt], [...at(ub, de), zU(de) + tt], [...at(ua, de), zU(de) + tt]], rc, ro);
         push([[...at(ua, de), zU(de)], [...at(ub, de), zU(de)], [...at(ub, de), zU(de) + tt], [...at(ua, de), zU(de) + tt]], vmShade(rc, 0.7), ro);
         [ua, ub].forEach(uu => push([[...at(uu, 0), zU(0)], [...at(uu, de), zU(de)], [...at(uu, de), zU(de) + tt], [...at(uu, 0), zU(0) + tt]], vmShade(rc, 0.82), ro)); }
+      /* what carries it, as its sources say (VM_SUPPORT): pillars from the ground — by default, at each end and every 3 m at
+         most, granite in a house of stone, timber elsewhere —, or the floor beams run out from the wall, or a platform of
+         dry stone; on these two, timber posts on the varanda carry the roof */
+      const sup = E.sup || 'pillars', stoneC = '#A39C8F';
+      const carry = (zTop, dd2) => {
+        if (sup === 'beams') { for (let t = 0.1; t < w - 0.05; t += 0.6) bx(u0 + t, u0 + t + 0.1, 0, dd2 + 0.1, z - 0.26, 0.14, vmShade(wood, 0.78));
+          if (zTop > z + 0.5) vmPillarsAt(u0, u0 + w, 0.12).forEach(cx => bx(cx, cx + 0.12, dd2 - 0.12, dd2, z, zTop - z, wood)); }
+        else if (sup === 'platform') { bx(u0, u0 + w, 0, dd2, 0, z - 0.12, stoneC);
+          if (zTop > z + 0.5) vmPillarsAt(u0, u0 + w, 0.14).forEach(cx => bx(cx, cx + 0.14, dd2 - 0.14, dd2, z, zTop - z, wood)); }
+        else vmPillarsAt(u0, u0 + w, pilW).forEach(cx => bx(cx, cx + pilW, dd2 - pilW, dd2 + 0.01, 0, zTop, pilC)); };
       if (E.kind === 'envidracada') {
-        /* it stands out from the wall: on a slab, the slab on pillars from the ground — under the roof carried on, the pillars go
-           up to the roof between the panes */
+        /* on its slab; glazed, or closed by a tabique wall lit by two or three windows */
+        const closed = E.closed === 'tabique', g = closed ? '#ECE6D8' : '#B9D3E2';
+        const lights = zo => { if (closed) { const nW = w > 6 ? 3 : 2; for (let i = 0; i < nW; i++) { const c = u0 + w * (i + 0.5) / nW; quad(c - 0.45, c + 0.45, d + 0.01, z + 0.9, Math.min(zo - 0.12, z + 2.0), '#3E4C57'); } }
+          else for (let i = 1; i < 6; i++) quad(u0 + i * w / 6, u0 + i * w / 6 + 0.05, d + 0.01, z, zo, '#F4F1EA'); };
         bx(u0, u0 + w, 0, d, z - 0.12, 0.12, stoneH ? '#9C978C' : wood);
-        vmPillarsAt(u0, u0 + w, pilW).forEach(cx => bx(cx, cx + pilW, d - pilW, d + (under ? 0.01 : 0), 0, (under ? zU(d) - 0.02 : z - 0.12), pilC));
-        if (!under) { bx(u0, u0 + w, 0, d, z, v.fh * 0.95, '#B9D3E2'); for (let i = 1; i < 6; i++) quad(u0 + i * w / 6, u0 + i * w / 6 + 0.05, d + 0.01, z, z + v.fh * 0.95, '#F4F1EA'); return; }
-        /* glazed under the roof carried on: its front as high as the roof's underside lets it */
-        const g = '#B9D3E2', zo = zU(d) - 0.02, zi = zU(0) - 0.02;
+        carry(under ? zU(d) - 0.02 : z - 0.12, d);
+        if (!under) { bx(u0, u0 + w, 0, d, z, v.fh * 0.95, g); lights(z + v.fh * 0.95); return; }
+        /* under the roof carried on: its front as high as the roof's underside lets it */
+        const zo = zU(d) - 0.02, zi = zU(0) - 0.02;
         push([[...at(u0, d), z], [...at(u0 + w, d), z], [...at(u0 + w, d), zo], [...at(u0, d), zo]], g, o);
         push([[...at(u0, 0), z], [...at(u0, d), z], [...at(u0, d), zo], [...at(u0, 0), zi]], vmShade(g, 0.9), o);
         push([[...at(u0 + w, d), z], [...at(u0 + w, 0), z], [...at(u0 + w, 0), zi], [...at(u0 + w, d), zo]], vmShade(g, 0.82), o);
-        for (let i = 1; i < 6; i++) quad(u0 + i * w / 6, u0 + i * w / 6 + 0.05, d + 0.01, z, zo, '#F4F1EA');
+        lights(zo);
         return; }
       const dd = d;
-      bx(u0, u0 + w, 0, dd, z - 0.12, 0.12, wood);
-      quad(u0, u0 + w, dd, z, z + 0.95, 'rgba(110,80,50,.45)');
-      for (let t = 0; t <= w + 1e-6; t += Math.max(0.12, w / 18)) quad(u0 + t, u0 + t + 0.04, dd + 0.005, z, z + 0.95, '#5E4126');
-      /* it stands on pillars from the ground along its front, one at each end and none more than 3 m apart, up to the roof
-         carried on over it — or to its own lean-to roof */
-      if (E.kind === 'corrida' && under) vmPillarsAt(u0, u0 + w, pilW).forEach(cx => bx(cx, cx + pilW, dd - pilW, dd, 0, zU(dd), pilC));
-      else if (E.kind === 'corrida') { vmPillarsAt(u0, u0 + w, pilW).forEach(cx => bx(cx, cx + pilW, dd - pilW, dd, 0, z + v.fh - 0.1, pilC));
+      /* its floor and its rail: timber, or — where the sources say so — granite slabs */
+      if (E.rail === 'slab') { bx(u0, u0 + w, 0, dd, z - 0.14, 0.14, stoneC); bx(u0, u0 + w, dd - 0.1, dd, z, 0.9, stoneC); }
+      else { bx(u0, u0 + w, 0, dd, z - 0.12, 0.12, wood);
+        quad(u0, u0 + w, dd, z, z + 0.95, 'rgba(110,80,50,.45)');
+        for (let t = 0; t <= w + 1e-6; t += Math.max(0.12, w / 18)) quad(u0 + t, u0 + t + 0.04, dd + 0.005, z, z + 0.95, '#5E4126'); }
+      /* what carries it (above), up to the roof carried on over it — or to its own lean-to roof */
+      if (E.kind === 'corrida' && under) carry(zU(dd), dd);
+      else if (E.kind === 'corrida') { carry(z + v.fh - 0.1, dd);
         push([[...at(u0 - 0.2, dd + 0.3), z + v.fh - 0.1], [...at(u0 + w + 0.2, dd + 0.3), z + v.fh - 0.1], [...at(u0 + w + 0.2, 0), z + v.fh + 0.25], [...at(u0 - 0.2, 0), z + v.fh + 0.25]], vmRoofC(v), o); }
       return;
     }
@@ -26440,7 +26474,12 @@ function vmElFaces(vm, vs) {
         const eOver = eaveS > 0 ? Math.min(rr.bei || 0, d - 0.3) : 0, run = d + 0.2 - eOver;
         const zTop = H - eaveS - 0.05, floor = z0 > 0.15 ? z0 : 0, zOut = clamp(zTop - run * Math.tan(15 * Math.PI / 180), Math.min(zTop, floor + 2.1), zTop);
         const zPost = zOut + (zTop - zOut) * 0.2 / run, wood = '#8A6240';
-        vmPillarsAt(u0 + 0.1, u0 + w - 0.1, pilW).forEach(cx => bx(cx, cx + pilW, d - pilW, d, 0, zPost, pilC));
+        /* its pillars — or, where its sources say so, two columns on an open low wall, or posts on a low stone parapet (pial) */
+        const cw = E.cols ? 0.3 : pilW, cc = E.cols ? '#E9E4D8' : pilC;
+        (E.cols === 2 ? [u0 + 0.1, u0 + w - 0.1 - cw] : vmPillarsAt(u0 + 0.1, u0 + w - 0.1, cw)).forEach(cx => { bx(cx, cx + cw, d - cw, d, 0, zPost, cc);
+          if (E.cols) { bx(cx - 0.05, cx + cw + 0.05, d - cw - 0.05, d + 0.05, zPost - 0.16, 0.16, vmShade(cc, 0.92)); bx(cx - 0.05, cx + cw + 0.05, d - cw - 0.05, d + 0.05, 0, 0.12, vmShade(cc, 0.92)); } });
+        if (E.low || E.pial) { const hw = E.pial ? 0.7 : 0.5, mid = u0 + w / 2, gc = E.pial ? '#B9AE9A' : '#E9E4D8';
+          bx(u0 + 0.1, mid - 0.6, d - 0.28, d, 0, hw, gc); bx(mid + 0.6, u0 + w - 0.1, d - 0.28, d, 0, hw, gc); }
         push([[...at(u0 - 0.2, d + 0.2), zOut], [...at(u0 + w + 0.2, d + 0.2), zOut], [...at(u0 + w + 0.2, eOver), zTop], [...at(u0 - 0.2, eOver), zTop]], vmRoofC(v), o);
         /* over a raised floor, a timber deck from the door to the posts, railed, with a side stair down */
         if (floor > 0.15 && E.deck !== false) {
