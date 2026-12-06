@@ -17,7 +17,7 @@ The full analysis and proposal behind it: the Architecture Advisor usability rev
 
 ## Status
 
-Alpha, in development. Not yet published for students.
+Alpha, published for students since December 2026 and still in development: <https://ncorticos.github.io/architecture-advisor-2-pt/>.
 
 ## Relation to version 1
 
