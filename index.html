@@ -26078,7 +26078,26 @@ function vmStairSideRun(vm, v, f, s, w) {
   }
   return Math.max(0, t - 0.1);
 }
-/** The run of a stair led to what it serves (vmStairTarget): its treads, landings and form, in its wall's frame. */
+/** How far a flight may run straight out from its wall across [ua, ub] (along the wall), from d0 out: to another body or a
+    yard wall. */
+function vmStairOutRun(vm, v, f, ua, ub, d0) {
+  if (!v || v.kind !== 'rect') return 0;
+  const vi = v._i !== undefined ? v._i : (vm.vols || []).indexOf(v);
+  const x0 = v.x - v.L / 2, y0 = v.y - v.D / 2, x1 = v.x + v.L / 2, y1 = v.y + v.D / 2;
+  const at = (u, d) => f === 'S' ? [x0 + u, y0 - d] : f === 'N' ? [x0 + u, y1 + d] : f === 'E' ? [x1 + d, y0 + u] : [x0 - d, y0 + u];
+  const others = (vm.vols || []).filter((u, i) => i !== vi), c = vm.court && vm.court.on ? vm.court : null;
+  const inBody = (px, py) => others.some(u => u.kind === 'rect' ? Math.abs(px - u.x) < u.L / 2 && Math.abs(py - u.y) < u.D / 2 : Math.hypot((px - u.x) / (u.L / 2), (py - u.y) / (u.D / 2)) < 1);
+  const nearYard = (px, py) => { if (!c) return false; const dx = Math.abs(px - c.x) - c.L / 2, dy = Math.abs(py - c.y) - c.D / 2;
+    return (dx <= 0 && dy <= 0 ? -Math.max(dx, dy) : Math.hypot(Math.max(dx, 0), Math.max(dy, 0))) < 0.15; };
+  const us = [ua + 0.05, (ua + ub) / 2, ub - 0.05];
+  let t = d0;
+  for (; t <= d0 + 12; t += 0.1) if (us.some(u => { const [px, py] = at(u, t); return inBody(px, py) || nearYard(px, py); })) break;
+  return Math.max(0, t - 0.1 - d0);
+}
+/** The run of a stair led to what it serves (vmStairTarget): its treads, landings and form, in its wall's frame. A popular
+    outside stair is one flight and a landing: along the wall, the way with more room; where the wall is too short for it
+    either way, still one flight, straight out from the wall — from the landing before the door, or from a landing beside
+    the gallery's end; very close to a corner it rounds the corner. */
 function vmStairPlan(vm, v, E, T) {
   const f = E.face || 'S', len = f === 'S' || f === 'N' ? v.L : v.D, x0 = v.x - v.L / 2, y0 = v.y - v.D / 2, x1 = v.x + v.L / 2, y1 = v.y + v.D / 2;
   const w = E.w || 1.1, tr = 0.28, zt = T.z, nn = Math.max(4, Math.round(zt / 0.19)), hs = i => zt * (1 - (i + 1) / (nn + 1)), R = nn * tr, treads = [];
@@ -26087,7 +26106,7 @@ function vmStairPlan(vm, v, E, T) {
   /* before a door, a landing as wide as the door and a hand each side, a slab the store door below may open under */
   if (door) { const lw = Math.max(w, T.b - T.a + 0.3), cc = (T.a + T.b) / 2; la = clamp(cc - lw / 2, 0, Math.max(0, len - lw)); lb = la + lw;
     treads.push({ ua:la, ub:lb, da:0, db:w, h:zt, z0:zt - 0.2, landing:true, head:true }); }
-  const res = form => ({ treads, onGal:!door, turn:form !== 'one' && form !== 'perp', w, form, T, la, lb, iron:false });
+  const res = form => ({ treads, onGal:!door, turn:form !== 'one' && form !== 'perp' && form !== 'end', w, form, T, la, lb, iron:false });
   if (door && E.along === 'perp') { const cc = (la + lb) / 2;
     for (let i = 0; i < nn; i++) treads.push({ ua:cc - w / 2, ub:cc + w / 2, da:w + i * tr, db:w + (i + 1) * tr, h:hs(i) });
     return res('perp'); }
@@ -26097,36 +26116,43 @@ function vmStairPlan(vm, v, E, T) {
     if (front) (f === 'S' || f === 'N' ? [c.x - c.L / 2, c.x + c.L / 2].map(X => X - x0) : [c.y - c.D / 2, c.y + c.D / 2].map(Y => Y - y0))
       .forEach(uw => { if (uw >= lb + 0.3 && uw - 0.25 < limB) limB = uw - 0.25; if (uw <= la - 0.3 && uw + 0.25 > limA) limA = uw + 0.25; }); }
   const room = s => Math.max(0, s > 0 ? limB - lb : la - limA), atEnd = s => s > 0 ? limB >= len - 1e-6 : limA <= 1e-6;
-  const k1 = s => Math.min(nn, Math.floor(room(s) / tr + 1e-6)), n1 = Math.ceil(nn / 2);
-  const one = s => room(s) >= R - 1e-6, two = s => room(s) >= n1 * tr + w - 1e-6;
+  const k1 = s => Math.min(nn, Math.floor(room(s) / tr + 1e-6));
+  const one = s => room(s) >= R - 1e-6;
+  /* straight out: one storey's rise at most (18 risers) — a higher floor turns the corner on a landing —, never in front of
+     a ground-floor door of the same wall, and clear of the yard wall and the other bodies */
+  const gDoor = (a, b) => (v.open[f] || []).some(o => o.t === 'd' && !(o.fl > 0) && o.pos * len + o.w / 2 > a - 0.1 && o.pos * len - o.w / 2 < b + 0.1);
+  const cc = (la + lb) / 2, endU = s => s > 0 ? lb : la - w;
+  const perpOK = door && nn <= 18 && !gDoor(cc - w / 2, cc + w / 2) && vmStairOutRun(vm, v, f, cc - w / 2, cc + w / 2, w) >= R - 1e-6;
+  const endOK = s => !door && nn <= 18 && room(s) >= w - 1e-6 && !gDoor(endU(s), endU(s) + w) && vmStairOutRun(vm, v, f, endU(s), endU(s) + w, w) >= R - 1e-6;
   const corner = s => atEnd(s) && k1(s) < nn && (nn - k1(s)) * tr <= vmStairSideRun(vm, v, f, s, w) + 1e-6;
   const more = room(1) >= room(-1) ? 1 : -1, near = s => room(s) < 1.2;
   let s = 0, form = '';
   const pick = (ss, ok, ff) => { if (!form && ok) { s = ss; form = ff; } };
   /* the way the student sent it, where it can go that way */
-  if (E.dirUser) { const p = E.dir === -1 ? -1 : 1; pick(p, one(p), 'one'); pick(p, corner(p), 'corner'); pick(p, two(p), 'two'); }
+  if (E.dirUser) { const p = E.dir === -1 ? -1 : 1; pick(p, one(p), 'one'); pick(p, corner(p), 'corner'); }
   /* very close to a corner: round it */
   const sn = near(-1) && (!near(1) || room(-1) <= room(1)) ? -1 : near(1) ? 1 : 0;
   if (sn) pick(sn, corner(sn), 'corner');
-  /* else one flight, the way with more room; two, up one way and back, where the wall is too short for one; the corner last */
+  /* else one flight, the way with more room; where the wall is too short for it, one flight straight out; the corner last */
   pick(more, one(more), 'one'); pick(-more, one(-more), 'one');
-  pick(more, two(more), 'two'); pick(-more, two(-more), 'two');
+  pick(more, perpOK, 'perp');
+  pick(more, endOK(more), 'end'); pick(-more, endOK(-more), 'end');
   pick(more, corner(more), 'corner'); pick(-more, corner(-more), 'corner');
   if (!form) { s = more; form = 'out'; }
   const along = (i, d0, d1) => s > 0 ? { ua:lb + i * tr, ub:lb + (i + 1) * tr, da:d0, db:d1 } : { ua:la - (i + 1) * tr, ub:la - i * tr, da:d0, db:d1 };
   if (form === 'one') for (let i = 0; i < nn; i++) treads.push(Object.assign(along(i, 0, w), { h:hs(i) }));
-  else if (form === 'corner') {
+  else if (form === 'perp') for (let i = 0; i < nn; i++) treads.push({ ua:cc - w / 2, ub:cc + w / 2, da:w + i * tr, db:w + (i + 1) * tr, h:hs(i) });
+  else if (form === 'end') {
+    /* a landing against the wall beside the gallery's end, at its floor, and one flight straight out from it */
+    const ua = endU(s), ub = ua + w;
+    treads.push({ ua, ub, da:0, db:w, h:zt, landing:true });
+    for (let j = 0; j < nn; j++) treads.push({ ua, ub, da:w + j * tr, db:w + (j + 1) * tr, h:hs(j) });
+  } else if (form === 'corner') {
     /* along the wall to its end, a landing round the corner, then down the side wall */
     const k = k1(s), e0 = s > 0 ? lb + k * tr : la - k * tr, hl = zt * (1 - (k + 0.5) / (nn + 1));
     for (let i = 0; i < k; i++) treads.push(Object.assign(along(i, 0, w), { h:hs(i) }));
     treads.push(s > 0 ? { ua:e0, ub:len + w, da:0, db:w, h:hl, landing:true } : { ua:-w, ub:e0, da:0, db:w, h:hl, landing:true });
     for (let j = 0; j < nn - k; j++) treads.push({ ua:s > 0 ? len : -w, ub:s > 0 ? len + w : 0, da:-(j + 1) * tr, db:-j * tr, h:hs(k + j) });
-  } else if (form === 'two') {
-    /* up one way against the wall, a landing, and back the other way in front of the first flight */
-    const e0 = s > 0 ? lb + n1 * tr : la - n1 * tr, hl = zt * (1 - (n1 + 0.5) / (nn + 1));
-    for (let i = 0; i < n1; i++) treads.push(Object.assign(along(i, 0, w), { h:hs(i) }));
-    treads.push(s > 0 ? { ua:e0, ub:e0 + w, da:0, db:2 * w, h:hl, landing:true } : { ua:e0 - w, ub:e0, da:0, db:2 * w, h:hl, landing:true });
-    for (let j = 0; j < nn - n1; j++) treads.push(s > 0 ? { ua:e0 - (j + 1) * tr, ub:e0 - j * tr, da:w, db:2 * w, h:hs(n1 + j) } : { ua:e0 + j * tr, ub:e0 + (j + 1) * tr, da:w, db:2 * w, h:hs(n1 + j) });
   } else {
     /* nowhere else: along the room there is, a landing, then straight out from the wall */
     const k = Math.min(nn, Math.max(0, Math.floor((room(s) - w) / tr + 1e-6))), e0 = s > 0 ? lb + k * tr : la - k * tr, hl = zt * (1 - (k + 0.5) / (nn + 1));
