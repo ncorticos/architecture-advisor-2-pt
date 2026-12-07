@@ -210,6 +210,10 @@ table.data tr.total td{border-top:1px solid var(--line); font-weight:600; color:
 .pill.empty{background:#f1f2ef; color:#7b838b}
 .pill.warn{background:#fdf1d3; color:#8a5a06}
 .pill.bad{background:#fbe6e6; color:#9f2420}
+/* the gallery of archetypes, at the head of the start page */
+.s-gallery{border:1px solid var(--line); border-left:3px solid var(--c3); border-radius:9px; background:var(--panel); padding:12px 16px 2px; margin:0 0 18px}
+#setup .s-gallery h6.archreg{font-size:15px; margin:0 0 2px; color:var(--ink)}
+#setup .s-site{scroll-margin-top:64px}   /* a house picked above brings the site into view below the header */
 /* ---------- One index per tab: the number in the panel's head, its parts under the model ---------- */
 .idxchip{display:inline-flex; align-items:baseline; gap:4px; flex:0 0 auto; font:inherit; background:var(--panel); border:1.5px solid currentColor; border-radius:6px; padding:1px 9px 2px; cursor:pointer; line-height:1.25; color:var(--muted)}
 .idxchip .lab{font-size:11px; color:var(--ink2)}
@@ -362,25 +366,25 @@ footer{border-top:1px solid var(--line); margin-top:26px; background:var(--wash)
 .foot a{color:var(--c1); text-decoration:none; border-bottom:1px solid rgba(37,99,235,.3)}
 .foot a:hover{border-bottom-color:var(--c1)}
 .foot-refs{margin-top:30px; padding-top:20px; border-top:1px solid var(--line)}
-.foot-refs ul{margin:0; padding:0; list-style:none; columns:2; column-gap:34px}
-@media(max-width:900px){.foot-refs ul{columns:1}}
+:is(.foot-refs, .s-gallery) ul{margin:0; padding:0; list-style:none; columns:2; column-gap:34px}
+@media(max-width:900px){:is(.foot-refs, .s-gallery) ul{columns:1}}
 body.in-study .foot-refs{display:none}
-.foot-refs h6.archreg{margin:14px 0 4px; font-size:12px; font-weight:650; color:var(--ink2)}
-.foot-refs ul.archlist{margin:0 0 6px}
-.foot-refs .archicons{display:flex; flex-wrap:wrap; gap:24px 46px; margin:8px 0 14px}   /* half an archetype between them, so each reads on its own */
-.foot-refs .archicons figure{margin:0; width:92px; display:flex; flex-direction:column; align-items:center; text-align:center}
-.foot-refs .archicons figcaption{font-size:9.5px; line-height:1.25; color:var(--muted); margin-top:2px}
+:is(.foot-refs, .s-gallery) h6.archreg{margin:14px 0 4px; font-size:12px; font-weight:650; color:var(--ink2)}
+:is(.foot-refs, .s-gallery) ul.archlist{margin:0 0 6px}
+:is(.foot-refs, .s-gallery) .archicons{display:flex; flex-wrap:wrap; gap:24px 46px; margin:8px 0 14px}   /* half an archetype between them, so each reads on its own */
+:is(.foot-refs, .s-gallery) .archicons figure{margin:0; width:92px; display:flex; flex-direction:column; align-items:center; text-align:center}
+:is(.foot-refs, .s-gallery) .archicons figcaption{font-size:9.5px; line-height:1.25; color:var(--muted); margin-top:2px}
 /* a hovered archetype grows to twice its size over its neighbours, so its details read */
-.foot-refs .archicons figure{position:relative}
-.foot-refs .archicons figure svg{transition:transform .18s ease, filter .18s ease; transform-origin:50% 60%; position:relative; z-index:1}
-.foot-refs .archicons figure:hover{z-index:5}
-.foot-refs .archicons figure:hover svg{transform:scale(2); z-index:5; filter:drop-shadow(0 6px 10px rgba(0,0,0,.18))}
-@media (hover:none){.foot-refs .archicons figure:hover svg{transform:none; filter:none}}
-.foot-refs li{
+:is(.foot-refs, .s-gallery) .archicons figure{position:relative}
+:is(.foot-refs, .s-gallery) .archicons figure svg{transition:transform .18s ease, filter .18s ease; transform-origin:50% 60%; position:relative; z-index:1}
+:is(.foot-refs, .s-gallery) .archicons figure:hover{z-index:5}
+:is(.foot-refs, .s-gallery) .archicons figure:hover svg{transform:scale(2); z-index:5; filter:drop-shadow(0 6px 10px rgba(0,0,0,.18))}
+@media (hover:none){:is(.foot-refs, .s-gallery) .archicons figure:hover svg{transform:none; filter:none}}
+:is(.foot-refs, .s-gallery) li{
   font-size:11.5px; color:var(--ink2); line-height:1.65; margin:0 0 9px;
   padding-left:20px; text-indent:-20px; break-inside:avoid;
 }
-.foot-refs i{font-style:italic}
+:is(.foot-refs, .s-gallery) i{font-style:italic}
 .foot-legal{
   margin-top:24px; padding-top:16px; border-top:1px solid var(--line);
   font-size:11.5px; color:var(--faint); line-height:1.65; max-width:96ch;
@@ -706,6 +710,9 @@ details.more[open] > summary{color:var(--ink)}
           orientation, compactness, roof, glazing, shading, the organisation of the plan and the movement of air —
           the decisions taken before any limit can be applied to them.</p>
       </div>
+      <!-- the houses built here, by district: the way most students come in, first on the page — a house picked here fills
+           the site and turns the study to the popular models -->
+      <section class="s-gallery"><div id="archBib"></div></section>
       <div class="setup-bench">
         <div class="s-site">
           <div class="gh" data-t="ghSite">The site</div>
@@ -987,8 +994,6 @@ details.more[open] > summary{color:var(--ink)}
     </div>
 
     <div class="foot-refs">
-      <h5 data-t="footArch">Archetypes bibliography</h5>
-      <div id="archBib"></div>
       <h5 style="margin-top:18px"><button type="button" class="refs-toggle" id="refsToggle" aria-expanded="false" aria-controls="refList"><span class="chev" aria-hidden="true">▸</span><span data-t="footMethods">Methods and sources</span></button></h5>
       <ul id="refList" hidden></ul>
     </div>
@@ -35528,11 +35533,13 @@ const HELP_KB = [
   { id:'start', tabs:'setup', go:'',
     kw:'start begin new study place region coordinates altitude setup open first começar iniciar novo estudo local região coordenadas altitude primeiro',
     t:{ en:'Start a study', pt:'Começar um estudo' },
-    s:{ en:['Name the place and pick its region; the coordinates and altitude fill in — correct them for your plot, or click the site map to place it.',
+    s:{ en:['To start from a house built here, pick it on «The archetypes by district», at the top of the page: its place fills in and the study turns to the popular models.',
+            'Or name the place and pick its region; the coordinates and altitude fill in — correct them for your plot, or click the site map to place it.',
             'Choose the building use and the type of intervention («New construction» or «Major renovation»).',
             'Choose the study approach: «Olgyay — bioclimatic» (the form follows the climate) or «Popular models» (you start from the house built at this place).',
             'Press «Work through the design».'],
-        pt:['Escreva o lugar e escolha a região; as coordenadas e a altitude preenchem-se — corrija-as para o seu terreno ou clique no mapa para o colocar.',
+        pt:['Para partir de uma casa construída aqui, escolha-a em «Os arquétipos por distrito», no topo da página: o seu lugar preenche-se e o estudo passa aos modelos populares.',
+            'Ou escreva o lugar e escolha a região; as coordenadas e a altitude preenchem-se — corrija-as para o seu terreno ou clique no mapa para o colocar.',
             'Escolha o uso do edifício e o tipo de intervenção («New construction» ou «Major renovation»).',
             'Escolha a abordagem do estudo: «Olgyay — bioclimatic» (a forma segue o clima) ou «Popular models» (parte da casa que se construía neste lugar).',
             'Carregue em «Work through the design».'] } },
