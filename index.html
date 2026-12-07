@@ -6095,8 +6095,23 @@ function floorName(k) {
 /** An opening's name, the same on the model and in the side box: the side's
     letter and the window's number, with the storey after a dot above the
     ground floor (S1, S2, S1·1); C for the clerestory. */
+/** How a side of the house really faces, named the same way on every tab: its compass point on this site — the plan's
+    main facade turned to the study's orientation — and its part in the house: main, back or side. */
+const SIDE_AZ = { S:0, N:180, E:270, W:90 };
+const studyRot = () => (MASS && isFinite(MASS.rot) ? MASS.rot : 180);
+const sideDirAt = (rot, f) => COMPASS8[Math.round((((rot + SIDE_AZ[f]) % 360) + 360) % 360 / 45) % 8];
+const sideDir = f => sideDirAt(studyRot(), f);
+const sideRole = f => VL({ S:{ en:'main', pt:'principal', pl:'frontowa' }, N:{ en:'back', pt:'tardoz', pl:'tylna' }, E:{ en:'side', pt:'lateral', pl:'boczna' }, W:{ en:'side', pt:'lateral', pl:'boczna' } }[f]);
+const sideLab = f => sideDir(f) + ' · ' + sideRole(f);
+/** The model's own frame — its main facade to the south — on this site's compass: the main body's orientation, whichever
+    body is being worked. */
+const modelRot = () => { try { const R = vernRead(), w = R && R.V ? (R.V.work || 0) : 0, k = R && R.V && R.V.bodyStudy;
+  if (w > 0 && k && k[0] && k[0].MASS && isFinite(k[0].MASS.rot)) return k[0].MASS.rot; } catch (e) {} return studyRot(); };
+const modelDir = az => COMPASS8[Math.round((((az + modelRot() - 180) % 360) + 360) % 360 / 45) % 8];
+const modelSideLab = f => sideDirAt(modelRot(), f) + ' · ' + sideRole(f);
+/** A window's tag, named by the way its side really faces: «E1» on the main facade of a house turned to the east. */
 function openTag(f, ui, k) {
-  const L = LANG === 'pt' ? { S:'S', N:'N', E:'E', W:'O', C:'C' }[f] || f : f;
+  const L = f === 'C' ? 'C' : SIDE_AZ[f] !== undefined ? sideDir(f) : f;
   return L + (ui + 1) + (k > 0 ? '·' + k : '');
 }
 /** How many storeys windows come on. */
@@ -10568,9 +10583,9 @@ function buildRoof(host) {
     beiBox.appendChild(tgl);
     if (on && RZ.par && RZ.par.on) beiBox.appendChild(el('p', { class:'hint', text:'With a parapet the eave reads as a cornice under it.' }));
     if (on) {
-      [['S', 'Front eave'], ['N', 'Rear eave'], ['E', 'East eave'], ['W', 'West eave']].forEach(([f, lab]) => {
+      ['S', 'N', 'E', 'W'].forEach(f => {
         const v0 = zb && isFinite(+zb['d' + f]) ? +zb['d' + f] : 0.15;
-        beiBox.appendChild(rangeCtl(t(lab), 0, 1, 0.05, v0, v => {
+        beiBox.appendChild(rangeCtl(t('Eave') + ' · ' + sideLab(f), 0, 1, 0.05, v0, v => {
           if (!RZ.bei || typeof RZ.bei !== 'object') RZ.bei = { on:true, ends:true };
           RZ.bei['d' + f] = +(+v).toFixed(2); roofDraw();
         }, v => fmt(v, 2) + ' m'));
@@ -12481,11 +12496,11 @@ function buildOpenings(host) {
   { const [wwrLo0, wwrHi0] = wwrRange(curFace);
   host.appendChild(hint('open-wwr',
     'WWR bands follow Ching &amp; Shapiro’s classification (low &lt;10%, moderate 10–20%, high 20–30%, very high &gt;30%; p.242) read against Lechner’s orientation guidance — south takes the most glass, north the least of the sunlit faces, and east/west are minimised where the climate leans hot (pp.130–132, 416). The band shown for %1 in this climate is <b>%2–%3%</b>. The target turns with the facade: 30 % within 15° of south, falling evenly to 15 % at east and west and to 5 % at north, with a band of a quarter of the target either side. North takes almost no winter sun and loses heat all year. That is this app’s bioclimatic choice, not a rule of the SCE — the regulation sets no maximum for north glass; it exempts north-quadrant glazing, and any space whose glazing is at most 5 % of its <i>floor</i> area, from the solar-factor requirement (Portaria n.º 138-I/2021). The RGEU sets the floor instead: every room needs openings of at least 1/10 of its floor area, 1.08 m² at the least (art. 71.º), and the reading for the north side says how many rooms its glass can serve. It is this app’s own synthesis across sources, not a single citable number — treat it as a target to aim for, not a pass/fail test. Each side is judged by the way it really faces once the plan is turned on Site, and its WWR applies to every wall of the plan on that side — a wing’s, a recess’s, a patio’s. On two or three storeys that glass is shared equally between the floors: each wall takes one window per floor, all of one width, the sill and head measured from each floor, the head stopping 0.10 m under the floor above. The WWR fit badge averages this test across the four sides.',
-    [t(faceName[curFace]), fmt(wwrLo0 * 100, 0), fmt(wwrHi0 * 100, 0)])); }
+    [sideLab(curFace), fmt(wwrLo0 * 100, 0), fmt(wwrHi0 * 100, 0)])); }
 
   host.appendChild(hint('open-shape',
     'Tall glass, deep light; wide glass, even light. Daylight reaches roughly twice the window’s head height into the room (Lechner, <i>Heating, Cooling, Lighting</i>), so a higher head lights deeper floor — a 2.1 m head reaches about 4 m in — while a wider window spreads that light sideways and leaves wall below for heating, the radiator’s usual place under the glass. Strip windows that run long and low light a room evenly from end to end (Ching &amp; Shapiro, on window size, placement and daylight uniformity). The Shape fit badge averages the two: depth from the head against the room depth this side faces, spread from the mean window width against a generous 2.4 m bay. Like the WWR fit, it is this application’s own synthesis across sources, not a number from any book — compare sides with it; a tall narrow south window and a long low one can both score well, for different reasons.'));
-  const cFace = segCtl(null, FACES.map(f => ({ value:f, label:faceName[f] })), curFace,
+  const cFace = segCtl(null, FACES.map(f => ({ value:f, label:sideLab(f) })), curFace,
     v => { curFace = v; turnTo(v); syncFaceCtls(); refreshOpenings(); });
   /** Turn the camera to the side under study: square to it in an
       elevation, over it in a plan, else to its corner view. */
@@ -12830,7 +12845,7 @@ function buildOpenings(host) {
 
   /* --- the sunspace, right of the model, under the shading --------------- */
   const cSunOn = checkCtl('Attach a sunspace', SUNSP.on, v => { SUNSP.on = v; refreshOpenings(); });
-  const cSunFace = segCtl('Sunspace facade', FACES.map(f => ({ value:f, label:faceName[f] })), SUNSP.face,
+  const cSunFace = segCtl('Sunspace facade', FACES.map(f => ({ value:f, label:sideLab(f) })), SUNSP.face,
     v => { SUNSP.face = v; refreshOpenings(); });
   const cSunWidth = rangeCtl('Sunspace width', 15, 95, 1, Math.round(SUNSP.widthFrac * 100),
     v => { SUNSP.widthFrac = v / 100; refreshOpenings(); }, v => fmt(v, 0) + '%');
@@ -13276,7 +13291,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     const o = OPEN[curFace];
     wwrOut.textContent = fmt(o.wwr * 100, 0) + '%';
     const [lo, hi] = wwrRange(curFace);
-    const side = t(faceName[curFace]) + ' (' + faceDir(curFace) + ') · ';
+    const side = sideLab(curFace) + ' · ';
     if (o.wwr < lo) { pillWWR.className = 'pill empty'; pillWWR.textContent = side + t('Below the recommended range'); }
     else if (o.wwr > hi) { pillWWR.className = 'pill bad'; pillWWR.textContent = side + t('Above the recommended range'); }
     else { pillWWR.className = 'pill ok'; pillWWR.textContent = side + t('Within the recommended range'); }
@@ -13570,7 +13585,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       const o = OPEN[curFace];
       const sh = ((o.ovD > 0 || o.finD > 0 || balcOnFace(curFace) || eaveOnFace(curFace) || canopyOnFace(curFace)) && faceUnits(curFace).some(u => u.on)) ? shadeEffectiveness(curFace, SHADE_SUMMER).pct : null;
       const nW = winCount(curFace);
-      label(ctx, t(faceName[curFace]) + ' · ' + t('faces') + ' ' + faceDir(curFace) + ' · WWR ' + fmt(facadeNumbers(curFace).eff * 100, 0) + '% · ' + nW + ' ' + t(nW === 1 ? 'window' : 'windows') + (gelCount(curFace) > 0 ? ' · ' + gelCount(curFace) + ' ' + t('brick ventilation') : '')
+      label(ctx, sideLab(curFace) + ' · WWR ' + fmt(facadeNumbers(curFace).eff * 100, 0) + '% · ' + nW + ' ' + t(nW === 1 ? 'window' : 'windows') + (gelCount(curFace) > 0 ? ' · ' + gelCount(curFace) + ' ' + t('brick ventilation') : '')
         + (sh !== null ? ' · ' + t('shading') + ' ' + fmt(sh, 0) + '%' + ' · Jun 20 ' + fmt(shadeEffectiveness(curFace, SHADE_PEAK).pct, 0) + '%' : ''),
         8, 12, CH.ink2, FM(narrow ? 9.5 : 11), 'left', 'middle');
       /* the index: its number in the panel's head, its parts under the model — no badge on the drawing */
@@ -13716,7 +13731,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     OPEN[f2].laid = true; OPEN[f1].laid = true;
     OPEN[f2].sel = dst.length - 1; OPEN[f1].sel = -1;
     curFace = f2; turnTo(f2); syncFaceCtls(); buildUnitUI(); refreshOpenings();
-    toast(t('Window') + ' ' + dst.length + ' ' + t('moved to') + ' ' + t(faceName[f2]));
+    toast(t('Window') + ' ' + dst.length + ' ' + t('moved to') + ' ' + sideLab(f2));
     return true;
   }
   function stepFace(i, dir) {
@@ -27422,7 +27437,7 @@ const VM_ELOPEN = new WeakSet();
 function vmChk(label, get, set) {
   return el('label', { style:'flex-direction:row;align-items:center;gap:6px' }, [el('input', { type:'checkbox', checked:get() ? 'checked' : null, onchange:e => { set(e.target.checked); vmChanged(); } }), document.createTextNode(label)]);
 }
-const vmFaceOpts = () => VM_FACES.map(f => [f, VL({ en:{ S:'south', E:'east', N:'north', W:'west' }[f], pt:{ S:'sul', E:'nascente', N:'norte', W:'poente' }[f] })]);
+const vmFaceOpts = () => VM_FACES.map(f => [f, modelSideLab(f)]);   // each side by the way it really faces, and its part in the house
 let VM_REDRAW = null, VM_REBUILD = null;
 function vmChanged(rebuild) {
   try { const R = vernRead(), vm = R && R.V && R.V.vm; if (vm) { vmStairDoors(vm); vmLintels(vm); } if (vm && vmDoorsOffStairs(vm)) toast(VMT('A door the stair crossed moved to a window’s place, clear of the flight.', 'Uma porta atravessada pela escada passou para o lugar de uma janela, fora do lanço.')); } catch (e) { console.error(e); }
@@ -27857,7 +27872,7 @@ function compBar(host) {
     if (c.on) {
       const g = gaps(), round = ['S', 'N', 'W', 'E'].every(f => g[f] >= -0.05), grid = ctl.appendChild(el('div', { class:'compgrid' }));
       /* a wall round the house reads as four distances from it; a yard beside or in front of it, by its own size and place */
-      if (round) [['S', VMT('Front (south)', 'Frente (sul)')], ['N', VMT('Back (north)', 'Trás (norte)')], ['W', VMT('West side', 'Lado poente')], ['E', VMT('East side', 'Lado nascente')]].forEach(([f, l]) =>
+      if (round) ['S', 'N', 'W', 'E'].map(f => [f, modelSideLab(f)]).forEach(([f, l]) =>
         grid.appendChild(num(l + ' (m)', () => g[f], v => { const gg = gaps(); gg[f] = v; setGaps(gg); }, 0, 40, 0.5)));
       else {
         grid.appendChild(num(VMT('Yard length E–W (m)', 'Comprimento do pátio N–P (m)'), () => c.L, v => { c.L = v; }, 2, 80, 0.5));
@@ -27976,8 +27991,8 @@ function buildModeller(host) {
     const ab = ed.appendChild(el('div', { class:'vmbtns' }));
     ab.appendChild(el('button', { type:'button', text:'+ ' + VMT('long body', 'corpo comprido'), onclick:() => add({ name:{ en:'Annex', pt:'Anexo' }, L:5, D:4, fh:2.4, roof:{ type:'shed', th:18, bei:0.2, mat:'tile', par:0, cells:2, beirado:1, ridge:'auto' } }) }));
     const b90 = side => { const b = M.vols[VM_SEL] || M.vols[0]; if (!b || b.kind !== 'rect') return; M.vols.push(vmAnnex90(b, side)); VM_SEL = M.vols.length - 1; vmChanged(true); };
-    ab.appendChild(el('button', { type:'button', text:'+ ' + VMT('annex at 90°, west gable', 'anexo a 90°, empena poente'), title:VMT('A lower body at right angles against the west gable of the body selected, its gable to the front — the Ribatejo farm annex.', 'Um corpo mais baixo em ângulo reto contra a empena poente do corpo selecionado, com a empena para a frente — o anexo dos casais ribatejanos.'), onclick:() => b90('W') }));
-    ab.appendChild(el('button', { type:'button', text:'+ ' + VMT('annex at 90°, east gable', 'anexo a 90°, empena nascente'), title:VMT('The same against the east gable.', 'O mesmo contra a empena nascente.'), onclick:() => b90('E') }));
+    ab.appendChild(el('button', { type:'button', text:'+ ' + VMT('annex at 90°, gable', 'anexo a 90°, empena') + ' ' + modelDir(270), title:VMT('A lower body at right angles against the west gable of the body selected, its gable to the front — the Ribatejo farm annex.', 'Um corpo mais baixo em ângulo reto contra a empena poente do corpo selecionado, com a empena para a frente — o anexo dos casais ribatejanos.'), onclick:() => b90('W') }));
+    ab.appendChild(el('button', { type:'button', text:'+ ' + VMT('annex at 90°, gable', 'anexo a 90°, empena') + ' ' + modelDir(90), title:VMT('The same against the east gable.', 'O mesmo contra a empena nascente.'), onclick:() => b90('E') }));
     ab.appendChild(el('button', { type:'button', text:'+ ' + VMT('round body', 'corpo redondo'), onclick:() => add({ name:{ en:'Round body', pt:'Corpo redondo' }, kind:'round', L:4.5, D:4.5, fh:2.2, roof:{ type:'cone', th:45, bei:0.3, mat:'thatch', par:0, cells:2, beirado:1, ridge:'auto' } }) }));
     ab.appendChild(el('button', { type:'button', text:'+ ' + VMT('tower', 'torre'), onclick:() => add({ name:{ en:'Tower', pt:'Torre' }, L:4, D:4, fl:2, fh:2.6, roof:{ type:'hip', th:25, bei:0.3, mat:'tile', par:0, cells:2, beirado:1, ridge:'auto' } }) }));
     ab.appendChild(el('button', { type:'button', text:'+ ' + VMT('separate kitchen', 'cozinha separada'), onclick:() => add({ name:{ en:'Kitchen', pt:'Cozinha' }, L:4, D:4, fh:2.4, roof:{ type:'gable', th:28, bei:0.25, mat:'tile', par:0, cells:2, beirado:1, ridge:'auto' } }) }));
@@ -28062,7 +28077,7 @@ function buildModeller(host) {
       if (E.t === 'stair') { row.appendChild(vmSel(VMT('Run', 'Lanço'), [['par', VMT('along the wall', 'encostado à parede')], ['perp', VMT('out from the wall', 'perpendicular à parede')]], () => E.along, x => { E.along = x; }));
         row.appendChild(vmNum(VMT('Position (0–1)', 'Posição (0–1)'), () => E.pos, x => { E.pos = x; }, 0, 0.9, 0.05)); row.appendChild(vmNum(VMT('Width (m)', 'Largura (m)'), () => E.w, x => { E.w = x; }, 0.7, 2, 0.1));
         { const NS = (E.face || 'S') === 'S' || (E.face || 'S') === 'N';
-          row.appendChild(vmSel(VMT('Flight goes toward', 'O lanço vai para'), [['1', NS ? VMT('east', 'nascente') : VMT('north', 'norte')], ['-1', NS ? VMT('west', 'poente') : VMT('south', 'sul')]], () => String(E.dir === -1 ? -1 : 1), x => { E.dir = +x === -1 ? -1 : 1; E.dirUser = true; E.toDoor = false; })); }
+          row.appendChild(vmSel(VMT('Flight goes toward', 'O lanço vai para'), [['1', modelDir(NS ? 90 : 0)], ['-1', modelDir(NS ? 270 : 180)]], () => String(E.dir === -1 ? -1 : 1), x => { E.dir = +x === -1 ? -1 : 1; E.dirUser = true; E.toDoor = false; })); }
         row.appendChild(vmNum(VMT('Floors served', 'Pisos servidos'), () => E.flights || 1, x => { E.flights = Math.round(x); }, 1, 6, 1));
         row.appendChild(vmChk(VMT('landing', 'patamar'), () => !!E.landing, x => { E.landing = x; })); row.appendChild(vmChk(VMT('porch over the landing', 'alpendre no patamar'), () => !!E.porch, x => { E.porch = x; })); }
       if (E.t === 'varanda') { row.appendChild(vmSel(VMT('Kind', 'Tipo'), Object.keys(VM_VAR).map(k => [k, VL(VM_VAR[k])]), () => E.kind, x => { E.kind = x; }));
@@ -28071,7 +28086,7 @@ function buildModeller(host) {
         if (E.kind === 'reentrante') { row.appendChild(vmNum(VMT('Depth into the body (m)', 'Profundidade para dentro do corpo (m)'), () => vmRecD(E), x => { E.d = x; }, 0.6, 4, 0.1));
           const r = vmRecesses(M).find(q => q.E === E); if (r) row.appendChild(el('span', { class:'hint', style:'align-self:center', text:VMT('Open air: ', 'Ar exterior: ') + fmt(r.w * r.d, 1) + ' m² ' + VMT('out of the floor area of storey ', 'fora da área de pavimento do piso ') + r.fl })); }
         else row.appendChild(vmNum(VMT('Depth (m)', 'Profundidade (m)'), () => vmVarD(E), x => { E.d = x; }, 0.3, 3, 0.05)); }
-      if (E.t === 'deck') { const wv = M.vols[E.vol || 0] || M.vols[0], fE = E.face || 'S', wl = fE === 'S' || fE === 'N' ? wv.L : wv.D, corner = fE === 'S' || fE === 'N' ? VMT('west', 'poente') : VMT('south', 'sul');
+      if (E.t === 'deck') { const wv = M.vols[E.vol || 0] || M.vols[0], fE = E.face || 'S', wl = fE === 'S' || fE === 'N' ? wv.L : wv.D, corner = modelDir(fE === 'S' || fE === 'N' ? 270 : 180);   // the corner it is measured from, on the site's compass
         row.appendChild(vmNumR(VMT('Height over the ground (m)', 'Altura ao chão (m)'), () => E.z, x => { E.z = x; }, 0.15, 6, 0.05));
         row.appendChild(vmNumR(VMT('Length along the wall (m)', 'Comprimento ao longo da parede (m)'), () => E.w, x => { E.w = x; }, 0.6, 60, 0.1));
         row.appendChild(vmNumR(VMT('Depth (m)', 'Profundidade (m)'), () => E.d, x => { E.d = x; }, 0.6, 8, 0.1));
@@ -35313,7 +35328,7 @@ Object.assign(PT, {
   "Click to turn it · drag to move · double-click to remove": "Clique para rodar · arraste para mover · duplo clique para remover",
   "Roof step walls": "Paredes de remate da cobertura",
   "From E": "De E",
-  "From W": "De W",
+  "From W": "De O",
   "Shading devices · selected window": "Dispositivos de sombreamento · janela seleccionada",
   "No step walls: divide the roof into parts with different heights or pitches on the Roof tab, with a real height step between them (a shed against a flat roof, not two eaves meeting flush).": "Sem paredes de remate: divida a cobertura em partes de alturas ou inclinações diferentes no separador Telhado, com um verdadeiro degrau de altura entre elas (um telhado de uma água contra uma cobertura plana, não dois beirados que se encontram ao mesmo nível).",
   "Glazing for each facade and shading for each window, sized against the plan fixed on Site and the roof fixed on Roof — this tab cannot change either. Choosing a facade turns the model to face it, so you can drag its window directly; the compass shows which way is which. Click a window to select it — drag its black node to push it along the wall and up or down, drag its top corner for its height and its bottom corner for its length, leaving its neighbours alone, and dress it alone with an overhang and fins; drag a fin dot to stand it where the shade belongs, double-click it to open or close it, double-click bare wall to plant a new one clear of the others. Any unit turns into a glazed door or a brick ventilation block from its row. Drag it onto another facade to move it there, or step it across with the arrows on its row.": "O envidraçado de cada fachada e o sombreamento de cada janela, dimensionados sobre a planta fixada em Local e a cobertura fixada em Telhado — este separador não altera nenhuma das duas. Escolher uma fachada roda o modelo para ela, para poder arrastar directamente a sua janela; a rosa dos ventos indica a orientação. Clique numa janela para a seleccionar — arraste o seu nó negro para a deslocar ao longo da parede e para cima ou para baixo, o canto de cima para a altura e o canto de baixo para o comprimento, sem mexer nas vizinhas, e vista-a sozinha com uma pala e alhetas; arraste o ponto de uma alheta para a pôr onde a sombra faz falta, duplo clique para a abrir ou fechar, duplo clique na parede livre para abrir uma nova afastada das outras. Qualquer vão passa a porta envidraçada ou a bloco de ventilação em tijolo a partir da sua linha. Arraste-o para outra fachada para o mudar, ou passe-o com as setas da sua linha.",
@@ -35430,6 +35445,7 @@ Object.assign(PT, {
   "no room for the tank above the collectors: move the kit down the roof or toward its middle": "não há lugar para o depósito acima dos colectores: desça o kit na cobertura ou aproxime-o do meio"
 });
 Object.assign(PT, {
+  "Eave": "Beirado",
   "+ window": "+ janela", "\u2212 window": "\u2212 janela",
   "Save ▾": "Guardar ▾", "Export ▾": "Exportar ▾", "Construction ▸": "Construção ▸", "Save the study, to continue later": "Guardar o estudo, para continuar mais tarde",
   "Take the model into CAD": "Levar o modelo para CAD", "Continue to Construction Advisor with this study": "Continuar no Construction Advisor com este estudo",
