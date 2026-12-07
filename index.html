@@ -209,6 +209,10 @@ table.data tr.total td{border-top:1px solid var(--line); font-weight:600; color:
 .dl.up{color:#16A34A} .dl.down{color:#DC2626}
 @keyframes idxfade{0%,75%{opacity:1}100%{opacity:0}}
 .idx{margin-top:10px; border-top:1px solid var(--line2); padding-top:8px}
+/* a control on the model's corner — a way to a group in the column, not a score */
+.cv-act{position:absolute; top:8px; right:8px; z-index:2}
+.flash{animation:flashring 1.8s ease-out}
+@keyframes flashring{0%{box-shadow:0 0 0 3px #F59E0B; border-radius:6px} 100%{box-shadow:0 0 0 3px rgba(245,158,11,0); border-radius:6px}}
 .idx .idxh{display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; font-size:12px; color:var(--ink2); margin:0 0 4px}
 .idx .idxh .tot{font-family:var(--mono); font-size:18px; font-weight:600}
 .idx .idxh .tot small{font-size:11px; color:var(--muted); font-weight:500}
@@ -11546,8 +11550,15 @@ if (F.chim || F.par) {
       if (!solarNowFor(tech) || !solarNowFor(tech).fld || !solarNowFor(tech).fld.fits) spec.dy = (spec.dy || 0) - up;
     }
   };
-  roofSide.appendChild(el('div', { class:'gh', text:'Solar collection' }));
+  const solHead = roofSide.appendChild(el('div', { class:'gh', text:'Solar collection' }));
   const solBox = roofSide.appendChild(el('div'));
+  /* the collectors head the column, where a student looks for them first, and a button on the model's corner points to
+     them */
+  props.insertBefore(solBox, props.firstChild); props.insertBefore(solHead, solBox);
+  solHead.style.scrollMarginTop = '120px';
+  if (roofPanel) roofPanel.canvas.parentElement.appendChild(el('button', { class:'btn small solid cv-act', text:'☀ Solar panels', title:'Go to Solar collection, at the top of the column on the right',
+    onclick:() => { solHead.scrollIntoView({ block:'nearest', behavior:'smooth' });
+      [solHead, solBox].forEach(n => { n.classList.remove('flash'); void n.offsetWidth; n.classList.add('flash'); }); } }));
   /* a house roof, not a solar farm: fields stay within a household scale */
   const solMax = t => t === 'pv' ? [12, 6] : [8, 4];
   function buildSolUI() {
@@ -35407,6 +35418,7 @@ Object.assign(PT, {
   "no room for the tank above the collectors: move the kit down the roof or toward its middle": "não há lugar para o depósito acima dos colectores: desça o kit na cobertura ou aproxime-o do meio"
 });
 Object.assign(PT, {
+  "☀ Solar panels": "☀ Painéis solares", "Go to Solar collection, at the top of the column on the right": "Ir para a Captação solar, no topo da coluna à direita",
   "Index": "Índice", "The index of this tab — its parts are listed under the model": "O índice deste separador — as suas parcelas estão por baixo do modelo",
   "No part can be scored yet — the readings below say what is missing.": "Ainda nenhuma parcela tem nota — as leituras abaixo dizem o que falta.",
   "One part can be scored now. A part under 50 is red whatever the total.": "Por agora só uma parcela tem nota. Uma parcela abaixo de 50 fica a vermelho, seja qual for o total.",
