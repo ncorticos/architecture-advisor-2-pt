@@ -80,12 +80,23 @@ nav.tabs{border-bottom:1px solid var(--line); background:#fff}
 .tabs-inner{display:flex; gap:2px; padding:0 24px; max-width:1680px; margin:0 auto; overflow-x:auto}
 .tab{
   appearance:none; background:none; border:none; font:inherit; font-size:13px;
-  color:var(--muted); padding:11px 14px; cursor:pointer; white-space:nowrap;
+  color:var(--muted); padding:11px 11px; cursor:pointer; white-space:nowrap;
   border-bottom:2px solid transparent; margin-bottom:-1px; letter-spacing:-0.005em;
 }
 .tab:hover{color:var(--ink2)}
 .tab[aria-selected="true"]{color:var(--ink); border-bottom-color:var(--ink); font-weight:600}
-.tab .n{font-family:var(--mono); font-size:10px; color:var(--faint); margin-right:6px}
+.tab .n{font-family:var(--mono); font-size:10px; color:var(--faint); margin-right:5px}
+/* save, export and continue: in the header, always in view */
+.hacts{display:none; gap:6px; align-items:center; flex:0 0 auto}
+body.in-study .hacts{display:flex}
+@media(max-width:700px){.hbar{flex-wrap:wrap} .hacts{order:9; width:100%; justify-content:flex-end}}
+/* the yard wall and the archetype's checklist share one thin line; an open one takes the whole width */
+.strips{display:flex; flex-wrap:wrap; gap:8px; align-items:flex-start; max-width:1380px; margin:0 auto 12px}
+.strips>details{margin:0; max-width:none; min-width:0}
+.strips>details.compbar{flex:0 1 auto}
+.strips>details.vern{flex:1 1 360px}
+.strips>details[open]{flex:1 1 100%; order:2}
+.strips>details>summary{padding-top:6px; padding-bottom:6px}
 .tab.cadbtn{margin-left:auto; color:var(--ink2); font-weight:600}
 .tab.cadbtn + .tab.cadbtn{margin-left:6px}
 .cadmenu{position:absolute; right:24px; z-index:40; background:#fff; border:1px solid var(--line); border-radius:10px;
@@ -667,6 +678,7 @@ details.more[open] > summary{color:var(--ink)}
       <span class="meta" id="chipMeta"></span>
       <button class="btn" id="btnReload" data-t="btnReload">Change the site</button>
     </div>
+    <div class="hacts" id="hacts"></div>
     <button class="btn" id="btnInstall" data-t="btnInstall" style="display:none" title="Install this application on this computer or phone">Install app</button>
     <div class="langsel" id="langsel" role="group" aria-label="Language / Idioma">
       <button type="button" data-lang="en" aria-pressed="true" title="English">EN</button>
@@ -23812,6 +23824,9 @@ const popular = (key, build) => host => {
   if (h && POP_HEAD[key]) { h.querySelector('h2').textContent = VL(POP_HEAD[key].t); const p = h.querySelector('p'); if (p) p.textContent = VL(POP_HEAD[key].p); }
   try { vernMount(host, key, false); } catch (e) { console.error(e); }   // folded: the student opens it when wanted
   if (['environment', 'site', 'roof', 'openings', 'ventilation', 'visualization'].indexOf(key) >= 0) { try { bodyBar(host); } catch (e) { console.error(e); } try { compBar(host); } catch (e) { console.error(e); } }
+  /* the yard wall and the archetype's checklist share one thin line; an open one takes the whole width */
+  try { const cb = host.querySelector(':scope > details.compbar'), vn = host.querySelector(':scope > details.vern');
+    if (cb && vn) { const row = el('div', { class:'strips' }); host.insertBefore(row, cb); row.appendChild(cb); row.appendChild(vn); } } catch (e) { console.error(e); }
 };
 
 /** The first tab of the popular study: the archetype and its alternatives. */
@@ -23863,6 +23878,11 @@ function buildArchetype(host) {
   ].map(x => '<li>' + VL(x) + '</li>').join('') }));
 }
 
+/** The tab bar's short names, so the whole bar fits a 1366 px screen; the full name stays on the page and in the tooltip. */
+const TAB_SHORT = { 'Draw the model':{ en:'Draw', pt:'Desenhar' }, 'Plan and massing':{ en:'Plan', pt:'Planta' }, 'Roof and covering':{ en:'Roof', pt:'Cobertura' },
+  'Openings and Shadowing':{ en:'Openings', pt:'Aberturas' }, 'Solar radiation':{ en:'Radiation', pt:'Radiação' }, 'Outdoor temperature':{ en:'Temperature', pt:'Temperatura' },
+  'Daylight':{ en:'Daylight', pt:'Luz' }, 'Materials and image':{ en:'Materials', pt:'Materiais' } };
+const tabShort = tab => { const q = TAB_SHORT[tab.label]; return q ? (q[LANG] || q.en) : t(tab.label); };
 /** The tab set of the study's method. */
 function tabsFor(S) {
   if (studyMethod(S) !== 'popular') return TABS_OLGYAY;
@@ -33152,7 +33172,7 @@ function initSetup() {
     if (!f) return;
     const ext = '.' + ((f.name.split('.').pop() || '').toLowerCase());
     if (['.obj', '.dxf', '.ifc'].indexOf(ext) < 0) {
-      IMPORT.note = t('That extension is not imported — .obj, .dxf or .ifc, the formats Export 3D writes.');
+      IMPORT.note = t('That extension is not imported — .obj, .dxf or .ifc, the formats Export writes.');
       refreshImportUI();
       return;
     }
@@ -33216,7 +33236,7 @@ function initSetup() {
   function openStudy(o) {
       if (!o || o.kind !== 'architecture-advisor-study' || !o.site || !o.clim
           || !Array.isArray(o.clim.t) || !Array.isArray(o.clim.p) || !o.mass) {
-        IMPORT.note = t('That file is not a saved study — open a .json written by Save study.');
+        IMPORT.note = t('That file is not a saved study — open a .json written by Save.');
         if (studyInp) studyInp.value = '';
         refreshImportUI();
         return;
@@ -33386,12 +33406,14 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
     const sect = el('section', { class:'page', id:'page-' + tab.key, role:'tabpanel' });
     app.appendChild(sect);
     tl.appendChild(el('button', { class:'tab', role:'tab', id:'tab-' + tab.key, 'aria-selected':'false',
-      html:'<span class="n">' + String(i + 1).padStart(2, '0') + '</span>' + t(tab.label),
+      html:'<span class="n">' + String(i + 1).padStart(2, '0') + '</span>' + tabShort(tab), title:tab.label,
       onclick: () => activate(tab.key) }));
   });
-  tl.appendChild(el('button', { class:'tab cadbtn', type:'button', text:'Export 3D ▾', onclick:toggleCadMenu }));
-  tl.appendChild(el('button', { class:'tab cadbtn', id:'tabSave', type:'button', text:'Save study ▾', onclick:toggleSaveMenu }));
-  tl.appendChild(el('button', { class:'tab cadbtn', type:'button', text:'Continue to Construction ▸', onclick:continueToConstruction }));
+  /* save, export and continue sit in the header, always in view: the tab bar keeps only the tabs */
+  const ha = $('#hacts'); ha.innerHTML = '';
+  ha.appendChild(el('button', { class:'btn', id:'tabSave', type:'button', text:'Save ▾', title:'Save the study, to continue later', onclick:toggleSaveMenu }));
+  ha.appendChild(el('button', { class:'btn', type:'button', text:'Export ▾', title:'Take the model into CAD', onclick:toggleCadMenu }));
+  ha.appendChild(el('button', { class:'btn solid', type:'button', text:'Construction ▸', title:'Continue to Construction Advisor with this study', onclick:continueToConstruction }));
   activate(TABS.some(x => x.key === keepTab) ? keepTab : TABS[0].key);
   if (keepScroll) { window.scrollTo(0, scrollY0); requestAnimationFrame(() => window.scrollTo(0, scrollY0)); setTimeout(() => window.scrollTo(0, scrollY0), 200); }
 
@@ -34163,7 +34185,7 @@ Object.assign(PT, {
   "{} triangles · {} × {} × {} m": "{} triângulos · {} × {} × {} m",
   "{} closed outlines · {} × {} m — outline only, no surfaces to show": "{} contornos fechados · {} × {} m — só contorno, sem superfícies para mostrar",
   "No 3D faces (or closed outlines) found in that file — .obj needs f, .dxf needs 3DFACE or polyface meshes, .ifc needs triangulated facesets.": "Sem faces 3D (ou contornos fechados) nesse ficheiro — .obj precisa de f, .dxf de 3DFACE ou malhas polyface, .ifc de facesets triangulados.",
-  "That extension is not imported — .obj, .dxf or .ifc, the formats Export 3D writes.": "Essa extensão não é importada — .obj, .dxf ou .ifc, os formatos que Exportar 3D escreve.",
+  "That extension is not imported — .obj, .dxf or .ifc, the formats Export writes.": "Essa extensão não é importada — .obj, .dxf ou .ifc, os formatos que Exportar escreve.",
   "That file is too large to read in the browser ({} MB) — export a lighter mesh.": "Esse ficheiro é demasiado grande para ler no navegador ({} MB) — exporte uma malha mais leve.",
   "That file could not be read — try exporting it again.": "Esse ficheiro não pôde ser lido — tente exportá-lo de novo.",
   "Adopted — the plan takes {} × {} m, {} floors on Work through the design; the mesh shows in the 3D views.": "Adoptado — a planta toma {} × {} m, {} pisos ao Percorrer o projecto; a malha aparece nas vistas 3D.",
@@ -34179,7 +34201,7 @@ Object.assign(PT, {
   "The whole study: site, normals and every decision. Re-import it to carry on where it stopped.": "Todo o estudo: local, normais e todas as decisões. Reimporte-o para continuar onde parou.",
   "Every decision and every score, human-readable — the record for the studio.": "Todas as decisões e notas, legíveis — o registo para o atelier.",
   "Study saved — re-import it on the setup page to continue": "Estudo guardado — reimporte-o na página inicial para continuar",
-  "That file is not a saved study — open a .json written by Save study.": "Esse ficheiro não é um estudo guardado — abra um .json escrito por Guardar estudo.",
+  "That file is not a saved study — open a .json written by Save.": "Esse ficheiro não é um estudo guardado — abra um .json escrito por Guardar.",
   "That study’s normals are incomplete — check the boxes before going on.": "As normais desse estudo estão incompletas — verifique os quadros antes de avançar.",
   "Study restored — opening the design where it stopped.": "Estudo reposto — a abrir o projecto onde ficou.",
   "That file could not be read — try saving it again.": "Esse ficheiro não pôde ser lido — tente guardá-lo de novo.",
@@ -35418,6 +35440,8 @@ Object.assign(PT, {
   "no room for the tank above the collectors: move the kit down the roof or toward its middle": "não há lugar para o depósito acima dos colectores: desça o kit na cobertura ou aproxime-o do meio"
 });
 Object.assign(PT, {
+  "Save ▾": "Guardar ▾", "Export ▾": "Exportar ▾", "Construction ▸": "Construção ▸", "Save the study, to continue later": "Guardar o estudo, para continuar mais tarde",
+  "Take the model into CAD": "Levar o modelo para CAD", "Continue to Construction Advisor with this study": "Continuar no Construction Advisor com este estudo",
   "☀ Solar panels": "☀ Painéis solares", "Go to Solar collection, at the top of the column on the right": "Ir para a Captação solar, no topo da coluna à direita",
   "Index": "Índice", "The index of this tab — its parts are listed under the model": "O índice deste separador — as suas parcelas estão por baixo do modelo",
   "No part can be scored yet — the readings below say what is missing.": "Ainda nenhuma parcela tem nota — as leituras abaixo dizem o que falta.",
@@ -35613,21 +35637,21 @@ const HELP_KB = [
     kw:'rotate turn zoom view orbit tilt top perspective reset drag mouse 3d rodar zoom vista inclinar planta perspetiva rato arrastar',
     t:{ en:'Turn, tilt and zoom the 3D view', pt:'Rodar, inclinar e ampliar a vista 3D' },
     s:{ en:['Drag with the mouse: sideways turns the view, up and down tilts it (on the plan tab, drag open ground to turn the plate).','The buttons ↺ ↻ turn the model, ▲ ▼ tilt it, «Top» looks from above, «From S» and «From N» snap to a side, «−», «100%» and «+» zoom, «Perspective» switches perspective on, and «Reset» returns to the start.'],
-        pt:['Arraste com o rato: para os lados roda a vista, para cima e para baixo inclina-a (no separador da planta, arraste o terreno livre para rodar a base).','Os botões ↺ ↻ rodam o modelo, ▲ ▼ inclinam-no, «Top» olha de cima, «From S» e «From N» põem-no de um lado, «−», «100%» e «+» ampliam, «Perspective» liga a perspetiva e «Reset» volta ao início.'] } },
+        pt:['Arraste com o rato: para os lados roda a vista, para cima e para baixo inclina-a (no separador da planta, arraste o terreno livre para rodar a base).','Os botões ↺ ↻ rodam o modelo, ▲ ▼ inclinam-no, «Topo» olha de cima, «De S» e «De N» põem-no de um lado, «−», «100%» e «+» ampliam, «Perspetiva» liga a perspetiva e «Repor» volta ao início.'] } },
   { id:'save', tabs:'', go:'',
     kw:'save export download file study work json cad ifc dxf obj revit blender png csv svg report guardar guardo exportar descarregar ficheiro estudo trabalho relatório',
     t:{ en:'Save or export the study', pt:'Guardar ou exportar o estudo' },
-    s:{ en:['«Save study ▾» (at the top, with the tabs) offers «Study (.json)» — the whole study; re-import it on the first screen to carry on where you stopped — and «Decisions (.json)», a readable record of every decision and score.',
-            '«Export 3D ▾» takes the model into CAD: IFC, DXF, OBJ, JSON, or a Blender script.',
+    s:{ en:['«Save ▾» (top right, in the header) offers «Study (.json)» — the whole study; re-import it on the first screen to carry on where you stopped — and «Decisions (.json)», a readable record of every decision and score.',
+            '«Export ▾», beside it, takes the model into CAD: IFC, DXF, OBJ, JSON, or a Blender script.',
             'Each view has «PNG» and «CSV» buttons for the picture and its values; on «Draw the model» there are also «SVG», «DXF», «OBJ», «glTF» and «Report ▾».'],
-        pt:['«Save study ▾» (no topo, junto aos separadores) oferece «Study (.json)» — o estudo inteiro; volte a importá-lo no primeiro ecrã para continuar onde parou — e «Decisions (.json)», um registo legível de todas as decisões e pontuações.',
-            '«Export 3D ▾» leva o modelo para CAD: IFC, DXF, OBJ, JSON ou um script do Blender.',
-            'Cada vista tem botões «PNG» e «CSV» para a imagem e os valores; em «Draw the model» há também «SVG», «DXF», «OBJ», «glTF» e «Report ▾».'] } },
+        pt:['«Guardar ▾» (no topo, à direita, no cabeçalho) oferece «Estudo (.json)» — o estudo inteiro; volte a importá-lo no primeiro ecrã para continuar onde parou — e «Decisões (.json)», um registo legível de todas as decisões e pontuações.',
+            '«Exportar ▾», ao lado, leva o modelo para CAD: IFC, DXF, OBJ, JSON ou um script do Blender.',
+            'Cada vista tem botões «PNG» e «CSV» para a imagem e os valores; em «Desenhar o modelo» há também «SVG», «DXF», «OBJ», «glTF» e «Relatório ▾».'] } },
   { id:'construction', tabs:'', go:'',
     kw:'construction advisor continue walls assembly u-value thermal next step construção paredes soluções construtivas continuar',
     t:{ en:'Continue to the Construction Advisor', pt:'Continuar para o Construction Advisor' },
-    s:{ en:['Press «Continue to Construction ▸» (at the top, with the tabs): the Construction Advisor opens in a new tab with your study, so the walls, roof and floors can be built up there.'],
-        pt:['Carregue em «Continue to Construction ▸» (no topo, junto aos separadores): o Construction Advisor abre noutro separador com o seu estudo, para aí compor as paredes, a cobertura e os pavimentos.'] } },
+    s:{ en:['Press «Construction ▸» (top right, in the header): the Construction Advisor opens in a new tab with your study, so the walls, roof and floors can be built up there.'],
+        pt:['Carregue em «Construção ▸» (no topo, à direita, no cabeçalho): o Construction Advisor abre noutro separador com o seu estudo, para aí compor as paredes, a cobertura e os pavimentos.'] } },
   { id:'changesite', tabs:'', go:'',
     kw:'change site place location restart new another plot mudar lugar local localização localizacao reiniciar outro terreno',
     t:{ en:'Change the place', pt:'Mudar de lugar' },
