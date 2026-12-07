@@ -2000,6 +2000,14 @@ function idxShow(P, tab, parts, o) {
   box.appendChild(el('table', {}, [el('thead', {}, el('tr', {}, ['Parts', 'Value and aim', 'Score', 'Weight', 'Why'].map(h => el('th', { text:h })))), tb]));
   return total;
 }
+/* ---------- One sun clock for every tab ---------------------------------------
+   The day and the solar hour the Environmental tab keeps (ENV.doy, ENV.h) are the one clock every tab's sun reads:
+   a tab takes them when it opens and writes them back when the student moves its day or its hour, so Environmental,
+   Site, Ventilation, the surface analyses and the image show the same sun — written one way everywhere, «12:00». */
+const hhmm = h => { const m = Math.round((((h % 24) + 24) % 24) * 60); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+const sunClock = (doy, h) => { if (isFinite(doy)) ENV.doy = Math.round(doy); if (isFinite(h)) ENV.h = h; };
+/** Press the button of a segmented control that matches a value, by the order of its options. */
+const segSet = (ctl, opts, v) => ctl.querySelectorAll('.seg button').forEach((b, i) => b.setAttribute('aria-pressed', String(!!opts[i] && opts[i].value === v)));
 function redrawAll() { PANELS.forEach(p => { try { p.draw(); } catch (e) { console.error(e); } }); }
 /** Redraw only the panels actually in the layout — cheap and idempotent, so
     it is safe to call again a little later as a safety net against a first
@@ -8396,6 +8404,8 @@ function buildEnvironment(host) {
   refreshEnv();
   stick();
   host._refresh = () => { stick(); refreshEnv(); };   // the building may have changed on Site or Roof
+  host._sun = () => { clampHour(); syncCtl(cDoy, ENV.doy, v => doyLabel(v)); syncCtl(cHour, ENV.h, v => hm(v));
+    segSet(segDays, [{ value:355 }, { value:79 }, { value:172 }, { value:266 }], ENV.doy); };
 
   /* --- below: what each facade receives, the recommendation, the reading --- */
   const lower = host.appendChild(el('div', { class:'grid g2', style:'margin-top:6px' }));
@@ -9058,20 +9068,22 @@ function buildSite(host) {
 
   /* --- the driven sun: pick a day, drag the hour, or play it ---------------- */
   const SH = { doy:355, key:'21 Dec', h:12, rise:6, set:18 };
-  const hFmt = v => fmt(v, 2) + ' h';
-  const cH = rangeCtl('Solar time', 0, 24, 0.25, 12, v => { SH.h = v; labDraw(); }, hFmt);
-  function setDay(doy) {
+  const hFmt = v => hhmm(v);
+  const cH = rangeCtl('Solar time', 0, 24, 0.25, 12, v => { SH.h = v; sunClock(SH.doy, v); labDraw(); }, hFmt);
+  /** A day of the sun: the hour kept where it falls in daylight (the shared clock's), else the day's noon. */
+  function setDay(doy, h) {
     SH.doy = doy;
     const hit = ORI_DAYS.filter(d => d.doy === doy)[0];
     SH.key = hit ? hit.key : ('day ' + doy);
     const ss = sunriseSunset(doy, lat, lon, tz);
     SH.rise = Math.ceil(ss.rise * 4) / 4; SH.set = Math.floor(ss.set * 4) / 4;
-    SH.h = Math.round(ss.noon * 4) / 4;
+    SH.h = isFinite(h) ? clamp(Math.round(h * 4) / 4, SH.rise, SH.set) : Math.round(ss.noon * 4) / 4;
     cH.range.min = SH.rise; cH.range.max = SH.set;
     syncCtl(cH, SH.h, hFmt);
+    sunClock(SH.doy, SH.h);
     labDraw();
   }
-  const segDay = segCtl('Sun day', ORI_DAYS.map(d => ({ value:d.doy, label:d.key })), SH.doy, v => setDay(v));
+  const segDay = segCtl('Sun day', ORI_DAYS.map(d => ({ value:d.doy, label:d.key })), SH.doy, v => setDay(v, SH.h));
   let playing = null;
   const playBtn = el('button', { class:'btn', text:'Play the day', onclick: () => {
     if (playing) {
@@ -9083,7 +9095,7 @@ function buildSite(host) {
     playBtn.textContent = t('Pause');
     playing = setInterval(() => {
       SH.h = Math.min(SH.set, +(SH.h + (SH.set - SH.rise) / 60).toFixed(3));
-      syncCtl(cH, SH.h, hFmt);
+      syncCtl(cH, SH.h, hFmt); sunClock(SH.doy, SH.h);
       labDraw();
       if (SH.h >= SH.set - 1e-9) {
         clearInterval(playing); playing = null;
@@ -10158,7 +10170,9 @@ function buildSite(host) {
   cv.addEventListener('pointercancel', endDrag);
   zoomGesture(cv, 'site');
   refreshLab();
-  setDay(355);   // bounds the hour slider to the December day and starts at its noon
+  /* the shared clock's day and hour — the hour slider bounded to that day's daylight */
+  host._sun = () => { setDay(ENV.doy, ENV.h); segSet(segDay, ORI_DAYS.map(d => ({ value:d.doy })), SH.doy); };
+  host._sun();
 }
 
 function buildRoof(host) {
@@ -15760,20 +15774,22 @@ function buildVentilation(host) {
   host.appendChild(section('Sun for shadows',
     'The same sun as Site and Openings and Shadowing. Summer noon shows what the shading must cut and what buoyancy can exhaust; winter shows what the sun still reaches.'));
   const SUN_DAYS = [{ doy:172, key:'21 Jun' }, { doy:79, key:'20 Mar' }, { doy:355, key:'21 Dec' }];
-  const hFmtV = v => fmt(v, 2) + ' h';
-  const cH = rangeCtl('Solar time', 0, 24, 0.25, 12, v => { SH.h = v; refresh(); }, hFmtV);
-  const segDay = segCtl('Sun day', SUN_DAYS.map(d => ({ value:d.doy, label:d.key })), SH.doy, v => setDayV(v));
-  function setDayV(doy) {
+  const hFmtV = v => hhmm(v);
+  const cH = rangeCtl('Solar time', 0, 24, 0.25, 12, v => { SH.h = v; sunClock(SH.doy, v); refresh(); }, hFmtV);
+  const segDay = segCtl('Sun day', SUN_DAYS.map(d => ({ value:d.doy, label:d.key })), SH.doy, v => setDayV(v, SH.h));
+  /** A day of the sun: the hour kept where it falls in daylight (the shared clock's), else the day's noon. */
+  function setDayV(doy, h) {
     SH.doy = doy;
     const hit = SUN_DAYS.filter(d => d.doy === doy)[0];
     SH.key = hit ? hit.key : ('day ' + doy);
     const ss = sunriseSunset(doy, lat, lon, tz);
     if (ss) {
       SH.rise = Math.ceil(ss.rise * 4) / 4; SH.set = Math.floor(ss.set * 4) / 4;
-      SH.h = Math.round(ss.noon * 4) / 4;
+      SH.h = isFinite(h) ? clamp(Math.round(h * 4) / 4, SH.rise, SH.set) : Math.round(ss.noon * 4) / 4;
       cH.range.min = SH.rise; cH.range.max = SH.set;
       cH.range.value = SH.h; cH.out.textContent = hFmtV(SH.h);
     }
+    sunClock(SH.doy, SH.h);
     refresh();
   }
   viewBox.insertBefore(cH, cShadow); viewBox.insertBefore(segDay, cH);
@@ -17935,7 +17951,9 @@ function buildVentilation(host) {
     draw();
   };
   cv.addEventListener('click', clickHandler);
-  setDayV(SH.doy);
+  /* the shared clock's day and hour */
+  host._sun = () => { setDayV(ENV.doy, ENV.h); segSet(segDay, SUN_DAYS.map(d => ({ value:d.doy })), SH.doy); };
+  host._sun();
   refresh();
   /* Cross-tab liveness: tab sections build once and are only hidden
      afterwards, so returning from Openings and Shadowing (or anywhere else)
@@ -18876,7 +18894,7 @@ function buildRender(host) {
     ? (typeof RENDER_PROMPT === 'string' && RENDER_PROMPT ? RENDER_PROMPT : (K0 && typeof K0.prompt === 'string' ? K0.prompt : regPrompt))
     : regPrompt;
   let look = parseRenderPrompt(prompt);
-  let hour = K0 && isFinite(+K0.hour) ? clamp(+K0.hour, 5, 22) : (look.time ? look.time.h : 15);
+  let hour = clamp(isFinite(ENV.h) ? ENV.h : 12, 5, 22);   // the shared clock's hour, within the image's own range
   let hourTouched = !!(K0 && K0.hourTouched);
   let styleLock = K0 && ['study', 'photo', 'bw'].indexOf(K0.styleLock) >= 0 ? K0.styleLock : 'photo';
   let styleTouched = !!(K0 && K0.styleTouched);
@@ -18989,7 +19007,7 @@ function buildRender(host) {
   };
   const styleNow = () => styleLock;
   const nightNow = () => hour >= 20 || hour < 6.5;
-  const sunNow = () => sunPos(172, hour, lat, lon, tz);
+  const sunNow = () => sunPos(ENV.doy, hour, lat, lon, tz);   // the shared clock's day
   const sunDirPlan = () => {
     const sp = sunNow(), b = betaR();
     const X = Math.sin(sp.azi * RAD), Y = Math.cos(sp.azi * RAD);
@@ -19161,7 +19179,7 @@ function buildRender(host) {
   }
   rail.appendChild(el('div', { class:'gh', text:'Sun' }));
   const sunBox = rail.appendChild(el('div', { class:'controls' }));
-  const hourCtl = rangeCtl('Solar hour', 5, 22, 0.5, hour, v => { hour = v; hourTouched = true; refreshRender(); }, v => fmt(v, 1) + ' h');
+  const hourCtl = rangeCtl('Solar hour', 5, 22, 0.25, hour, v => { hour = v; hourTouched = true; sunClock(NaN, v); refreshRender(); }, v => hhmm(v));
   sunBox.appendChild(hourCtl);
   props.appendChild(el('div', { class:'gh', text:'Finish' }));
   const finBox = props.appendChild(el('div', { class:'controls' }));
@@ -20170,7 +20188,7 @@ style === 'sketch' ? '#EFEBE0'
     };
     chip(t('Wall material') + ': ' + (look.wall ? matName(look.wall) : t('site finish')), !!look.wall);
     chip(t('Roof material') + ': ' + (look.roof ? matName(look.roof) : t('site finish')), !!look.roof);
-    chip(t('Solar hour') + ': ' + fmt(hour, 1) + ' h', !!(look.time || hourTouched));
+    chip(t('Solar hour') + ': ' + hhmm(hour), !!(look.time || hourTouched));
     chip(t('Finish') + ': ' + t(styleNow()), !!(look.style || styleLock !== 'auto'));
     if (embas || cant) chip(t('Stone details') + ': ' + [embas ? t('stone base') : null, cant ? t('stone frames') : null].filter(Boolean).join(' + '), true);
     if (look.unknown.length) chip(t('Not painted') + ': ' + look.unknown.join(', '), false);
@@ -20227,7 +20245,7 @@ style === 'sketch' ? '#EFEBE0'
   }
   function applyPrompt(resetHour) {
     look = parseRenderPrompt(prompt);
-    if (resetHour && look.time && !hourTouched) { hour = look.time.h; hourCtl.range.value = hour; hourCtl.out.textContent = fmt(hour, 1) + ' h'; }
+    if (resetHour && look.time && !hourTouched) { hour = look.time.h; hourCtl.range.value = hour; hourCtl.out.textContent = hhmm(hour); sunClock(NaN, hour); }
     if (look.style && !styleTouched) { styleLock = look.style.key; syncStyleCtl(); }
     refreshReading();
   }
@@ -20336,6 +20354,8 @@ style === 'sketch' ? '#EFEBE0'
 
   KEEPERS.push(() => { KEEP.visualization = { prompt, promptTouched, hour, hourTouched, styleLock, styleTouched, showShadow, showTrees, showGround, showCity, showNb, embas, cant, cam:{ az:CAM.az, el:CAM.el } }; });
   host._refresh = () => { renderCam.sync(); refreshRender(); };
+  /* the shared clock's hour, within the image's own range */
+  host._sun = () => { const hh = clamp(ENV.h, 5, 22); if (Math.abs(hh - hour) > 1e-6) { hour = hh; hourCtl.range.value = hour; hourCtl.out.textContent = hhmm(hour); } };
   const rcv = renderPanel.canvas;
   rcv.style.touchAction = 'none';
   rcv.style.cursor = 'grab';
@@ -30589,7 +30609,11 @@ function buildSurfaces(host, kind) {
   rail.appendChild(el('div', { class:'gh', text:t('Hour') }));
   rail.appendChild(segCtl(t('Colour scale'), [{ value:'fit', label:t('Fitted to the values') }, { value:'fixed', label:t('Fixed') }], SF.sel.fit === false ? 'fixed' : 'fit', v => { SF.sel.fit = v === 'fit'; redraw(); }));
   const modeSeg = rail.appendChild(segCtl(t('Reading'), [{ value:'hour', label:t('At the hour') }, { value:'day', label:kind === 'noise' ? 'L_den' : t('Whole day') }], SF.sel.mode, v => { SF.sel.mode = v; redraw(); }));
-  rail.appendChild(rangeCtl(t('Solar time'), 0, 23, 1, SF.sel.h, v => { SF.sel.h = v; if (SF.sel.mode !== 'hour') { SF.sel.mode = 'hour'; modeSeg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === 0))); } redraw(); }, v => String(v).padStart(2, '0') + ':30'));
+  /* the hour is the shared clock's, read as the hour it falls in: «12:00–13:00» */
+  SF.sel.h = clamp(Math.floor(ENV.h), 0, 23);
+  const sfHour = v => hhmm(v) + '–' + hhmm(v + 1);
+  const hCtl = rail.appendChild(rangeCtl(t('Solar time'), 0, 23, 1, SF.sel.h, v => { SF.sel.h = v; sunClock(NaN, v); if (SF.sel.mode !== 'hour') { SF.sel.mode = 'hour'; modeSeg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === 0))); } redraw(); }, sfHour));
+  host._sun = () => { const hh = clamp(Math.floor(ENV.h), 0, 23); if (hh !== SF.sel.h) { SF.sel.h = hh; hCtl.range.value = hh; hCtl.out.textContent = sfHour(hh); redraw(); } };
   function paint() { pA.paint(); pB.paint(); pA.head.textContent = t('Months') + (SF.sel.compare ? ' — A' : ''); pB.box.style.display = SF.sel.compare ? '' : 'none';
     const c = cmp.querySelector('input'); if (c) c.checked = SF.sel.compare; }
   paint();
@@ -33445,6 +33469,9 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
       /* A reshown canvas redraws itself, but DOM readouts do not — give the
          fresh tab a chance to re-sync them (Ventilation uses it for its
          score cards and live line, so the etiqueta never lies). */
+      if (on && sect.dataset.built && typeof sect._sun === 'function') {
+        try { sect._sun(); } catch (err) { console.error(err); }
+      }
       if (on && sect.dataset.built && typeof sect._refresh === 'function') {
         try { sect._refresh(); }
         catch (err) { console.error(err); }
