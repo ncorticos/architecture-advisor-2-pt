@@ -31885,6 +31885,80 @@ function continueToConstruction() {
 /** The live state back from a study file, clamped into the current plan's
     limits so an older file cannot break a newer application. Arrays stay the
     same objects — Ventilation holds them by reference. */
+/* ---------- Undo and redo, for the whole study -----------------------------------
+   After each thing the student does — a drag let go, a value typed, a button pressed, a key — the study is
+   photographed once things settle (1.2 s: a run of changes is one step) and kept if it changed, 60 steps back, as the
+   Construction Advisor does. Undo and redo bring a photograph back by the road a saved study comes home by, on the same
+   tab. The sun clock and the cameras are not steps: they stay where they are. */
+const UNDO = { stack:[], ix:-1, timer:0, busy:false, max:60, rebase:false };
+function undoObj() {
+  const S = STATE.site, C = STATE.clim; if (!S || !C || !MASS) return null;
+  return { site:{ place:S.place, nuts:S.nuts, lat:S.lat, lon:S.lon, alt:S.alt, use:S.use, operation:S.operation, method:S.method || 'olgyay' },
+    clim:{ t:C.t.slice(), p:C.p.slice(), source:C.source || '', mode:C.mode || '' },
+    env:{ plot:ENV.plot ? { lat:ENV.plot.lat, lon:ENV.plot.lon } : null, doy:ENV.doy, h:ENV.h, map:ENV.map, view:ENV.view, az:ENV.az, wide:!!ENV.wide, nb:ENV.nb !== false },
+    mass:MASS, roof:ROOF, open:OPEN, sunsp:SUNSP, rwin:RWIN, turb:TURB, veg:SCENE.veg, walls:SCENE.walls, water:SCENE.water, waterAir:SCENE.waterAir || null, stackDT:SCENE.stackDT,
+    render:{ prompt:RENDER_PROMPT }, surf:{ sel:SF.sel, noise:SF.noise }, vern:STATE.vern || null };
+}
+/** One photograph: the study as text, and its key — the same without the clock and the cameras, which are not steps. */
+function undoShot() {
+  const o = undoObj(); if (!o) return null;
+  const json = JSON.stringify(o);
+  const k = JSON.parse(json); delete k.env.doy; delete k.env.h; delete k.env.view; delete k.env.az; delete k.env.map; if (k.surf && k.surf.sel) delete k.surf.sel.h;
+  return { json, key:JSON.stringify(k) };
+}
+function undoTake() {
+  if (UNDO.busy || !STATE.site || $('#app').hidden) return;
+  const sh = undoShot(); if (!sh) return;
+  if (UNDO.ix >= 0 && UNDO.stack[UNDO.ix].key === sh.key) { UNDO.rebase = false; return; }
+  /* what a tab works out for itself when it opens, or after an undo, belongs to the step it shows, not to a new one */
+  if (UNDO.rebase && UNDO.ix >= 0) { UNDO.rebase = false; UNDO.stack[UNDO.ix] = sh; undoPaint(); return; }
+  UNDO.stack.length = UNDO.ix + 1;
+  UNDO.stack.push(sh);
+  if (UNDO.stack.length > UNDO.max) UNDO.stack.shift();
+  UNDO.ix = UNDO.stack.length - 1;
+  undoPaint();
+}
+const undoSoon = () => { clearTimeout(UNDO.timer); UNDO.timer = setTimeout(undoTake, 1200); };
+function undoPaint() {
+  const u = $('#btnUndo'), r = $('#btnRedo');
+  if (u) u.disabled = !(UNDO.ix > 0);
+  if (r) r.disabled = !(UNDO.ix >= 0 && UNDO.ix < UNDO.stack.length - 1);
+}
+function undoGo(d) {
+  clearTimeout(UNDO.timer); undoTake();   // a change still settling is a step of its own first
+  const ix = UNDO.ix + d; if (ix < 0 || ix >= UNDO.stack.length) return;
+  const o = JSON.parse(UNDO.stack[ix].json);
+  /* the clock and the cameras stay where the student has them */
+  Object.assign(o.env, { doy:ENV.doy, h:ENV.h, view:ENV.view, az:ENV.az, map:ENV.map });
+  if (o.surf && o.surf.sel) o.surf.sel.h = SF.sel.h;
+  UNDO.ix = ix; UNDO.busy = true;
+  try { STUDY = o; mountApp(o.site, o.clim, STATE.tab, false, true); }
+  catch (e) { console.error(e); }
+  finally { UNDO.busy = false; }
+  /* the study as it came back, so the next change is measured against it */
+  const sh = undoShot(); if (sh) UNDO.stack[ix] = sh;
+  UNDO.rebase = true; clearTimeout(UNDO.timer); UNDO.timer = setTimeout(undoTake, 1500);
+  undoPaint();
+  toast(t(d < 0 ? 'Undone' : 'Redone'));
+}
+/* a tab about to open: a change still settling is kept as its own step first, and what the tab then works out is not one */
+document.addEventListener('pointerdown', e => {
+  if (!e.target || !e.target.closest || !e.target.closest('#tablist')) return;
+  clearTimeout(UNDO.timer); undoTake(); UNDO.rebase = true;
+}, true);
+/* every hand on the page, once it has settled, may be a step */
+['pointerup', 'change', 'keyup'].forEach(ev => document.addEventListener(ev, e => {
+  if (e.target && e.target.closest && e.target.closest('#aaHelp, #hacts, .cadmenu')) return;
+  undoSoon();
+}, true));
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = (e.key || '').toLowerCase(); if (k !== 'z' && k !== 'y') return;
+  const tg = e.target, typing = tg && (tg.isContentEditable || (tg.tagName === 'TEXTAREA') || (tg.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button'].includes(tg.type)));
+  if (typing || !STATE.site || $('#app').hidden) return;   // a text box keeps its own undo
+  e.preventDefault();
+  undoGo(k === 'y' || e.shiftKey ? 1 : -1);
+});
 function applyStudy(o) {
   const fin = (v, d) => isFinite(+v) ? +v : d;
   /* the four surface tabs: the months and hour read, and the noise sources the student kept */
@@ -33376,6 +33450,9 @@ function initSetup() {
 
 /* --- the application ------------------------------------------------------- */
 function mountApp(site, clim, keepTab, keepModel, keepScroll) {
+  if (!keepModel && !UNDO.busy) { UNDO.stack = []; UNDO.ix = -1; clearTimeout(UNDO.timer);
+    /* the first photograph once the study has settled: an archetype applies itself just after the page is built */
+    UNDO.timer = setTimeout(undoTake, 1500); }
   if (keepModel) KEEPERS.forEach(f => { try { f(); } catch (e) { console.error(e); } });
   else for (const k in KEEP) delete KEEP[k];
   KEEPERS.length = 0;
@@ -33445,6 +33522,9 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   });
   /* save, export and continue sit in the header, always in view: the tab bar keeps only the tabs */
   const ha = $('#hacts'); ha.innerHTML = '';
+  ha.appendChild(el('button', { class:'btn', id:'btnUndo', type:'button', text:'↶', title:'Undo (Ctrl+Z)', 'aria-label':'Undo', onclick:() => undoGo(-1) }));
+  ha.appendChild(el('button', { class:'btn', id:'btnRedo', type:'button', text:'↷', title:'Redo (Ctrl+Shift+Z)', 'aria-label':'Redo', onclick:() => undoGo(1) }));
+  undoPaint();
   ha.appendChild(el('button', { class:'btn', id:'tabSave', type:'button', text:'Save ▾', title:'Save the study, to continue later', onclick:toggleSaveMenu }));
   ha.appendChild(el('button', { class:'btn', type:'button', text:'Export ▾', title:'Take the model into CAD', onclick:toggleCadMenu }));
   ha.appendChild(el('button', { class:'btn solid', type:'button', text:'Construction ▸', title:'Continue to Construction Advisor with this study', onclick:continueToConstruction }));
@@ -35477,6 +35557,7 @@ Object.assign(PT, {
   "no room for the tank above the collectors: move the kit down the roof or toward its middle": "não há lugar para o depósito acima dos colectores: desça o kit na cobertura ou aproxime-o do meio"
 });
 Object.assign(PT, {
+  "Undo (Ctrl+Z)": "Anular (Ctrl+Z)", "Redo (Ctrl+Shift+Z)": "Refazer (Ctrl+Shift+Z)", "Undo": "Anular", "Redo": "Refazer", "Undone": "Anulado", "Redone": "Refeito",
   "How the popular study works": "Como funciona o estudo popular", "Height above roof": "Altura acima da cobertura", "of step walls": "das paredes de remate",
   "wind unavailable — months stay hand-set at N {}; retry when online": "vento indisponível — os meses ficam definidos à mão a N {}; tente de novo com ligação",
   "Ground in view: low {} m, high +{} m ({} m at {} m, EU-DEM).": "Terreno à vista: baixo {} m, alto +{} m ({} m a {} m, EU-DEM).",
