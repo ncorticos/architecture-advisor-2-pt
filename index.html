@@ -12551,7 +12551,8 @@ function buildOpenings(host) {
         const q = fn.per[i], eu = EV(us[i]);
         /* the row names one floor, so it reads that floor's own opening — a door below and a window above are not averaged */
         const qw = isFinite(q.fw[FL]) ? q.fw[FL] : q.w, qa = isFinite(q.fa[FL]) ? q.fa[FL] : q.area;
-        const sillEff = eu.door ? 0.05 : unitSpanV(us[i], sill0, head0, FL, G.fh)[0];
+        /* the sill from the floor of its storey, as the typed box reads it — one reference for every height */
+        const sillEff = eu.door ? 0.05 : unitSpanV(us[i], sill0, head0, FL, G.fh)[0] - zFloor;
         r.m.textContent = fmt(qw, 2) + ' m · ' + fmt(qa, 2) + ' m² · '
           + (!eu.on ? '–' : String(Math.round(100 * (clamp(2 * H / Math.max(1, depth), 0, 1) + clamp(qw / 2.4, 0, 1)) / 2)))
           + (eu.on && eu.door ? ' · ' + t('door') : eu.on && eu.gel ? ' · ' + t('brick ventilation') : '')
@@ -12640,16 +12641,6 @@ function buildOpenings(host) {
           if (EV(u).door) { WV(u).up = 0; WV(u).gel = false; OPEN[curFace].laid = true; }
           buildUnitUI(); refreshOpenings();
         } });
-      /* the same two numbers on sliders, in metres: the typed boxes above follow */
-      const d0 = EV(u).on ? dimsOf(u, i) : null, mfmt = v => fmt(v, 2) + ' m';
-      const typed = (k, v) => { const q = unitBox.querySelectorAll('[data-k="' + k + '"]')[i]; if (q) q.value = +v.toFixed(2); };
-      const sh = d0 ? rangeCtl('Width', 0.3, Math.max(0.3, +d0.len.toFixed(2)), 0.05, +Math.min(d0.W, d0.len).toFixed(2), v => {
-        const d = dimsOf(u, i); if (!d) return; setPlace(u, d.left ? d.a + d.W - v : d.a, v); typed('w', v); updateTexts(); refreshOpenings();
-      }, mfmt) : null;
-      /* every window stands on its own anchor: sliding it along the wall moves nothing else — the drag's black node does the same */
-      const ps = d0 ? rangeCtl('From the left corner', 0, Math.max(0.05, +d0.len.toFixed(2)), 0.05, +cornerOf(d0).toFixed(2), v => {
-        const d = dimsOf(u, i); if (!d) return; setPlace(u, edgeOf(d, clamp(v, 0, d.len - d.W)), d.W); typed('x', v); updateTexts(); refreshOpenings();
-      }, mfmt) : null;
       /* a lone window resizes too: shrinking it frees wall to compose with */
       const r = { m:el('div', { class:'hint' }) };
       const mvL = el('button', { class:'btn small', text:'\u2039', title:t('Move window to the previous face'), 'aria-label':t('Move window to the previous face'), onclick:() => stepFace(i, -1) });
@@ -12662,17 +12653,15 @@ function buildOpenings(host) {
       unitBox.appendChild(line);
       const dm = dimsRow(u, i);
       if (dm) unitBox.appendChild(dm);
-      if (sh) unitBox.appendChild(sh);
-      if (ps) unitBox.appendChild(ps);
     });
-    const minus = el('button', { class:'btn small', text:'\u2212', title:t('One window fewer'), 'aria-label':t('One window fewer'), onclick:() => {
+    const minus = el('button', { class:'btn small', text:'\u2212 window', title:t('One window fewer'), 'aria-label':t('One window fewer'), onclick:() => {
       const us = faceUnits(curFace);
       if (!us.length) return;
       us.pop();
       OPEN[curFace].laid = true;
       buildUnitUI(); refreshOpenings();
     } });
-    const plus = el('button', { class:'btn small', text:'+', title:t('One window more'), 'aria-label':t('One window more'), onclick:() => {
+    const plus = el('button', { class:'btn small solid', text:'+ window', title:t('One window more'), 'aria-label':t('One window more'), onclick:() => {
       let us = faceUnits(curFace);
       if (us.length > 5) { toast(t('No room for more windows on this side')); return; }
       const sgg = refWall(curFace), bnd = sgg && segWindow(sgg, G);
@@ -12711,8 +12700,9 @@ function buildOpenings(host) {
     const nU = faceUnits(curFace).length;
     if (nU < 1) minus.disabled = true;
     if (nU > 5) plus.disabled = true;
-    const row = el('div', { class:'srcrow' }, [minus, plus]);
-    unitBox.appendChild(row);
+    /* at the head of the list, not under it: adding a window is the first thing done here */
+    const row = el('div', { class:'srcrow' }, [plus, minus]);
+    unitBox.insertBefore(row, built);
     updateTexts();
   }
   buildUnitUI();
@@ -35440,6 +35430,7 @@ Object.assign(PT, {
   "no room for the tank above the collectors: move the kit down the roof or toward its middle": "não há lugar para o depósito acima dos colectores: desça o kit na cobertura ou aproxime-o do meio"
 });
 Object.assign(PT, {
+  "+ window": "+ janela", "\u2212 window": "\u2212 janela",
   "Save ▾": "Guardar ▾", "Export ▾": "Exportar ▾", "Construction ▸": "Construção ▸", "Save the study, to continue later": "Guardar o estudo, para continuar mais tarde",
   "Take the model into CAD": "Levar o modelo para CAD", "Continue to Construction Advisor with this study": "Continuar no Construction Advisor com este estudo",
   "☀ Solar panels": "☀ Painéis solares", "Go to Solar collection, at the top of the column on the right": "Ir para a Captação solar, no topo da coluna à direita",
