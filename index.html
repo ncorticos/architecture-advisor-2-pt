@@ -639,6 +639,7 @@ body.in-study .foot-refs{display:none}
 .bench .viewbar{display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:0 0 6px}
 .zoomctl{display:inline-flex; gap:2px; align-items:center; margin-left:8px}
 .zoomctl .btn{min-width:26px}
+@media not all and (any-pointer: fine){ .zoomctl .navmode{display:none} }
 .bench .viewbar .btn{min-width:34px}
 .bench .viewbar .hint{margin-left:6px; font-size:11.5px}
 .bench .rgroup.palette{display:grid; grid-template-columns:1fr 1fr; gap:4px}
@@ -7179,10 +7180,10 @@ function camBar(stage, cam, rotFn, redraw, zoomKey, views, elMin) {
     its own factor (kept in this browser), ×1.25 a press, 50–250 %, the
     percentage itself resets. Frames multiply their fitted scale by it, so
     every projection — and every drag handle solved through one — follows. */
-const MODEL_ZOOM = Object.assign({ site:1, roof:1, openings:1, vent:1, surf:1 }, (() => {
+const MODEL_ZOOM = Object.assign({ site:1, roof:1, openings:1, vent:1, surf:1, visualization:1 }, (() => {
   try {
     const o = JSON.parse(localStorage.getItem('arca-model-zoom') || '{}'), out = {};
-    for (const k of ['site', 'roof', 'openings', 'vent', 'surf']) if (isFinite(o[k]) && o[k] >= 0.5 && o[k] <= (k === 'surf' ? 6 : 2.5)) out[k] = +o[k];
+    for (const k of ['site', 'roof', 'openings', 'vent', 'surf', 'visualization']) if (isFinite(o[k]) && o[k] >= 0.5 && o[k] <= (k === 'surf' ? 6 : 2.5)) out[k] = +o[k];
     return out;
   } catch (e) { return {}; }
 })());
@@ -7190,19 +7191,20 @@ const zoomOf = k => MODEL_ZOOM[k] || 1;
 function zoomCtl(key, redraw) {
   const lab = () => Math.round(zoomOf(key) * 100) + '%';
   const wrap = el('span', { class:'zoomctl' });
-  const show = el('button', { class:'btn small', text:lab(), title:'Reset the model size', 'aria-label':'Reset the model size',
-    onclick:() => { MODEL_ZOOM[key] = 1; zoomSave(); show.textContent = lab(); redraw(); } });
+  const show = el('button', { class:'btn small', text:lab(), title:'Reset the model size and centre it', 'aria-label':'Reset the model size and centre it',
+    onclick:() => { MODEL_ZOOM[key] = 1; NAV.pan[key] = { x:0, y:0 }; NAV.aim[key] = null; zoomSave(); show.textContent = lab(); redraw(); } });
   ZOOMERS[key] = { show, redraw };
   const step = f => { modelZoom(key, f); };
   wrap.appendChild(el('button', { class:'btn small', text:'−', title:'Smaller model', 'aria-label':'Smaller model', onclick:() => step(1 / 1.25) }));
   wrap.appendChild(show);
   wrap.appendChild(el('button', { class:'btn small', text:'+', title:'Larger model', 'aria-label':'Larger model', onclick:() => step(1.25) }));
+  wrap.appendChild(navBtn());
   return wrap;
 }
 const zoomSave = () => { try { localStorage.setItem('arca-model-zoom', JSON.stringify(MODEL_ZOOM)); } catch (e) {} };
 const ZOOMERS = {};
 function modelZoom(key, f) {
-  MODEL_ZOOM[key] = Math.round(clamp(zoomOf(key) * f, 0.5, key === 'surf' ? 6 : 2.5) * 100) / 100;
+  MODEL_ZOOM[key] = Math.round(clamp(zoomOf(key) * f, 0.5, key === 'surf' ? 6 : 2.5) * 1000) / 1000;
   zoomSave();
   const z = ZOOMERS[key];
   if (z) {
@@ -7211,15 +7213,116 @@ function modelZoom(key, f) {
   }
   return MODEL_ZOOM[key];
 }
-/** Pinch on a trackpad, or Ctrl/Cmd + scroll with a mouse: the model grows
-    under the pointer while the page stays put. A plain wheel keeps scrolling
-    the page, as everywhere else. */
-function zoomGesture(canvas, key) {
+/* ---------- Navigation in the model views -----------------------------------------------
+   With a mouse, as in SketchUp: the wheel zooms about the point under the cursor, and only inside the view; the middle
+   button orbits; Shift and a drag pans, with either button. A trackpad has no middle button and scrolls the page with
+   two fingers, so it has a mode of its own: two fingers scroll the page, a pinch zooms about the fingers, Shift and a
+   drag pans. A drag on open ground orbits in both, as before. The mode is kept in this browser; a view's pan lasts while
+   the page is open and goes back to the centre with the zoom's own reset (the percentage). */
+const NAV = { mode:'mouse', pan:{}, at:{}, aim:{}, pageT:0, swallow:null, told:false };
+try { if (localStorage.getItem('arca-nav') === 'trackpad') NAV.mode = 'trackpad'; } catch (e) {}
+const navPan = k => NAV.pan[k] || (NAV.pan[k] = { x:0, y:0 });
+/** A view's frame — or its frames, side by side in columns colW wide — moved by the view's pan. The frames as fitted
+    are kept, so that a turn of the wheel knows what lies under the cursor; after one, the pan is set so that the same
+    point stays under the cursor at the new scale. */
+function navFrame(key, F, colW) {
+  const Fs = Array.isArray(F) ? F : [F], P = navPan(key), A = NAV.aim[key];
+  NAV.at[key] = { fs:Fs.map(f => ({ cx:f.cx, cy:f.cy, s:f.s })), w:colW || 0 };
+  if (A) {
+    NAV.aim[key] = null;
+    const f = Fs[Math.min(A.col, Fs.length - 1)];
+    P.x = A.px - f.cx - A.u * f.s; P.y = A.py - f.cy + A.v * f.s;
+  }
+  Fs.forEach(f => { f.cx += P.x; f.cy += P.y; });
+  return F;
+}
+/* a wheel that scrolls the page: for half a second after, a wheel that runs onto a view goes on scrolling the page */
+document.addEventListener('wheel', ev => { if (!ev.defaultPrevented) NAV.pageT = performance.now(); }, { passive:true });
+/** Once in this browser, the first time the wheel zooms instead of scrolling. */
+function navTell() {
+  if (NAV.told) return; NAV.told = true;
+  try { if (localStorage.getItem('arca-nav-told')) return; localStorage.setItem('arca-nav-told', '1'); } catch (e) { return; }
+  toast(t('The wheel zooms the model inside the view — on a trackpad, choose Trackpad beside the zoom'));
+}
+const NAV_PAINT = new Set();
+/** The mode, beside each view's zoom: it names the mode in use; a click changes it in every view. */
+function navBtn() {
+  const b = el('button', { class:'btn small navmode', type:'button' });
+  const paint = () => {
+    if (b.dataset.on && !b.isConnected) { NAV_PAINT.delete(paint); return; }
+    const m = NAV.mode === 'mouse';
+    b.textContent = t(m ? 'Mouse' : 'Trackpad');
+    b.title = t(m ? 'Mouse: the wheel zooms about the cursor, the middle button orbits, Shift and a drag pans — click for a trackpad'
+      : 'Trackpad: a pinch zooms, a drag on open ground orbits, Shift and a drag pans, two fingers scroll the page — click for a mouse');
+    b.setAttribute('aria-label', b.title);
+  };
+  b.onclick = () => {
+    NAV.mode = NAV.mode === 'mouse' ? 'trackpad' : 'mouse';
+    try { localStorage.setItem('arca-nav', NAV.mode); } catch (e) {}
+    NAV_PAINT.forEach(f => f());
+  };
+  NAV_PAINT.add(paint); paint(); b.dataset.on = '1';
+  return b;
+}
+/** The wheel, the middle button and Shift on a model's canvas (see NAV). turn is the view's own orbit (an orbitDrag);
+    the listeners run before the view's own, which never see these gestures. */
+function zoomGesture(canvas, key, turn) {
+  canvas.dataset.nav = key;
   canvas.addEventListener('wheel', ev => {
-    if (!ev.ctrlKey && !ev.metaKey) return;
+    const pinch = ev.ctrlKey || ev.metaKey;
+    if (!pinch && (NAV.mode !== 'mouse' || performance.now() - NAV.pageT < 500)) return;
     ev.preventDefault();
-    modelZoom(key, Math.exp(-ev.deltaY * (ev.deltaMode === 1 ? 0.03 : 0.008)));
+    const r = canvas.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top, at = NAV.at[key];
+    if (at && at.fs.length) {
+      const P = navPan(key), col = at.w ? clamp(Math.floor(px / at.w), 0, at.fs.length - 1) : 0, f = at.fs[col];
+      NAV.aim[key] = { px, py, col, u:(px - f.cx - P.x) / f.s, v:(f.cy + P.y - py) / f.s };
+    }
+    /* a notch of a mouse wheel is about 100 px, a step of a pinch a few: the notch is held to ×1.28, like the buttons */
+    const dy = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? r.height : 1);
+    modelZoom(key, Math.exp(clamp(-dy * 0.008, -0.25, 0.25)));
+    if (!pinch) navTell();
   }, { passive:false });
+  let nd = null;
+  canvas.addEventListener('pointerdown', ev => {
+    NAV.swallow = null;
+    const pan = ev.shiftKey && (ev.button === 0 || ev.button === 1), orb = !pan && ev.button === 1 && !!turn;
+    if (!pan && !orb) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    const P = navPan(key);
+    nd = { id:ev.pointerId, pan, x0:ev.clientX, y0:ev.clientY, px:P.x, py:P.y, moved:false };
+    if (orb) turn.start(ev);
+    try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+    canvas.style.cursor = pan ? 'move' : 'grabbing';
+  }, true);
+  canvas.addEventListener('pointermove', ev => {
+    if (!nd || ev.pointerId !== nd.id) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    const dx = ev.clientX - nd.x0, dy = ev.clientY - nd.y0;
+    if (Math.hypot(dx, dy) > 4) nd.moved = true;
+    if (!nd.pan) { turn.move(ev); return; }
+    if (!nd.moved) return;
+    /* the model may go off to the side, never out of reach: half the view, more when zoomed in */
+    const r = canvas.getBoundingClientRect(), z = Math.max(1, zoomOf(key)), P = navPan(key);
+    P.x = clamp(nd.px + dx, -0.5 * r.width * z, 0.5 * r.width * z);
+    P.y = clamp(nd.py + dy, -0.5 * r.height * z, 0.5 * r.height * z);
+    NAV.aim[key] = null;
+    const zr = ZOOMERS[key]; if (zr && zr.redraw) zr.redraw();
+  }, true);
+  const end = ev => {
+    if (!nd || ev.pointerId !== nd.id) return;
+    ev.stopImmediatePropagation();
+    if (!nd.pan) turn.end();
+    NAV.swallow = nd.moved ? canvas : null;
+    nd = null; canvas.style.cursor = '';
+  };
+  canvas.addEventListener('pointerup', end, true);
+  canvas.addEventListener('pointercancel', end, true);
+  /* no autoscroll from the middle button, and no click at the end of a pan */
+  canvas.addEventListener('mousedown', ev => { if (ev.button === 1) ev.preventDefault(); });
+  canvas.addEventListener('click', ev => {
+    if (NAV.swallow !== canvas) return;
+    NAV.swallow = null; ev.preventDefault(); ev.stopImmediatePropagation();
+  }, true);
 }
 /** An oblique view keeps its height; a plan or an elevation goes back to
     the corner view's when a turn to a side is asked for. */
@@ -8987,7 +9090,7 @@ function buildSite(host) {
     // when the width sets the scale, centre the drawing in the height left over
     const ringV = need * ISO_S * Math.SQRT2 * s, slack = Math.max(0, availV - (2 * ringV + Hgt * s));
     const cy = bottom - slack / 2 - ringV;
-    const F = { cx, cy, s, R:need };
+    const F = navFrame('site', { cx, cy, s, R:need });
     if (VIEW_PERSP) { const p = isoAt0(F, 0, 0, Hgt / 2); F.P = { D:PERSP_K * need, d0:0, sx:p[0], sy:p[1] }; }
     return F;
   };
@@ -10173,7 +10276,8 @@ function buildSite(host) {
   };
   cv.addEventListener('pointerup', endDrag);
   cv.addEventListener('pointercancel', endDrag);
-  zoomGesture(cv, 'site');
+  /* the middle button turns the plate as a drag on open ground does — not once the plate is fixed */
+  zoomGesture(cv, 'site', orbitDrag({ get az() { return -PL.az; }, el:0 }, az => { if (!PL.fixed) plateSet(-az); }));
   refreshLab();
   /* the shared clock's day and hour — the hour slider bounded to that day's daylight */
   host._sun = () => { setDay(ENV.doy, ENV.h); segSet(segDay, ORI_DAYS.map(d => ({ value:d.doy })), SH.doy); };
@@ -11077,8 +11181,8 @@ function buildRoof(host) {
     const availW = right - left, availV = Math.max(40, bottom - top);
     const s = Math.max(3, Math.min(availW / (uMax - uMin), availV / Math.max(1e-6, vMax - vMin))) * zoomOf('roof');
     camPersp(A, R, (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, M.ridge / 2);
-    return { cx:left + (availW - (uMax - uMin) * s) / 2 - uMin * s, cy:bottom - (availV - (vMax - vMin) * s) / 2 + vMin * s,
-      s, H0:M.H0, M, gg, A };
+    return navFrame('roof', { cx:left + (availW - (uMax - uMin) * s) / 2 - uMin * s, cy:bottom - (availV - (vMax - vMin) * s) / 2 + vMin * s,
+      s, H0:M.H0, M, gg, A });
   };
 
   let roofPanel = null;
@@ -12260,7 +12364,7 @@ if (F.chim || F.par) {
     orbit.end(); rdrag = fdrag = false; movedrag = null; chdrag = false; if (cdrag) { cdrag = null; buildCanopyUI(); } if (rgdrag) { rgdrag = null; buildRoofUI(); } if (ddiv >= 0) { ddiv = -1; buildRoofUI(); roofDraw(); } rcv.style.cursor = 'default'; };
   rcv.addEventListener('pointerup', endDrag);
   rcv.addEventListener('pointercancel', endDrag);
-  zoomGesture(rcv, 'roof');
+  zoomGesture(rcv, 'roof', orbitDrag(RCAM, (az, e) => roofCam.set(az, e)));
 }
 
 /* ---- the shading of a window, by the national method -----------------------------------------------
@@ -13365,7 +13469,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     const availW = right - left, availV = Math.max(40, bottom - top);
     const s = Math.max(3, Math.min(availW / (uMax - uMin), availV / Math.max(1e-6, vMax - vMin))) * zoomOf('openings');
     camPersp(A, Rf, (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, Mm.ridge / 2);
-    return { cx:left + (availW - (uMax - uMin) * s) / 2 - uMin * s, cy:bottom - (availV - (vMax - vMin) * s) / 2 + vMin * s, s, R, A };
+    return navFrame('openings', { cx:left + (availW - (uMax - uMin) * s) / 2 - uMin * s, cy:bottom - (availV - (vMax - vMin) * s) / 2 + vMin * s, s, R, A });
   };
 
   /** This tab's index: its parts, each with the reading that explains it — the sides named by the way they face. */
@@ -14037,7 +14141,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     buildUnitUI(); refreshOpenings();
     toast(t('Window planted — drag it into place'));
   });
-  zoomGesture(ocv, 'openings');
+  zoomGesture(ocv, 'openings', orbitDrag(OCAM, (az, e) => openCam.set(az, e)));
 }
 
  /* --------------------------------------------------------------- 9. VENTILATION -- */
@@ -15525,7 +15629,7 @@ function buildVentilation(host) {
     const s = Math.max(3, Math.min(sByW, sByH)) * zoomOf('vent');
     const cy = bottom + CAM_K * s * vMin;
     camPersp(ax, Math.hypot(gx, gy), 0, 0, ridge / 2);
-    return { cx, cy, s, H0, ridge, garden, M, ax };
+    return navFrame('vent', { cx, cy, s, H0, ridge, garden, M, ax });
   };
 
   const hullV = pts => {
@@ -17825,7 +17929,7 @@ function buildVentilation(host) {
   };
   cv.addEventListener('pointerup', endDragV);
   cv.addEventListener('pointercancel', endDragV);
-  zoomGesture(cv, 'vent');
+  zoomGesture(cv, 'vent', orbitDrag(CAM, setCam));
   cv.addEventListener('mouseleave', () => { hideTip(); if (ghost) { ghost = null; draw(); } });
   /* Keys, as in CAD: Esc drops the armed tool (or the selection), Delete
      removes the selected item — never while typing in a field. */
@@ -19270,12 +19374,12 @@ function buildRender(host) {
     const sByW = (W / 2 - 16) / (CAM_K * uMax);
     const sByH = availV / (CAM_K * ((vMax - vMin) + maxH * ax.ce));
     const s0 = Math.max(3, Math.min(sByW, sByH)) * zoomOf('visualization');
-    if (!VIEW_PERSP) return { cx, cy:bottom + CAM_K * s0 * vMin, s:s0, H0, ridge, M, ax };
+    if (!VIEW_PERSP) return navFrame('visualization', { cx, cy:bottom + CAM_K * s0 * vMin, s:s0, H0, ridge, M, ax });
     /* the camera five house-sizes from the pivot at mid-height of the house's centre; the frame a little smaller so the near corner still fits */
     const bx = (bb[0] + bb[2]) / 2, by = (bb[1] + bb[3]) / 2, zc = Math.max(H0, ridge) / 2, R = Math.max(6, Math.hypot(bb[2] - bb[0], bb[3] - bb[1], ridge) / 2);
     const D = 5 * R, s = s0 * (showCity && vmCityOn() ? 0.72 : 0.9), hc = bx * ax.d[0] + by * ax.d[1], pu = bx * ax.r[0] + by * ax.r[1], pv = hc * ax.se + zc * ax.ce, dk = CAM_K * (s0 - s);
     /* the pivot stays where the axonometry put it */
-    return { cx:cx + dk * pu, cy:bottom + CAM_K * s0 * vMin - dk * pv, s, H0, ridge, M, ax, D, d0:hc * ax.ce, pu, pv };
+    return navFrame('visualization', { cx:cx + dk * pu, cy:bottom + CAM_K * s0 * vMin - dk * pv, s, H0, ridge, M, ax, D, d0:hc * ax.ce, pu, pv });
   };
 
   /* ---- the painter ---- */
@@ -20377,7 +20481,7 @@ style === 'sketch' ? '#EFEBE0'
   const endOrbit = () => { orbit.end(); rcv.style.cursor = 'grab'; };
   rcv.addEventListener('pointerup', endOrbit);
   rcv.addEventListener('pointercancel', endOrbit);
-  zoomGesture(rcv, 'visualization');
+  zoomGesture(rcv, 'visualization', orbitDrag(CAM, (az, e) => renderCam.set(az, e)));
   /* + and − zoom the model for a closer oversight, as on Ventilation */
   document.addEventListener('keydown', ev => {
     if (STATE.tab !== 'visualization' || !host.isConnected) return;
@@ -30472,8 +30576,9 @@ function sfRender(ctx, W, H, kind, sets, cam) {
   const hTop = camUV(A, 0, 0, Math.max(10, Hmax + 1) + 0.45 * Hmax)[1] - c0[1], fTop = 40, fBot = H - legendH - 30;
   /* the zoom of the surface tabs, one for both models side by side: they grow about the house, the frame stays */
   const sc1 = Math.max(1, Math.min((cw / 2 - 16) / uMax, (fBot - fTop) / ((gvMax - gvMin) + hTop))), sc = sc1 * zoomOf('surf'), yc = fBot + gvMin * sc1 - c0[1] * sc1;
+  const sfCols = navFrame('surf', sets.map((set, ci) => ({ cx:ci * cw + cw / 2 - c0[0] * sc, cy:yc + c0[1] * sc, s:sc })), cw);
   sets.forEach((set, ci) => {
-    const ox = ci * cw + cw / 2 - c0[0] * sc, oy = yc + c0[1] * sc;
+    const ox = sfCols[ci].cx, oy = sfCols[ci].cy;
     const pt = (x, y, z) => { const q = camUV(A, x, y, z); return [ox + q[0] * sc, oy - q[1] * sc]; };
     /* the ground and its compass */
     ctx.save(); ctx.beginPath(); ctx.rect(ci * cw, 26, cw, H - legendH - 46); ctx.clip();
@@ -30684,11 +30789,11 @@ function buildSurfaces(host, kind) {
   }
 
   /* middle: the model */
-  camBar(stage, cam, () => G.rot, () => redraw(), 'surf', set => [['S', 'From the south', () => set(270, 30)], ['N', 'From the north', () => set(90, 30)]], 8);
+  const sfCam = camBar(stage, cam, () => G.rot, () => redraw(), 'surf', set => [['S', 'From the south', () => set(270, 30)], ['N', 'From the north', () => set(90, 30)]], 8);
   panel = makePanel(stage, { title:T.title, note:t('False colour on every wall and roof plane — drag to turn the model'), heightFn:w => Math.round(SF.sel.compare ? Math.max(360, w / 1.9) : (phoneW(w) ? w * 0.95 + 80 : clamp(Math.min(w * 0.64, roomH() - 262), 340, 660)) + 76),
     render:(ctx, W, H) => sfRender(ctx, W, H, kind, sets(), cam),
     csv:() => csvRows(csvOut()) });
-  zoomGesture(panel.canvas, 'surf');
+  zoomGesture(panel.canvas, 'surf', orbitDrag(cam, (az, e) => sfCam.set(az, e)));
   { const orb = orbitDrag(cam, (az, e) => { cam.az = ((az % 360) + 360) % 360; cam.el = clamp(e, 8, 89.5); panel.draw(); });
     panel.canvas.addEventListener('pointerdown', ev => { orb.start(ev); panel.canvas.setPointerCapture(ev.pointerId); });
     panel.canvas.addEventListener('pointermove', ev => orb.move(ev));
@@ -34698,7 +34803,7 @@ Object.assign(PT, {
   "A dark shaft with a washed crown and one pot — the island chimney.": "Fuste escuro com coroa caiada e um pote — a chaminé insular.",
   "A conical volume closed by a clay cylinder — the Monchique balloon.": "Um volume cónico rematado por um cilindro de barro — o balão de Monchique.",
   "A long low chest with small flues — the Cacela arca.": "Uma arca baixa e comprida com pequenas saídas — a arca de Cacela.",
-  "Reset the model size": "Repôr o tamanho do modelo",
+  "Reset the model size": "Repor o tamanho do modelo", "Reset the model size and centre it": "Repor o tamanho do modelo e centrá-lo",
   "Smaller model": "Modelo mais pequeno",
   "Larger model": "Modelo maior",
   "Roof parts": "Partes da cobertura",
@@ -35557,7 +35662,11 @@ Object.assign(PT, {
   "no room for the tank above the collectors: move the kit down the roof or toward its middle": "não há lugar para o depósito acima dos colectores: desça o kit na cobertura ou aproxime-o do meio"
 });
 Object.assign(PT, {
-  "Undo (Ctrl+Z)": "Anular (Ctrl+Z)", "Redo (Ctrl+Shift+Z)": "Refazer (Ctrl+Shift+Z)", "Undo": "Anular", "Redo": "Refazer", "Undone": "Anulado", "Redone": "Refeito",
+  "Undo (Ctrl+Z)": "Anular (Ctrl+Z)",
+  "Mouse": "Rato", "Trackpad": "Trackpad",
+  "Mouse: the wheel zooms about the cursor, the middle button orbits, Shift and a drag pans — click for a trackpad": "Rato: a roda faz zoom no ponto do cursor, o botão do meio orbita, Shift e arrastar faz pan — clique para o modo trackpad",
+  "Trackpad: a pinch zooms, a drag on open ground orbits, Shift and a drag pans, two fingers scroll the page — click for a mouse": "Trackpad: a pinça faz zoom, arrastar no vazio orbita, Shift e arrastar faz pan, dois dedos fazem scroll da página — clique para o modo rato",
+  "The wheel zooms the model inside the view — on a trackpad, choose Trackpad beside the zoom": "A roda faz zoom no modelo dentro da vista — num trackpad, escolha Trackpad ao lado do zoom", "Redo (Ctrl+Shift+Z)": "Refazer (Ctrl+Shift+Z)", "Undo": "Anular", "Redo": "Refazer", "Undone": "Anulado", "Redone": "Refeito",
   "How the popular study works": "Como funciona o estudo popular", "Height above roof": "Altura acima da cobertura", "of step walls": "das paredes de remate",
   "wind unavailable — months stay hand-set at N {}; retry when online": "vento indisponível — os meses ficam definidos à mão a N {}; tente de novo com ligação",
   "Ground in view: low {} m, high +{} m ({} m at {} m, EU-DEM).": "Terreno à vista: baixo {} m, alto +{} m ({} m a {} m, EU-DEM).",
