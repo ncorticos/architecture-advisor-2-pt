@@ -5431,32 +5431,85 @@ function canopySlab(hit) {
     set 0.25 m in from the ends and from the outer edge, so the beam and
     the tiles run out past them as an alpendre's do, no span between posts
     over 3 m (one more post for every 3 m) — under a 0.12 × 0.18 m beam
-    (frechal) that carries the tiles. World boxes as [x0, y0, z0, x1, y1, z1]. */
-const CANOPY_POST = 0.15, CANOPY_SPAN = 3, CANOPY_BEAM = [0.12, 0.18];
+    (frechal) that carries the tiles. A post stands on what is under it: the
+    porch's deck over a raised floor, the slab of a projecting balcony, or
+    the ground; one that stands on a deck or a balcony is braced to the beam
+    by a knee brace (mão-francesa) on each side the beam runs on. World boxes
+    as [x0, y0, z0, x1, y1, z1]; a brace is a box carrying its strut (strutBox). */
+const CANOPY_POST = 0.15, CANOPY_SPAN = 3, CANOPY_BEAM = [0.12, 0.18], CANOPY_BRACE = 0.08;
 function canopyFrame(hit) {
-  if (!hit || !(hit.d > 0.5)) return { posts:[], beam:null, n:0 };
+  if (!hit || !(hit.d > 0.5)) return { posts:[], beam:null, n:0, braces:[] };
   const sg = hit.sg, tx = (sg.b[0] - sg.a[0]) / sg.len, ty = (sg.b[1] - sg.a[1]) / sg.len, nv = sg.n;
-  const inset = 0.25, w = hit.u1 - hit.u0, N = Math.ceil(Math.max(0, w - 2 * inset) / CANOPY_SPAN - 1e-9) + 1, nC = hit.d - inset;
+  const inset = 0.25, w = hit.u1 - hit.u0, N = Math.max(2, Math.ceil(Math.max(0, w - 2 * inset) / CANOPY_SPAN - 1e-9) + 1), nC = hit.d - inset;
   const zTop = hit.z0 - (hit.z0 - hit.z1) * nC / hit.d - 0.03, zBot = zTop - CANOPY_BEAM[1];
   const at = (u, n) => [sg.a[0] + tx * u + nv[0] * n, sg.a[1] + ty * u + nv[1] * n];
   const box = (p, q, z0, z1) => [Math.min(p[0], q[0]), Math.min(p[1], q[1]), z0, Math.max(p[0], q[0]), Math.max(p[1], q[1]), z1];
   const h = CANOPY_POST / 2, bw = CANOPY_BEAM[0] / 2;
-  const posts = Array.from({ length:N }, (_, i) => hit.u0 + inset + (w - 2 * inset) * i / (N - 1))
-    .map(u => box(at(u - h, nC - h), at(u + h, nC + h), 0, zBot));
+  const us = Array.from({ length:N }, (_, i) => hit.u0 + inset + (w - 2 * inset) * i / (N - 1));
+  const base = canopyBase(hit, at, nC, zBot);
+  const posts = us.map(u => box(at(u - h, nC - h), at(u + h, nC + h), base(u), zBot));
+  const braces = [];
+  us.forEach((u, i) => {
+    const z0 = base(u); if (!(z0 > 0.15)) return;
+    const L = clamp((zBot - z0) * 0.2, 0.25, 0.45);
+    [-1, 1].forEach(sgn => { if ((sgn < 0 && i === 0) || (sgn > 0 && i === N - 1)) return;
+      braces.push(strutBox([...at(u + sgn * h, nC), zBot - L], [...at(u + sgn * (h + L), nC), zBot], CANOPY_BRACE)); });
+  });
   return { posts, beam:box(at(hit.u0, nC - bw), at(hit.u1, nC + bw), zBot, zTop), n:N, span:(w - 2 * inset) / (N - 1),
-    slats:(pergolaParts(hit, zTop) || []).concat(canopyDeck(hit, at, box)) };
+    slats:(pergolaParts(hit, zTop) || []).concat(canopyDeck(hit, at, box, us, nC)), braces };
+}
+/** What a canopy post at u stands on, as a height: the deck of a porch over a raised floor (under the whole canopy),
+    the top of a projecting balcony's slab under the post's centre (2 cm of tolerance at its edge; a storey's height kept under
+    the beam), or the ground. */
+function canopyBase(hit, at, nC, zBot) {
+  let zd = 0; try { zd = raiseH(MASS); } catch (e) { zd = 0; }
+  const deck = zd > 0.15 && !isPergola(hit.c) && hit.d > 0.5 ? zd : 0;
+  let slabs = []; try { slabs = balcGeo(MASS).slabs || []; } catch (e) { slabs = []; }
+  return u => {
+    const p = at(u, nC); let z = deck;
+    slabs.forEach(S => { if (S.z1 > z && S.z1 < zBot - 1.8 && p[0] >= S.r[0] - 0.02 && p[0] <= S.r[2] + 0.02 && p[1] >= S.r[1] - 0.02 && p[1] <= S.r[3] + 0.02) z = S.z1; });
+    return z;
+  };
+}
+/** A strut from A to B, s square, as a box: its bounding box, carrying the strut, which boxSides turns into its own faces. */
+function strutBox(A, B, s) {
+  const h = s / 2, bb = [Math.min(A[0], B[0]) - h, Math.min(A[1], B[1]) - h, Math.min(A[2], B[2]) - h, Math.max(A[0], B[0]) + h, Math.max(A[1], B[1]) + h, Math.max(A[2], B[2]) + h];
+  bb.strut = { A, B, s };
+  return bb;
+}
+/** A strut's six faces as boxSides gives a box's: [quad, outward normal], the quad turning about that normal. Its two broad
+    sides are vertical when the strut lies in a vertical plane — the faces the views draw of a frame. */
+function strutSides(S) {
+  const A = S.A, B = S.B, D = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], L = Math.hypot(D[0], D[1], D[2]) || 1, d = D.map(x => x / L);
+  const lp = Math.hypot(d[0], d[1]), p = lp > 1e-6 ? [-d[1] / lp, d[0] / lp, 0] : [1, 0, 0];
+  const q = [d[1] * p[2] - d[2] * p[1], d[2] * p[0] - d[0] * p[2], d[0] * p[1] - d[1] * p[0]], h = S.s / 2;
+  const C = (P, i, j) => [P[0] + (p[0] * i + q[0] * j) * h, P[1] + (p[1] * i + q[1] * j) * h, P[2] + (p[2] * i + q[2] * j) * h];
+  const turn = (P, n) => { const u = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], v = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]];
+    const c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    return c[0] * n[0] + c[1] * n[1] + c[2] * n[2] < 0 ? P.slice().reverse() : P; };
+  const K = [[1, 1], [-1, 1], [-1, -1], [1, -1]], out = [];
+  K.forEach(([i0, j0], k) => { const [i1, j1] = K[(k + 1) % 4];
+    const m = [p[0] * (i0 + i1) + q[0] * (j0 + j1), p[1] * (i0 + i1) + q[1] * (j0 + j1), p[2] * (i0 + i1) + q[2] * (j0 + j1)], lm = Math.hypot(m[0], m[1], m[2]) || 1;
+    const n = [m[0] / lm, m[1] / lm, Math.abs(m[2] / lm) < 1e-9 ? 0 : m[2] / lm];
+    out.push([turn([C(A, i0, j0), C(B, i0, j0), C(B, i1, j1), C(A, i1, j1)], n), n]); });
+  out.push([turn(K.map(([i, j]) => C(B, i, j)), d), d], [turn(K.map(([i, j]) => C(A, i, j)), d.map(x => -x)), d.map(x => -x)]);
+  return out;
 }
 /** Over a raised floor (a house on stakes, the palheiro), the porch stands on a timber deck at the door's level: the boards
-    from the wall to the posts, its joists on short posts down to the ground, a timber guard round its three free sides —
-    rail and balusters — and a timber stair down to the ground at its east end, the guard open where the stair arrives.
-    World boxes, drawn by every tab with the porch's own posts and beam. */
-function canopyDeck(hit, at, box) {
+    from the wall to the posts, carried by the wall at the back and by short posts down to the ground on its free perimeter
+    only — under the porch's own posts along the outer edge, 3 m apart at most, and between the wall and the corner on a
+    side longer than 3 m —, a timber guard round its three free sides — rail and balusters — and a timber stair down to
+    the ground at its east end, the guard open where the stair arrives. World boxes, drawn by every tab with the porch's
+    own posts and beam. us: where the porch's posts stand along the wall; nC: how far out. */
+function canopyDeck(hit, at, box, us, nC) {
   let z = 0; try { z = raiseH(MASS); } catch (e) { z = 0; }
   if (!(z > 0.15) || !hit || isPergola(hit.c) || !(hit.d > 0.5)) return [];
   const out = [], u0 = hit.u0, u1 = hit.u1, d = hit.d, t = 0.1, rh = 0.9, bal = 0.04, sw = Math.min(1.0, d - 0.2);
   out.push(box(at(u0, 0), at(u1, d), z - t, z));                                            // the boards
-  for (let u = u0 + 0.15; u <= u1 - 0.1; u += 1.6) out.push(box(at(u, d - 0.2), at(u + 0.12, d - 0.08), 0, z - t));   // its short posts
-  out.push(box(at(u1 - 0.12, d - 0.2), at(u1, d - 0.08), 0, z - t));
+  const pv = nC === undefined ? d - 0.14 : nC, hp = 0.06, ups = us && us.length ? us : [u0 + 0.25, u1 - 0.25];
+  ups.forEach(u => out.push(box(at(u - hp, pv - hp), at(u + hp, pv + hp), 0, z - t)));            // its short posts, under the porch's
+  const kS = Math.max(0, Math.ceil(pv / CANOPY_SPAN - 1e-9) - 1);
+  for (let j = 1; j <= kS; j++) [ups[0], ups[ups.length - 1]].forEach(u => { const v = pv * j / (kS + 1); out.push(box(at(u - hp, v - hp), at(u + hp, v + hp), 0, z - t)); });
   const rail = (ua, na, ub, nb) => { out.push(box(at(Math.min(ua, ub) - 0.03, Math.min(na, nb) - 0.03), at(Math.max(ua, ub) + 0.03, Math.max(na, nb) + 0.03), z + rh - 0.06, z + rh));
     const L = Math.hypot(ub - ua, nb - na), k = Math.max(1, Math.round(L / 0.14));
     for (let i = 0; i <= k; i++) { const uu = ua + (ub - ua) * i / k, nn = na + (nb - na) * i / k; out.push(box(at(uu - bal / 2, nn - bal / 2), at(uu + bal / 2, nn + bal / 2), z, z + rh - 0.06)); } };
@@ -6045,6 +6098,7 @@ function stairCsv(B, G) {
 }
 /** The side faces of a world box that a viewer sees, as [quad, outward normal] pairs. */
 function boxSides(B) {
+  if (B.strut) return strutSides(B.strut);
   const [x0, y0, z0, x1, y1, z1] = B;
   return [[[[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0]], [[[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], [1, 0, 0]],
     [[[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]], [0, 1, 0]], [[[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]], [-1, 0, 0]],
@@ -9541,7 +9595,7 @@ function buildSite(host) {
           const slab = canopySlab(cpH), side = opaque(roofFillFor(zi, 'A', 0.38, colK * 0.82));
           const tx = (cpH.sg.b[0] - cpH.sg.a[0]) / cpH.sg.len, ty = (cpH.sg.b[1] - cpH.sg.a[1]) / cpH.sg.len;
           const fr = canopyFrame(cpH);
-          fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || []).forEach(Bx => boxSides(Bx).forEach(([q, nn]) => {
+          fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || [], fr.braces || []).forEach(Bx => boxSides(Bx).forEach(([q, nn]) => {
             if (nn[2] === 0 && seesL(nn)) faces.push({ cano:1, pts:q, fill:Math.abs(nn[0]) > 0.5 ? '#6E4B2E' : '#5E3F26' });
           }));
           if (slab && seesL(n)) faces.push({ cano:1, pts:slab.outer, fill:side });
@@ -11297,7 +11351,7 @@ function buildRoof(host) {
           if (camSees(A, -n[0] * sp, -n[1] * sp, -cp)) faces.push({ pts:slab.bottom, fill:botFill });
         }
         const fr = canopyFrame(cpH);
-        fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || []).forEach(B => boxSides(B).forEach(([q, nn]) => {
+        fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || [], fr.braces || []).forEach(B => boxSides(B).forEach(([q, nn]) => {
           if (nn[2] === 0 && camSees(A, nn[0], nn[1], 0)) faces.push({ pts:q, fill:Math.abs(nn[0]) > 0.5 ? '#6E4B2E' : '#5E3F26', post:1 });
         }));
       });
@@ -13535,7 +13589,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
         /* the eave canopy over this wall, which the shading score counts:
            its 0.07 m slab in the roof's colour, its posts and beam in timber */
         if (cpO && cpO.sg === sg) {
-          canopyFrame(cpO).posts.concat(canopyFrame(cpO).beam ? [canopyFrame(cpO).beam] : [], canopyFrame(cpO).slats || []).forEach(B => boxSides(B).forEach(([q, nn]) => {
+          canopyFrame(cpO).posts.concat(canopyFrame(cpO).beam ? [canopyFrame(cpO).beam] : [], canopyFrame(cpO).slats || [], canopyFrame(cpO).braces || []).forEach(B => boxSides(B).forEach(([q, nn]) => {
             if (nn[2] === 0 && camSees(A, nn[0], nn[1], 0)) items.push({ pts:q, fill:Math.abs(nn[0]) > 0.5 ? '#6E4B2E' : '#5E3F26', d:wD - 0.06 });
           }));
           const k = 0.87 - 0.11 * sg.n[1] - 0.05 * sg.n[0];
@@ -16879,7 +16933,7 @@ function buildVentilation(host) {
         if (wallSeen([-tx, -ty])) items.push({ pts:slab.sideA, fill:side, over:1 });
       }
       const fr = canopyFrame(cpH);
-      fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || []).forEach(B => boxSides(B).forEach(([q, nn]) => {
+      fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || [], fr.braces || []).forEach(B => boxSides(B).forEach(([q, nn]) => {
         if (nn[2] === 0 && wallSeen(nn)) items.push({ pts:q, fill:Math.abs(nn[0]) > 0.5 ? '#6E4B2E' : '#5E3F26', post:1 });
       }));
     });
@@ -19715,7 +19769,7 @@ style === 'sketch' ? '#EFEBE0'
         const sg = cpH.sg, CP = canopyPts(cpH), q = CP.quad, Ls = cpH.d / Math.cos(cpH.p * RAD);
         const fk = night ? 0.32 : 0.6 + 0.4 * Math.max(0, sg.n[0] * sunL[0] + sg.n[1] * sunL[1]) * (0.3 + 0.7 * sinA);
         const TIMBER = '#7A5434', fr = canopyFrame(cpH);
-        fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || []).forEach(B => boxSides(B).forEach(([bq, nn]) => {
+        fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || [], fr.braces || []).forEach(B => boxSides(B).forEach(([bq, nn]) => {
           if (nn[2] !== 0 || !wallSeen(nn)) return;   // tops sit under the beam and the slab
           const k2 = night ? 0.3 : faceK(nn);
           items.push(onWallLayer(sg, 4, { pts:bq, fill:shadeHex(TIMBER, k2), sh:k2, d:cdep(bq) }));
@@ -26573,6 +26627,13 @@ function vmElFaces(vm, vs) {
     push([[x, y, z], [X, y, z], [X, y, Z], [x, y, Z]], c, o); push([[X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z]], vmShade(c, 0.82), o);
     push([[X, Y, z], [x, Y, z], [x, Y, Z], [X, Y, Z]], vmShade(c, 0.7), o); push([[x, Y, z], [x, y, z], [x, y, Z], [x, Y, Z]], vmShade(c, 0.9), o);
     push([[x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z]], vmShade(c, 1.06), o); };
+  /* a timber strut between two points, s square: the knee brace (mão-francesa) from a post to what it carries */
+  const strut = (A, B, s, c, o) => strutSides({ A, B, s }).slice(0, 4).forEach(([P], k) => push(P, vmShade(c, [0.95, 0.82, 0.72, 0.88][k]), o));
+  /* posts standing on a deck or a varanda, braced to what they carry: at each post, a brace on each side the run goes on,
+     along the face (u), from s below the top to the top s further along */
+  const braceRow = (at, cs, pw, v, zTop, c, o) => cs.forEach((cx, i) => { const um = cx + pw / 2, L = 0.4;
+    [-1, 1].forEach(sg => { if ((sg < 0 && i === 0) || (sg > 0 && i === cs.length - 1)) return;
+      strut([...at(um + sg * pw / 2, v), zTop - L], [...at(um + sg * (pw / 2 + L), v), zTop], 0.07, c, o); }); });
   vmElsDrawn(vm).forEach((E, ei) => vs.filter(v => v._i === E.vol).forEach(v => {
     const wc = vmWallC(v), z0 = v.raise || 0, H = z0 + vmH(v), x0 = v.x - v.L / 2, y0 = v.y - v.D / 2, x1 = v.x + v.L / 2, y1 = v.y + v.D / 2;
     const f = E.face || 'S', len = f === 'S' || f === 'N' ? v.L : v.D;
@@ -26657,10 +26718,12 @@ function vmElFaces(vm, vs) {
       box(R.x0, R.y0, z - 0.12, R.x1 - R.x0, R.y1 - R.y0, 0.12, wood, o);
       const across = f === 'S' || f === 'N', dl = across ? R.y1 - R.y0 : R.x1 - R.x0;
       for (let t = 0.3; t < dl - 0.05; t += 0.3) push(across ? [[R.x0, R.y0 + t, z + 0.002], [R.x1, R.y0 + t, z + 0.002], [R.x1, R.y0 + t + 0.012, z + 0.002], [R.x0, R.y0 + t + 0.012, z + 0.002]] : [[R.x0 + t, R.y0, z + 0.002], [R.x0 + t + 0.012, R.y0, z + 0.002], [R.x0 + t + 0.012, R.y1, z + 0.002], [R.x0 + t, R.y1, z + 0.002]], vmShade(wood, 0.7), o);
-      /* posts to the ground along the outer edge, at least every 1.6 m */
-      const outEdge = f === 'S' ? [[R.x0, R.y0], [R.x1, R.y0]] : f === 'N' ? [[R.x0, R.y1 - 0.12], [R.x1, R.y1 - 0.12]] : f === 'E' ? [[R.x1 - 0.12, R.y0], [R.x1 - 0.12, R.y1]] : [[R.x0, R.y0], [R.x0, R.y1]];
-      const edgeL = Math.hypot(outEdge[1][0] - outEdge[0][0], outEdge[1][1] - outEdge[0][1]), np = Math.max(1, Math.ceil(edgeL / 1.6));
-      for (let i = 0; i <= np; i++) { const t = i / np, a = across ? 0.12 : 0, b = across ? 0 : 0.12, px = outEdge[0][0] + (outEdge[1][0] - outEdge[0][0] - a) * t, py = outEdge[0][1] + (outEdge[1][1] - outEdge[0][1] - b) * t; box(px, py, 0, 0.12, 0.12, z - 0.12, dk, o); }
+      /* posts to the ground on its free perimeter only, 3 m apart at most: along the outer edge, under the roof's posts where
+         it is roofed, and between the wall and the corner on a side longer than 3 m; the wall carries the back edge */
+      const dA = E.a || 0, dW = E.w || 3, dD = E.d || 1.2, pv = dD - 0.075, dPosts = vmPillarsAt(dA + 0.02, dA + dW - 0.02, 0.15);
+      dPosts.forEach(cx => { const q = at(cx + 0.075, pv); box(q[0] - 0.06, q[1] - 0.06, 0, 0.12, 0.12, z - 0.12, dk, o); });
+      const kS = Math.max(0, Math.ceil(pv / 3 - 1e-9) - 1);
+      for (let j = 1; j <= kS; j++) [dPosts[0], dPosts[dPosts.length - 1]].forEach(cx => { const q = at(cx + 0.075, pv * j / (kS + 1)); box(q[0] - 0.06, q[1] - 0.06, 0, 0.12, 0.12, z - 0.12, dk, o); });
       /* the guard round its open sides: not the wall's, nor across a stair or where another platform meets it */
       const stairsD = (E.stairs || []).map(S => vmDeckStair(vm, v, E, S));
       if (E.guard !== false) ['S', 'N', 'E', 'W'].filter(s => s !== back).forEach(s => {
@@ -26682,7 +26745,9 @@ function vmElFaces(vm, vs) {
       /* covered: the telheiro from the wall on two posts, under the eave where the wall carries one */
       if (E.roof) { const rr = v.roof, tht = (rr.th || 0) * Math.PI / 180, alongX = rr.ridge === 'x' || (rr.ridge !== 'y' && v.L >= v.D), under = rr.type !== 'flat' && !(rr.type === 'gable' && (across ? !alongX : alongX));
         const d = E.d || 1.2, eaveS = under ? (rr.bei || 0) * Math.tan(tht) : 0, eOver = eaveS > 0 ? Math.min(rr.bei || 0, d - 0.3) : 0, run = d + 0.2 - eOver, zTop = Math.max(H - eaveS - 0.05, z + 2.2), zOut = clamp(zTop - run * Math.tan(15 * Math.PI / 180), Math.min(zTop, z + 2.1), zTop), zPost = zOut + (zTop - zOut) * 0.2 / run;
-        const a = E.a || 0, w = E.w || 3; [a + 0.05, a + w - 0.2].forEach(u => { const q = at(u, d); box(q[0] - (f === 'E' ? 0.15 : 0), q[1] - (f === 'N' ? 0.15 : 0), z, 0.15, 0.15, zPost - z, wood, o); });
+        const a = E.a || 0, w = E.w || 3;
+        dPosts.forEach(cx => { const q = at(cx + 0.075, d - 0.075); box(q[0] - 0.075, q[1] - 0.075, z, 0.15, 0.15, zPost - z, wood, o); });
+        braceRow(at, dPosts, 0.15, d - 0.075, zPost, wood, o);
         push([[...at(a - 0.2, d + 0.2), zOut], [...at(a + w + 0.2, d + 0.2), zOut], [...at(a + w + 0.2, eOver), zTop], [...at(a - 0.2, eOver), zTop]], vmRoofC(v), o); }
       return;
     }
@@ -26707,12 +26772,20 @@ function vmElFaces(vm, vs) {
          most, granite in a house of stone, timber elsewhere —, or the floor beams run out from the wall, or a platform of
          dry stone; on these two, timber posts on the varanda carry the roof */
       const sup = E.sup || 'pillars', stoneC = '#A39C8F';
+      /* the roof over it stands on its floor: posts on the varanda, at each end and 3 m apart at most, braced where timber */
+      const roofPosts = (zTop, dd2, pw, c) => { const cs = vmPillarsAt(u0, u0 + w, pw);
+        cs.forEach(cx => bx(cx, cx + pw, dd2 - pw, dd2, z, zTop - z, c));
+        if (c === wood) braceRow(at, cs, pw, dd2 - pw / 2, zTop, c, o); };
       const carry = (zTop, dd2) => {
         if (sup === 'beams') { for (let t = 0.1; t < w - 0.05; t += 0.6) bx(u0 + t, u0 + t + 0.1, 0, dd2 + 0.1, z - 0.26, 0.14, vmShade(wood, 0.78));
-          if (zTop > z + 0.5) vmPillarsAt(u0, u0 + w, 0.12).forEach(cx => bx(cx, cx + 0.12, dd2 - 0.12, dd2, z, zTop - z, wood)); }
+          if (zTop > z + 0.5) roofPosts(zTop, dd2, 0.12, wood); }
         else if (sup === 'platform') { bx(u0, u0 + w, 0, dd2, 0, z - 0.12, stoneC);
-          if (zTop > z + 0.5) vmPillarsAt(u0, u0 + w, 0.14).forEach(cx => bx(cx, cx + 0.14, dd2 - 0.14, dd2, z, zTop - z, wood)); }
-        else vmPillarsAt(u0, u0 + w, pilW).forEach(cx => bx(cx, cx + pilW, dd2 - pilW, dd2 + 0.01, 0, zTop, pilC)); };
+          if (zTop > z + 0.5) roofPosts(zTop, dd2, 0.14, wood); }
+        else {
+          /* its pillars from the ground up to its floor, on its outer edge only, 3 m apart at most */
+          vmPillarsAt(u0, u0 + w, pilW).forEach(cx => bx(cx, cx + pilW, dd2 - pilW, dd2 + 0.01, 0, Math.min(zTop, z - 0.12), pilC));
+          if (zTop > z + 0.5) roofPosts(zTop, dd2, pilW, stoneH ? pilC : wood);
+        } };
       if (E.kind === 'envidracada') {
         /* on its slab; glazed, or closed by a tabique wall lit by two or three windows */
         const closed = E.closed === 'tabique', g = closed ? '#ECE6D8' : '#B9D3E2';
@@ -26757,9 +26830,12 @@ function vmElFaces(vm, vs) {
         const zTop = H - eaveS - 0.05, floor = z0 > 0.15 ? z0 : 0, zOut = clamp(zTop - run * Math.tan(15 * Math.PI / 180), Math.min(zTop, floor + 2.1), zTop);
         const zPost = zOut + (zTop - zOut) * 0.2 / run, wood = '#8A6240';
         /* its pillars — or, where its sources say so, two columns on an open low wall, or posts on a low stone parapet (pial) */
-        const cw = E.cols ? 0.3 : pilW, cc = E.cols ? '#E9E4D8' : pilC;
-        (E.cols === 2 ? [u0 + 0.1, u0 + w - 0.1 - cw] : vmPillarsAt(u0 + 0.1, u0 + w - 0.1, cw)).forEach(cx => { bx(cx, cx + cw, d - cw, d, 0, zPost, cc);
-          if (E.cols) { bx(cx - 0.05, cx + cw + 0.05, d - cw - 0.05, d + 0.05, zPost - 0.16, 0.16, vmShade(cc, 0.92)); bx(cx - 0.05, cx + cw + 0.05, d - cw - 0.05, d + 0.05, 0, 0.12, vmShade(cc, 0.92)); } });
+        const cw = E.cols ? 0.3 : pilW, cc = E.cols ? '#E9E4D8' : pilC, onDeck = floor > 0.15 && E.deck !== false, zb = onDeck ? floor : 0;
+        const pcs = E.cols === 2 ? [u0 + 0.1, u0 + w - 0.1 - cw] : vmPillarsAt(u0 + 0.1, u0 + w - 0.1, cw);
+        /* on a deck its posts stand on the boards, braced to the roof where they are timber */
+        if (onDeck && !E.cols && !stoneH) braceRow(at, pcs, cw, d - cw / 2, zPost, cc, o);
+        pcs.forEach(cx => { bx(cx, cx + cw, d - cw, d, zb, zPost - zb, cc);
+          if (E.cols) { bx(cx - 0.05, cx + cw + 0.05, d - cw - 0.05, d + 0.05, zPost - 0.16, 0.16, vmShade(cc, 0.92)); bx(cx - 0.05, cx + cw + 0.05, d - cw - 0.05, d + 0.05, zb, 0.12, vmShade(cc, 0.92)); } });
         if (E.low || E.pial) { const hw = E.pial ? 0.7 : 0.5, mid = u0 + w / 2, gc = E.pial ? '#B9AE9A' : '#E9E4D8';
           bx(u0 + 0.1, mid - 0.6, d - 0.28, d, 0, hw, gc); bx(mid + 0.6, u0 + w - 0.1, d - 0.28, d, 0, hw, gc); }
         push([[...at(u0 - 0.2, d + 0.2), zOut], [...at(u0 + w + 0.2, d + 0.2), zOut], [...at(u0 + w + 0.2, eOver), zTop], [...at(u0 - 0.2, eOver), zTop]], vmRoofC(v), o);
@@ -26767,7 +26843,8 @@ function vmElFaces(vm, vs) {
         if (floor > 0.15 && E.deck !== false) {
           bx(u0, u0 + w, 0, d, floor - 0.12, 0.12, wood);
           for (let t = 0.3; t < d - 0.05; t += 0.3) push([[...at(u0, d - t), floor + 0.002], [...at(u0 + w, d - t), floor + 0.002], [...at(u0 + w, d - t - 0.012), floor + 0.002], [...at(u0, d - t - 0.012), floor + 0.002]], vmShade(wood, 0.7), o);
-          for (let t = 1.6; t < w - 0.5; t += 1.6) bx(u0 + t, u0 + t + 0.12, d - 0.17, d - 0.05, 0, floor - 0.12, vmShade(wood, 0.8));
+          /* the deck's posts to the ground, under the porch's own: its free edge only, 3 m apart at most */
+          pcs.forEach(cx => bx(cx + cw / 2 - 0.06, cx + cw / 2 + 0.06, d - cw / 2 - 0.06, d - cw / 2 + 0.06, 0, floor - 0.12, vmShade(wood, 0.8)));
           const side = E.stair === 'W' ? 'W' : E.stair === 'none' ? null : 'E';
           const n = Math.max(2, Math.round(floor / 0.18)), rise = floor / n, run = 0.28, sw = Math.min(1.0, d - 0.2);
           const rail = (a, b) => { const L2 = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(L2 / 0.5));
@@ -30186,7 +30263,7 @@ function sfFaces() {
     const id = prism(CP.quad.map(q => [q[0], q[1]]), zb, zt, per ? (doy => pergolaTau(c, doy)) : null), from = ctr(CP.quad);
     if (!per || pergolaTopFill(c)) el(CP.quad, null, { pid:id, alpha:per ? 0.55 : 0.65 });
     const sl = canopySlab(h); if (sl) [sl.outer, sl.sideA, sl.sideB].forEach(q => el(q, null, { pid:id, from }));
-    const fr = canopyFrame(h); fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || []).forEach(B => boxEl(B, { pid:id, alpha:0.7 }));
+    const fr = canopyFrame(h); fr.posts.concat(fr.beam ? [fr.beam] : [], fr.slats || [], fr.braces || []).forEach(B => boxEl(B, { pid:id, alpha:0.7 }));
     fr.posts.forEach(B => prism([[B[0], B[1]], [B[3], B[1]], [B[3], B[4]], [B[0], B[4]]], B[2], B[5])); }); } catch (e) {}
   try { balcScene(G).solids.forEach(sl => { el(sl.pts, sl.n, { alpha:0.6 }); }); balcScene(G).solids.filter(sl => sl.kind === 'top').forEach(sl => prism(sl.pts.map(q => [q[0], q[1]]), sl.pts[0][2] - BALC_SLAB, sl.pts[0][2])); } catch (e) {}
   try { raiseFaces(G, M.pl.segs).forEach(rf => el(rf.pts, rf.n && rf.n.length === 3 ? rf.n : null, { from:[0, 0, 0] })); } catch (e) {}
