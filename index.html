@@ -691,6 +691,13 @@ body.in-study .foot-refs{display:none}
 .bench .rgroup.palette .gh{grid-column:1/-1}
 .bench .rgroup.palette .btn{font-size:11.5px; padding:4px 6px; white-space:normal; line-height:1.2; text-align:left}
 .bench .sidegrp{display:flex; flex-direction:column; gap:4px}
+.placebar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:6px 0 10px}
+.placefigs{display:flex; flex-wrap:wrap; gap:16px; margin:0 0 10px}
+.placefigs figure{margin:0; width:300px}
+.placefigs canvas{display:block; border:1px solid var(--line); border-radius:6px; background:#fff}
+.placefigs figcaption{font-size:12px; color:var(--muted); margin-top:4px; line-height:1.35}
+.placenotes{margin:8px 0 0; padding-left:18px; color:var(--ink2)}
+.placenotes li{margin:2px 0}
 .bench.site .readings{flex-direction:column; align-items:stretch; margin-top:2px}
 .bench .panel-head{padding:8px 10px}
 .bench .rail .panel-title h3,.bench .props .panel-title h3{font-size:12px}
@@ -1735,22 +1742,22 @@ function wantNeighbours(pos, done) {
  * j north, the centre at ((n − 1) / 2, (n − 1) / 2). Only the tiles' addresses leave the browser.
  */
 const TERRA_TILE = {};
-async function terrariumGrid(lat, lon, half, step, signal) {
-  const z = 15, n2 = 2 ** z, n = Math.round(2 * half / step) + 1, c = (n - 1) / 2, cl = Math.cos(lat * Math.PI / 180);
+async function terrariumGrid(lat, lon, half, step, signal, zoom) {
+  const z = zoom || 15, n2 = 2 ** z, n = Math.round(2 * half / step) + 1, c = (n - 1) / 2, cl = Math.cos(lat * Math.PI / 180);
   const tx = lo => (lo + 180) / 360 * n2, ty = la => { const r = la * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n2; };
   const pts = [];
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const la = lat + (j - c) * step / 111320, lo = lon + (i - c) * step / (111320 * cl); pts.push([tx(lo) * 256, ty(la) * 256]); }
   const keys = [...new Set(pts.map(q => Math.floor(q[0] / 256) + '/' + Math.floor(q[1] / 256)))];
   if (keys.length > 16) throw new Error('terrain-area');
-  await Promise.all(keys.map(async k => { if (TERRA_TILE[k]) return;
+  await Promise.all(keys.map(async k => { if (TERRA_TILE[z + '/' + k]) return;
     const r = await fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + z + '/' + k + '.png', signal ? { signal } : {});
     if (!r.ok) throw new Error('terrain-tile');
     const bmp = await createImageBitmap(await r.blob()), cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
     const g = cv.getContext('2d'); g.drawImage(bmp, 0, 0); const d = g.getImageData(0, 0, 256, 256).data, e = new Float32Array(65536);
     for (let q = 0; q < 65536; q++) e[q] = d[4 * q] * 256 + d[4 * q + 1] + d[4 * q + 2] / 256 - 32768;
-    TERRA_TILE[k] = e; }));
+    TERRA_TILE[z + '/' + k] = e; }));
   /* a pixel's height, across tile edges */
-  const px = (X, Y) => { const k = Math.floor(X / 256) + '/' + Math.floor(Y / 256), e = TERRA_TILE[k]; return e ? e[((Y % 256 + 256) % 256) * 256 + ((X % 256 + 256) % 256)] : NaN; };
+  const px = (X, Y) => { const k = Math.floor(X / 256) + '/' + Math.floor(Y / 256), e = TERRA_TILE[z + '/' + k]; return e ? e[((Y % 256 + 256) % 256) * 256 + ((X % 256 + 256) % 256)] : NaN; };
   const H = pts.map(([X, Y]) => { const x0 = Math.floor(X - 0.5), y0 = Math.floor(Y - 0.5), ax = X - 0.5 - x0, ay = Y - 0.5 - y0;
     return px(x0, y0) * (1 - ax) * (1 - ay) + px(x0 + 1, y0) * ax * (1 - ay) + px(x0, y0 + 1) * (1 - ax) * ay + px(x0 + 1, y0 + 1) * ax * ay; });
   if (H.some(v => !isFinite(v) || v < -60 || v > 8800)) throw new Error('terrain-range');
@@ -10898,9 +10905,317 @@ function buildSite(host) {
   /* the middle button turns the plate as a drag on open ground does — not once the plate is fixed */
   zoomGesture(cv, 'site', orbitDrag({ get az() { return -PL.az; }, el:0 }, az => { if (!PL.fixed) plateSet(-az); }));
   refreshLab();
+  sitePlacement(host, S);
   /* the shared clock's day and hour — the hour slider bounded to that day's daylight */
   host._sun = () => { setDay(ENV.doy, ENV.h); segSet(segDay, ORI_DAYS.map(d => ({ value:d.doy })), SH.doy); };
   host._sun();
+}
+
+/* ---- Where the house sits: the site read for its position on the ground (lessons 2 and 3) -------------------------
+   The mesoclimate is chosen with the plot. At night the slopes cool first and the cold, dense air drains down them and
+   pools on the valley floor — the katabatic wind and the inversion (Geiger, Aron & Todhunter 2009) — while the crest
+   takes the whole wind and the slope facing the equator takes the low winter sun. Hence the course's rule: on the slope,
+   facing south, about half way up, sheltered from the winter wind and clear of the flood plain. Read from the Terrarium
+   elevation tiles (EU-DEM in Europe) over 3 km round the site at 30 m; the winter wind from ERA5 via Open-Meteo. */
+const PLACE_CACHE = {};
+const PLACE_POS = { valley:10, lower:55, mid:100, upper:80, crest:35, terrace:75, plain:65 };
+const PLACE_CLASS = { valley:'valley floor', lower:'foot of the slope', mid:'mid-slope', upper:'upper slope', crest:'crest',
+  terrace:'level ground at mid-height', plain:'plain' };
+/** The ground's reading round the centre of a grid { n, step, h } (heights relative to the centre, i east, j north). */
+function placeAnalyse(g, lat, lon, wdir) {
+  const n = g.n, st = g.step, c = (n - 1) / 2, H = g.h;
+  const at = (i, j) => H[clamp(j, 0, n - 1) * n + clamp(i, 0, n - 1)];
+  /* integral images of h and h², for the mean and spread of the ground round every cell */
+  const N1 = n + 1, I1 = new Float64Array(N1 * N1), I2 = new Float64Array(N1 * N1);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const v = H[j * n + i], q = (j + 1) * N1 + i + 1;
+    I1[q] = v + I1[q - N1] + I1[q - 1] - I1[q - N1 - 1];
+    I2[q] = v * v + I2[q - N1] + I2[q - 1] - I2[q - N1 - 1];
+  }
+  const box = (I, i0, j0, i1, j1) => I[(j1 + 1) * N1 + i1 + 1] - I[j0 * N1 + i1 + 1] - I[(j1 + 1) * N1 + i0] + I[j0 * N1 + i0];
+  const R = Math.round(600 / st), r = 2, eq = lat < 0 ? 0 : 180;
+  /** One cell: slope and aspect from a plane over ±60 m, its position against the mean ground within 600 m. */
+  const cell = (i, j) => {
+    let sx = 0, sy = 0, sxx = 0, syy = 0;
+    for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const v = at(i + a, j + b); sx += a * v; sy += b * v; sxx += a * a; syy += b * b; }
+    const gx = sx / sxx / st, gy = sy / syy / st, sl = Math.hypot(gx, gy), az = (Math.atan2(-gx, -gy) * DEG + 360) % 360;
+    const i0 = Math.max(0, i - R), i1 = Math.min(n - 1, i + R), j0 = Math.max(0, j - R), j1 = Math.min(n - 1, j + R);
+    const m = (i1 - i0 + 1) * (j1 - j0 + 1), mu = box(I1, i0, j0, i1, j1) / m;
+    const sd = Math.sqrt(Math.max(0, box(I2, i0, j0, i1, j1) / m - mu * mu)), z = (at(i, j) - mu) / Math.max(sd, 2);
+    let k;
+    if (sd < 4) k = 'plain';
+    else if (z <= -0.9) k = sl < 0.08 ? 'valley' : 'lower';
+    else if (z >= 0.9) k = sl < 0.08 ? 'crest' : 'upper';
+    else if (z < -0.35) k = 'lower';
+    else if (z > 0.35) k = 'upper';
+    else k = sl >= 0.04 ? 'mid' : 'terrace';
+    const dev = Math.abs(((az - eq) % 360 + 540) % 360 - 180);
+    const asp = sl < 0.03 ? 70 : Math.round(dev <= 30 ? 100 : 100 - (dev - 30) / 150 * 90);
+    const pos = PLACE_POS[k];
+    let sc = 0.5 * pos + 0.5 * asp;
+    if (sl > 0.4) sc *= 0.6; else if (sl > 0.25) sc *= 0.85;
+    return { sl, az, gx, gy, z, sd, k, pos, asp, sc:Math.round(sc) };
+  };
+  const cells = new Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) cells[j * n + i] = cell(i, j);
+  const ctr = cells[c * n + c];
+  /* the horizon from the eye (1.6 m over the ground), every 5° */
+  const bil = (x, y) => {
+    const fi = c + x / st, fj = c + y / st;
+    if (fi < 0 || fj < 0 || fi > n - 1 || fj > n - 1) return NaN;
+    const i0 = Math.min(n - 2, Math.floor(fi)), j0 = Math.min(n - 2, Math.floor(fj)), ax = fi - i0, ay = fj - j0;
+    return at(i0, j0) * (1 - ax) * (1 - ay) + at(i0 + 1, j0) * ax * (1 - ay) + at(i0, j0 + 1) * (1 - ax) * ay + at(i0 + 1, j0 + 1) * ax * ay;
+  };
+  const h0 = at(c, c) + 1.6;
+  const horizon = (az, dmax) => {
+    let best = -90; const sx = Math.sin(az * RAD), sy = Math.cos(az * RAD);
+    for (let d = st; d <= dmax; d += st) { const v = bil(sx * d, sy * d); if (!isFinite(v)) break; best = Math.max(best, Math.atan2(v - h0, d) * DEG); }
+    return best;
+  };
+  const HOR = []; for (let a = 0; a < 360; a += 5) HOR.push(horizon(a, c * st));
+  const horAt = az => { const f = (((az % 360) + 360) % 360) / 5, i = Math.floor(f) % 72, u = f - Math.floor(f); return HOR[i] * (1 - u) + HOR[(i + 1) % 72] * u; };
+  /* the winter solstice: hours the sun clears the ground's horizon, of the hours it is up */
+  const doy = lat < 0 ? 172 : 355, path = [];
+  let lit = 0, poss = 0;
+  for (let h = 0; h < 24; h += 0.1) {
+    const sp = sunPos(doy, h, lat, lon, lon / 15);
+    if (sp.alt <= 0) continue;
+    const on = sp.alt > Math.max(0, horAt(sp.azi));
+    poss += 0.1; if (on) lit += 0.1;
+    path.push({ az:sp.azi, alt:sp.alt, on });
+  }
+  const sunSc = poss ? Math.round(100 * lit / poss) : 0;
+  /* the winter wind: the ground upwind within 800 m, across ±30° of where it comes from */
+  let wind = null;
+  if (wdir !== null && wdir !== undefined && isFinite(wdir)) {
+    let s = -90;
+    for (let a = -30; a <= 30; a += 5) s = Math.max(s, horizon(wdir + a, 800));
+    const cls = s >= 4 ? 'sheltered' : s >= 1 ? 'partly sheltered' : s >= -2 ? 'open to it' : 'exposed';
+    wind = { dir:wdir, s, cls, sc:{ 'sheltered':100, 'partly sheltered':75, 'open to it':55, 'exposed':30 }[cls] };
+  }
+  /* the section along the fall line, uphill on the left */
+  const fall = ctr.sl >= 0.03 ? ctr.az : (lat < 0 ? 0 : 180), prof = [];
+  for (let d = -1380; d <= 1380; d += st) prof.push({ d, h:bil(Math.sin(fall * RAD) * d, Math.cos(fall * RAD) * d) });
+  /* a better place within 450 m: the best cell on position and aspect, steep ground set aside */
+  let best = null;
+  const Rb = Math.round(450 / st);
+  for (let j = c - Rb; j <= c + Rb; j++) for (let i = c - Rb; i <= c + Rb; i++) {
+    const dd = Math.hypot(i - c, j - c) * st; if (dd > 450 || dd < 60) continue;
+    const q = cells[j * n + i]; if (q.sl > 0.25) continue;
+    if (!best || q.sc > best.q.sc || (q.sc === best.q.sc && dd < best.d)) best = { i, j, q, d:dd, bear:(Math.atan2(i - c, j - c) * DEG + 360) % 360 };
+  }
+  if (best && best.q.sc < ctr.sc + 10) best = null;
+  const W = wind ? { pos:0.35, asp:0.30, sun:0.20, wind:0.15 } : { pos:0.40, asp:0.35, sun:0.25, wind:0 };
+  const total = Math.round(W.pos * ctr.pos + W.asp * ctr.asp + W.sun * sunSc + (wind ? W.wind * wind.sc : 0));
+  return { g, n, c, st, cells, ctr, HOR, path, lit, poss, sunSc, wind, prof, fall, best, total, W, eq };
+}
+/** The winter wind's prevailing direction, December to February (June to August south of the equator), speed-weighted. */
+async function placeWinterWind(lat, lon) {
+  const yr = new Date().getFullYear() - 1, mm = lat < 0 ? [6, 7, 8] : [12, 1, 2];
+  try {
+    const o = {}; try { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) o.signal = AbortSignal.timeout(20000); } catch (e) {}
+    const a = lat < 0 ? yr + '-06-01' : (yr - 1) + '-12-01', b = lat < 0 ? yr + '-08-31' : yr + '-02-28';
+    const wj = await (await fetch('https://archive-api.open-meteo.com/v1/archive?latitude=' + lat.toFixed(3) + '&longitude=' + lon.toFixed(3) +
+      '&start_date=' + a + '&end_date=' + b + '&hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=ms', o)).json();
+    const hs = wj.hourly.wind_speed_10m, hd = wj.hourly.wind_direction_10m;
+    let vx = 0, vy = 0;
+    for (let i = 0; i < hs.length; i++) if (isFinite(hs[i]) && isFinite(hd[i])) { vx += hs[i] * Math.sin(hd[i] * RAD); vy += hs[i] * Math.cos(hd[i] * RAD); }
+    if (!vx && !vy) throw new Error('wind');
+    return { dir:(Math.round(Math.atan2(vx, vy) * DEG / 22.5) * 22.5 + 360) % 360, src:'ERA5' };
+  } catch (e) {
+    const K = KEEP.ventilation && KEEP.ventilation.WIND_M;
+    if (Array.isArray(K) && K.length === 12) {
+      let vx = 0, vy = 0;
+      mm.forEach(m => { const w = K[m - 1]; if (w) { vx += (w.spd || 0) * Math.sin(w.dir * RAD); vy += (w.spd || 0) * Math.cos(w.dir * RAD); } });
+      if (vx || vy) return { dir:(Math.round(Math.atan2(vx, vy) * DEG / 22.5) * 22.5 + 360) % 360, src:'vent' };
+    }
+    return null;
+  }
+}
+/** A score's colour: red under 50, amber to 80, green above. */
+const placeTone = v => v >= 80 ? '#65A30D' : v >= 50 ? '#D97706' : '#DC2626';
+function placeRamp(v) {
+  const A = [220, 38, 38], B = [217, 119, 6], C = [101, 163, 13], u = clamp(v / 100, 0, 1);
+  const P = u < 0.5 ? A : B, Q = u < 0.5 ? B : C, w = u < 0.5 ? u * 2 : (u - 0.5) * 2;
+  return [0, 1, 2].map(k => P[k] + (Q[k] - P[k]) * w);
+}
+function placeCanvas(w, h) {
+  const dpr = Math.min(3, window.devicePixelRatio || 1), cv = el('canvas', { class:'placecv' });
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  const g = cv.getContext('2d'); g.scale(dpr, dpr); g.font = '11px ' + getComputedStyle(document.body).fontFamily;
+  return { cv, g, w, h };
+}
+const compass16 = az => COMPASS16[Math.round((((az % 360) + 360) % 360) / 22.5) % 16];
+/** The map: every 30 m cell coloured by its score on position and aspect, shaded from the north-west, contoured. */
+function placeMap(P) {
+  const S = 300, { cv, g } = placeCanvas(S, S), n = P.n, px = S / n;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const q = P.cells[j * n + i], col = placeRamp(q.sc);
+    /* the hillshade: light from the north-west, 45° up */
+    const nx = -q.gx, ny = -q.gy, nz = 1, L = [-0.5, 0.5, 0.7071], dot = (nx * L[0] + ny * L[1] + nz * L[2]) / Math.hypot(nx, ny, nz);
+    const sh = clamp(0.55 + 0.6 * dot, 0.45, 1.1), mix = 0.55;
+    const rgb = col.map(v => clamp(Math.round((v * mix + 255 * (1 - mix)) * sh), 0, 255));
+    g.fillStyle = 'rgb(' + rgb.join(',') + ')';
+    g.fillRect(i * px, (n - 1 - j) * px, px + 0.6, px + 0.6);
+  }
+  /* contours, stepped on the cells */
+  const H = P.g.h; let lo = Infinity, hi = -Infinity; H.forEach(v => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+  const ci = [1, 2, 5, 10, 20, 25, 50, 100].find(v => (hi - lo) / v <= 18) || 200;
+  g.strokeStyle = 'rgba(20,23,26,.2)'; g.lineWidth = 0.6; g.beginPath();
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const a = Math.floor(H[j * n + i] / ci);
+    if (i < n - 1 && Math.floor(H[j * n + i + 1] / ci) !== a) { g.moveTo((i + 1) * px, (n - 1 - j) * px); g.lineTo((i + 1) * px, (n - j) * px); }
+    if (j < n - 1 && Math.floor(H[(j + 1) * n + i] / ci) !== a) { g.moveTo(i * px, (n - 1 - j) * px); g.lineTo((i + 1) * px, (n - 1 - j) * px); }
+  }
+  g.stroke();
+  const X = i => (i + 0.5) * px, Y = j => (n - 1 - j + 0.5) * px;
+  if (P.best) {
+    g.setLineDash([3, 3]); g.strokeStyle = '#14171a'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(X(P.c), Y(P.c)); g.lineTo(X(P.best.i), Y(P.best.j)); g.stroke(); g.setLineDash([]);
+    g.lineWidth = 2; g.strokeStyle = '#fff'; g.beginPath(); g.arc(X(P.best.i), Y(P.best.j), 7, 0, 2 * Math.PI); g.stroke();
+    g.lineWidth = 1.4; g.strokeStyle = '#14171a'; g.stroke();
+  }
+  g.fillStyle = '#14171a'; g.strokeStyle = '#fff'; g.lineWidth = 2;
+  g.beginPath(); g.rect(X(P.c) - 5, Y(P.c) - 5, 10, 10); g.stroke(); g.fill();
+  /* north, the scale */
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(6, 6, 20, 30); g.fillRect(S - 96, S - 24, 90, 18);
+  g.fillStyle = '#14171a'; g.textAlign = 'center';
+  g.beginPath(); g.moveTo(16, 10); g.lineTo(21, 22); g.lineTo(11, 22); g.closePath(); g.fill();
+  g.fillText('N', 16, 33);
+  const m500 = 500 / P.st * px; g.fillRect(S - 90, S - 12, m500, 3); g.textAlign = 'left'; g.fillText('500 m', S - 88 + m500, S - 9);
+  if (ci) { g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(S - 96, 6, 90, 16); g.fillStyle = '#14171a'; g.fillText(t('contours') + ' ' + fmt(ci, 0) + ' m', S - 92, 18); }
+  return cv;
+}
+/** The section along the fall line, uphill on the left, with the cold-air pool drawn where the ground is lowest. */
+function placeSection(P) {
+  const W = 300, Hh = 150, { cv, g } = placeCanvas(W, Hh), pr = P.prof.filter(p => isFinite(p.h));
+  if (pr.length < 3) return cv;
+  let lo = Infinity, hi = -Infinity; pr.forEach(p => { lo = Math.min(lo, p.h); hi = Math.max(hi, p.h); });
+  const span = Math.max(hi - lo, 20), d0 = pr[0].d, d1 = pr[pr.length - 1].d, top = 22, bot = Hh - 18;
+  const X = d => 8 + (d - d0) / (d1 - d0) * (W - 16), Y = h => bot - (h - lo) / span * (bot - top);
+  /* the cold air: a lake of the lowest fifth of the section, wherever the ground lies under it */
+  const lake = lo + span * 0.18;
+  g.fillStyle = 'rgba(37,99,235,.18)'; g.fillRect(X(d0), Y(lake), X(d1) - X(d0), bot - Y(lake));
+  g.beginPath(); g.moveTo(X(d0), Hh); pr.forEach(p => g.lineTo(X(p.d), Y(p.h))); g.lineTo(X(d1), Hh); g.closePath();
+  g.fillStyle = '#e9e3d6'; g.fill(); g.strokeStyle = '#7b6a4f'; g.lineWidth = 1.2;
+  g.beginPath(); pr.forEach((p, k) => k ? g.lineTo(X(p.d), Y(p.h)) : g.moveTo(X(p.d), Y(p.h))); g.stroke();
+  g.fillStyle = '#2563EB'; g.textAlign = 'left';
+  const low = pr.reduce((a, b) => b.h < a.h ? b : a);
+  if (Y(lake) < bot - 4) g.fillText(t('cold air'), clamp(X(low.d) - 20, 10, W - 60), Y(lake) - 4);
+  /* the house */
+  const hc = pr.reduce((a, b) => Math.abs(b.d) < Math.abs(a.d) ? b : a);
+  g.fillStyle = '#14171a'; g.fillRect(X(0) - 4, Y(hc.h) - 8, 8, 8);
+  g.beginPath(); g.moveTo(X(0) - 5, Y(hc.h) - 8); g.lineTo(X(0), Y(hc.h) - 13); g.lineTo(X(0) + 5, Y(hc.h) - 8); g.fill();
+  g.fillStyle = '#3d444b'; g.textAlign = 'left'; g.fillText(compass16(P.fall + 180), 8, 13);
+  g.textAlign = 'right'; g.fillText(compass16(P.fall), W - 8, 13);
+  g.textAlign = 'center'; g.fillStyle = '#7b838b';
+  g.fillText(fmt(d1 - d0, 0) + ' m · ' + t('vertical') + ' ×' + fmt(Math.max(1, ((d1 - d0) / (W - 16)) / (span / (bot - top))), 0), W / 2, Hh - 4);
+  return cv;
+}
+/** The horizon read from the ground, east to west through the equator, under the winter solstice's sun. */
+function placeHorizon(P) {
+  const W = 300, Hh = 150, { cv, g } = placeCanvas(W, Hh);
+  const a0 = P.eq - 120, a1 = P.eq + 120, amax = Math.max(30, Math.ceil((Math.max(...P.path.map(p => p.alt), 0) + 8) / 10) * 10);
+  const top = 14, bot = Hh - 20, X = a => 8 + (a - a0) / (a1 - a0) * (W - 16), Y = v => bot - clamp(v, -5, amax) / amax * (bot - top);
+  g.strokeStyle = '#e3e6e2'; g.lineWidth = 1;
+  for (let v = 10; v < amax; v += 10) { g.beginPath(); g.moveTo(8, Y(v)); g.lineTo(W - 8, Y(v)); g.stroke(); }
+  /* the ground's silhouette */
+  g.beginPath(); g.moveTo(X(a0), bot);
+  for (let a = a0; a <= a1; a += 5) { const k = ((Math.round(a / 5) % 72) + 72) % 72; g.lineTo(X(a), Y(Math.max(0, P.HOR[k]))); }
+  g.lineTo(X(a1), bot); g.closePath(); g.fillStyle = '#d6dbd3'; g.fill();
+  g.strokeStyle = '#a8afb5'; g.beginPath(); g.moveTo(8, bot); g.lineTo(W - 8, bot); g.stroke();
+  /* the sun's path, solid where it clears the ground */
+  const unwrap = az => { let a = az; while (a < a0) a += 360; while (a > a1) a -= 360; return a; };
+  g.lineWidth = 2.4;
+  P.path.forEach((p, k) => {
+    if (!k) return; const q = P.path[k - 1], A = unwrap(q.az), B = unwrap(p.az);
+    if (Math.abs(A - B) > 30) return;
+    g.strokeStyle = p.on ? '#D97706' : 'rgba(217,119,6,.28)';
+    g.beginPath(); g.moveTo(X(A), Y(q.alt)); g.lineTo(X(B), Y(p.alt)); g.stroke();
+  });
+  g.fillStyle = '#3d444b'; g.textAlign = 'center';
+  [-90, -45, 0, 45, 90].forEach(o => { const a = P.eq + o; g.fillText(compass16(a), X(a), Hh - 6); });
+  g.textAlign = 'left'; g.fillStyle = '#7b838b';
+  for (let v = 10; v < amax; v += 10) g.fillText(v + '°', 10, Y(v) - 2);
+  g.textAlign = 'right'; g.fillStyle = '#D97706'; g.fillText(t(P.eq === 180 ? '21 December' : '21 June'), W - 10, top + 2);
+  return cv;
+}
+/** The section on Site: read the ground, score the place, draw it, and say what follows. */
+function sitePlacement(host, S) {
+  const lat = S.lat, lon = S.lon;
+  if (!isFinite(lat) || !isFinite(lon)) return;
+  const key = lat.toFixed(5) + ',' + lon.toFixed(5);
+  host.appendChild(section('Where the house sits — the ground round it',
+    'The place on the ground is the first climate decision: on the slope, facing the sun, half way up, out of the cold air of the valley floor and below the wind of the crest.'));
+  const box = host.appendChild(el('div', { class:'placebox' }));
+  const bar = box.appendChild(el('div', { class:'placebar' }));
+  const btn = bar.appendChild(el('button', { class:'btn', text:t('Read the ground') }));
+  const status = bar.appendChild(el('span', { class:'hint', style:'margin:0' }));
+  const out = box.appendChild(el('div'));
+  const draw = P => {
+    out.innerHTML = '';
+    const figs = out.appendChild(el('div', { class:'placefigs' }));
+    const fig = (cv, cap) => figs.appendChild(el('figure', null, [cv, el('figcaption', { text:cap })]));
+    fig(placeMap(P), t('3 km round the site — green: mid-slope facing the sun; red: valley floor, crest or a slope turned away. Square: the house; circle: a better place nearby.'));
+    fig(placeSection(P), t('Section down the fall line — at night the cold air drains down and pools at the bottom.'));
+    fig(placeHorizon(P), t('The horizon from the site and the sun of the winter solstice — faint where the ground hides it.'));
+    const C = P.ctr, pct = v => fmt(v * 100, 0) + ' %';
+    const chip = v => '<b style="color:' + placeTone(v) + '">' + v + '</b>';
+    const rows = [
+      [t('Position on the slope'), t(PLACE_CLASS[C.k]) + (C.k === 'plain' ? '' : ' (' + (C.z >= 0 ? '+' : '') + fmt(C.z, 1) + ' σ)'), chip(C.pos)],
+      [t('Slope and the way it faces'), C.sl < 0.03 ? pct(C.sl) + ' · ' + t('level') : pct(C.sl) + ' ' + t('slope facing') + ' ' + compass16(C.az), chip(C.asp)],
+      [t('Winter sun at the solstice'), fmt(P.lit, 1) + ' h ' + t('of sun out of') + ' ' + fmt(P.poss, 1) + ' h', chip(P.sunSc)],
+      [t('Shelter from the winter wind'), P.wind ? t('from') + ' ' + compass16(P.wind.dir) + ' · ' + t(P.wind.cls) + ' (' + t('ground upwind') + ' ' + (P.wind.s >= 0 ? '+' : '') + fmt(P.wind.s, 1) + '°)' : t('no wind data'), P.wind ? chip(P.wind.sc) : '—'],
+      { cells:['<b>' + t('Placement index') + '</b>', t('weights') + ' ' + [P.W.pos, P.W.asp, P.W.sun, P.W.wind].filter(v => v).map(v => fmt(v * 100, 0)).join(' / '), chip(P.total)] }
+    ];
+    out.appendChild(dataTable([t('Criterion'), t('Reading'), t('Score')], rows, [0, 1]));
+    const notes = [];
+    if (C.k === 'valley' || (C.k === 'lower' && C.sl < 0.04) || (C.k === 'terrace' && C.z < -0.2))
+      notes.push(t('Cold air drains off the slopes at night and pools here — frost, damp and the inversion: the least suitable place for a house.'));
+    if ((C.k === 'valley' || C.k === 'plain' || C.k === 'lower') && C.sl < 0.03)
+      notes.push(t('Low, level ground: check the flood-hazard maps (APA in Portugal, ISOK in Poland) before anything else.'));
+    if (C.k === 'crest' || (P.wind && P.wind.cls === 'exposed'))
+      notes.push(t('The crest takes the whole wind: come down the slope a little, or shelter the windward side with planting, a buffer or the ground itself.'));
+    if (C.sl >= 0.03 && C.asp < 50)
+      notes.push(t('The slope turns away from the sun: the winter sun comes late and low over the hill — the other side of it is warmer.'));
+    if (C.sl > 0.25)
+      notes.push(t('Steep ground: build on terraces that follow the contours, as on the Douro, and step the house down the slope.'));
+    if (P.sunSc < 60)
+      notes.push(t('The ground hides much of the winter sun: south glazing will collect little in December.'));
+    if (P.best) {
+      const B = P.best.q;
+      notes.push(t('A better place nearby:') + ' ' + fmt(P.best.d, 0) + ' m ' + t('to the') + ' ' + compass16(P.best.bear) + ' — ' + t(PLACE_CLASS[B.k]) +
+        (B.sl >= 0.03 ? ', ' + pct(B.sl) + ' ' + t('slope facing') + ' ' + compass16(B.az) : '') + ' (' + B.sc + ' ' + t('against') + ' ' + C.sc + ' ' + t('on position and aspect') + ').');
+    }
+    if (P.total >= 80) notes.unshift(t('The house is on the slope, facing the sun and above the cold air: the course’s rule is met.'));
+    if (notes.length) out.appendChild(el('ul', { class:'placenotes' }, notes.map(s => el('li', { text:s }))));
+  };
+  const run = async () => {
+    btn.disabled = true; status.textContent = t('Reading the ground…');
+    try {
+      const o = {}; try { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) o.signal = AbortSignal.timeout(25000); } catch (e) {}
+      const [grid, wind] = await Promise.all([terrariumGrid(lat, lon, 1500, 30, o.signal, 13), placeWinterWind(lat, lon)]);
+      const P = placeAnalyse(grid, lat, lon, wind ? wind.dir : null);
+      P.windSrc = wind ? wind.src : null;
+      PLACE_CACHE[key] = P;
+      show(P);
+    } catch (e) {
+      status.textContent = t('The ground could not be read — check the connection and read it again.');
+    }
+    btn.disabled = false;
+  };
+  const show = P => {
+    btn.textContent = t('Read again');
+    status.textContent = t('Elevation: Terrarium tiles (EU-DEM), 30 m, 3 km square') + ' · ' +
+      (P.windSrc === 'ERA5' ? t('winter wind: ERA5, December to February') : P.windSrc === 'vent' ? t('winter wind: as set on Ventilation') : t('no winter wind'));
+    draw(P);
+  };
+  btn.addEventListener('click', run);
+  host.appendChild(hint('site-place',
+    '<b>The rule.</b> The site is the first climate decision — of the three climates, the mesoclimate is the one chosen with the plot (lesson 2). At night the slopes cool first; the cold, dense air drains down them and pools on the <b>valley floor</b> — the katabatic wind and the inversion that make the bottom of a valley its coldest, dampest and frostiest place. That is why the vines are planted on the hillside and Santarém stands on its escarpment. The <b>crest</b> takes the whole of the wind. Between them, on the slope turned to the <b>south</b>, about <b>half way up</b>, the house takes the low winter sun, stays above the cold air and below the wind — Mesa Verde did the whole job with its position alone (lesson 3). <b>The reading.</b> Position: the site against the mean ground within 600 m, in standard deviations (Weiss’s topographic position index) — 100 at mid-slope, 80 upper slope, 75 level ground at mid-height, 65 plain, 55 foot of the slope, 35 crest, 10 valley floor. Aspect: 100 within 30° of south, down to 10 facing north; 70 on level ground. Winter sun: the share of the solstice’s daylight whose sun clears the horizon read from the ground. Wind: the ground upwind of the winter wind within 800 m — sheltered at 4° or more above the eye, exposed when the site stands above all of it. The index weighs them 35 / 30 / 20 / 15. The map scores every 30 m cell on position and aspect only. Flood risk is not read: low, level ground sends you to the flood-hazard maps. Elevation from the Terrarium tiles (AWS open data: EU-DEM in Europe, SRTM elsewhere); the winter wind from ERA5 via Open-Meteo. Sources: Geiger, Aron &amp; Todhunter (2009); Olgyay (1963); Weiss (2001).'));
+  if (PLACE_CACHE[key]) show(PLACE_CACHE[key]);
+  else if (navigator.onLine !== false) run();
+  else status.textContent = t('Offline — read the ground when connected.');
 }
 
 function buildRoof(host) {
@@ -36741,6 +37056,64 @@ Object.assign(PT, {
   "Scored on Roof; read here beside the wind.": "Avaliado na Cobertura; lido aqui ao lado do vento.",
   "One index heads the model, its parts under it — winter shelter, summer tunnel, the turbine — with the Olgyay verdict on the pair.": "Um índice encabeça o modelo, com as suas parcelas por baixo — abrigo de inverno, túnel de verão, a turbina — e o veredicto de Olgyay sobre o par."
 });
+/* the placement section's words */
+Object.assign(PT, {
+"Where the house sits — the ground round it": "Onde fica a casa — o terreno à volta",
+"The place on the ground is the first climate decision: on the slope, facing the sun, half way up, out of the cold air of the valley floor and below the wind of the crest.": "O lugar no terreno é a primeira decisão climática: na encosta, virada ao sol, a meia altura, fora do ar frio do fundo do vale e abaixo do vento da cumeada.",
+"3 km round the site — green: mid-slope facing the sun; red: valley floor, crest or a slope turned away. Square: the house; circle: a better place nearby.": "3 km à volta do sítio — verde: meia encosta virada ao sol; vermelho: fundo do vale, cumeada ou encosta virada ao contrário. Quadrado: a casa; círculo: um lugar melhor por perto.",
+"A better place nearby:": "Um lugar melhor por perto:",
+"Cold air drains off the slopes at night and pools here — frost, damp and the inversion: the least suitable place for a house.": "À noite o ar frio escorre das encostas e acumula-se aqui — geada, humidade e inversão térmica: o lugar menos indicado para uma casa.",
+"Criterion": "Critério",
+"Elevation: Terrarium tiles (EU-DEM), 30 m, 3 km square": "Altimetria: mosaicos Terrarium (EU-DEM), 30 m, quadrado de 3 km",
+"Low, level ground: check the flood-hazard maps (APA in Portugal, ISOK in Poland) before anything else.": "Terreno baixo e plano: consulte antes de mais a cartografia de risco de inundação (APA, PGRI 2022–2027).",
+"Offline — read the ground when connected.": "Sem ligação — leia o terreno quando estiver ligado.",
+"Placement index": "Índice de implantação",
+"Position on the slope": "Posição na encosta",
+"Read again": "Ler de novo",
+"Read the ground": "Ler o terreno",
+"Reading the ground…": "A ler o terreno…",
+"Section down the fall line — at night the cold air drains down and pools at the bottom.": "Corte segundo a linha de maior declive — à noite o ar frio escorre e acumula-se no fundo.",
+"Shelter from the winter wind": "Abrigo do vento de inverno",
+"Slope and the way it faces": "Declive e orientação",
+"Steep ground: build on terraces that follow the contours, as on the Douro, and step the house down the slope.": "Terreno íngreme: construa em socalcos que sigam as curvas de nível, como no Douro, e escalone a casa pela encosta.",
+"The crest takes the whole wind: come down the slope a little, or shelter the windward side with planting, a buffer or the ground itself.": "A cumeada leva o vento todo: desça um pouco a encosta, ou abrigue o lado de barlavento com vegetação, um espaço-tampão ou o próprio terreno.",
+"The ground could not be read — check the connection and read it again.": "Não foi possível ler o terreno — verifique a ligação e leia de novo.",
+"The ground hides much of the winter sun: south glazing will collect little in December.": "O terreno esconde boa parte do sol de inverno: os vãos a sul vão captar pouco em dezembro.",
+"The horizon from the site and the sun of the winter solstice — faint where the ground hides it.": "O horizonte visto do sítio e o sol do solstício de inverno — esbatido onde o terreno o esconde.",
+"The house is on the slope, facing the sun and above the cold air: the course’s rule is met.": "A casa está na encosta, virada ao sol e acima do ar frio: cumpre a regra da disciplina.",
+"The slope turns away from the sun: the winter sun comes late and low over the hill — the other side of it is warmer.": "A encosta está de costas para o sol: o sol de inverno chega tarde e baixo por cima do monte — o outro lado é mais quente.",
+"Winter sun at the solstice": "Sol de inverno no solstício",
+"against": "contra",
+"cold air": "ar frio",
+"contours": "curvas de nível a",
+"ground upwind": "terreno a barlavento",
+"level": "plano",
+"no wind data": "sem dados de vento",
+"no winter wind": "sem vento de inverno",
+"of sun out of": "de sol em",
+"on position and aspect": "em posição e orientação",
+"slope facing": "virada a",
+"to the": "para",
+"vertical": "vertical",
+"weights": "pesos",
+"winter wind: ERA5, December to February": "vento de inverno: ERA5, dezembro a fevereiro",
+"winter wind: as set on Ventilation": "vento de inverno: o definido em Ventilação",
+"valley floor": "fundo do vale",
+"foot of the slope": "sopé da encosta",
+"mid-slope": "meia encosta",
+"upper slope": "encosta alta",
+"crest": "cumeada",
+"level ground at mid-height": "patamar a meia altura",
+"plain": "planície",
+"sheltered": "abrigado",
+"partly sheltered": "meio abrigado",
+"open to it": "desabrigado",
+"exposed": "exposto",
+"21 December": "21 de dezembro",
+"21 June": "21 de junho"
+});
+Object.assign(PT_HINT, {"site-place": "<b>A regra.</b> O sítio é a primeira decisão climática — dos três climas, o mesoclima é o que se escolhe com o terreno (aula 2). À noite as encostas arrefecem primeiro; o ar frio e denso escorre por elas e acumula-se no <b>fundo do vale</b> — o vento catabático e a inversão térmica que fazem do fundo de um vale o seu lugar mais frio, húmido e com mais geada. É por isso que as vinhas se plantam na encosta e Santarém está na sua escarpa. A <b>cumeada</b> leva o vento todo. Entre os dois, na encosta virada a <b>sul</b>, a cerca de <b>meia altura</b>, a casa recebe o sol baixo de inverno, fica acima do ar frio e abaixo do vento — Mesa Verde fez o trabalho todo só com a posição (aula 3). <b>A leitura.</b> Posição: o sítio face ao terreno médio num raio de 600 m, em desvios-padrão (índice de posição topográfica de Weiss) — 100 a meia encosta, 80 encosta alta, 75 patamar a meia altura, 65 planície, 55 sopé da encosta, 35 cumeada, 10 fundo do vale. Orientação: 100 até 30° de sul, descendo até 10 virada a norte; 70 em terreno plano. Sol de inverno: a fração das horas de sol do solstício em que o sol passa acima do horizonte lido no terreno. Vento: o terreno a barlavento do vento de inverno até 800 m — abrigado a 4° ou mais acima dos olhos, exposto quando o sítio fica acima de todo ele. O índice pondera-os 35 / 30 / 20 / 15. O mapa classifica cada célula de 30 m só pela posição e orientação. O risco de inundação não é lido: terreno baixo e plano remete para a cartografia de risco da APA. Altimetria dos mosaicos Terrarium (dados abertos AWS: EU-DEM na Europa, SRTM no resto); vento de inverno do ERA5 via Open-Meteo. Fontes: Geiger, Aron &amp; Todhunter (2009); Olgyay (1963); Weiss (2001)."});
+
 PT_HINT['roof-solar-mount'] = '<b>Onde e como ficam os colectores.</b> Cada campo — fotovoltaico, térmico ou ambos — pode ser <b>montado na cobertura</b> ou <b>numa fachada</b>. Na cobertura fica, por omissão, numa estrutura metálica: virado para o equador (sul verdadeiro, aqui no hemisfério norte), seja qual for o sentido das vertentes — numa vertente virada a nascente ou a poente, na vertente de trás, numa cobertura plana — inclinado à latitude; rode-o em <b>Orientação</b> (nascente −, poente +) e incline-o em <b>Inclinação</b> para ver o que cada grau custa ou rende, ou assente-o <b>Na vertente</b>, virado para a fachada principal. Numa fachada fica em consolas na parede exterior mais virada para o equador, sob o beirado, inclinado a partir da horizontal (90° fica rente à parede) — toma a orientação da própria parede, e as janelas ou portas por trás não são verificadas. <b>Tipo</b> fixa os valores: fotovoltaico monocristalino cerca de 20 % ou policristalino cerca de 16 % (kWp por m² é esse rendimento aos 1 000 W/m² do ensaio normalizado, IEC 61215), índice de desempenho 0,80; térmico plano (η0 0,78, a1 3,5 W/m²K, a2 0,015 W/m²K²) ou de tubos de vácuo (η0 0,55, a1 1,2, a2 0,008, na área bruta), lidos a 50 °C pela EN ISO 9806 — ou um <b>kit termossifão</b>: um ou dois colectores planos numa só fila com um depósito horizontal acima do seu bordo superior (150 L em 2 m², 300 L em 4 m²), a água aquecida a subir para ele sem bomba. Um kit lê-se contra a água quente que serve: um depósito por dia, 40 L por pessoa aquecidos 35 K (a convenção do REH — confirme no regulamento em vigor); o que os colectores captam para além do consumo de cada mês perde-se, pelo que a sua parcela do índice dá o calor aproveitado e a <b>fracção solar</b> — a parte dessa água quente que o sol assegura. São valores típicos de catálogo — a ficha técnica real substitui-os. As parcelas do índice, por baixo do modelo, dão os <b>kWh FV</b> e os <b>kWh de calor</b> do ano e a <b>potência de pico em kWp</b> do FV — a potência instalada que o licenciamento e as regras do autoconsumo contam — e a linha sob cada campo dá os seus valores, a produção específica (kWh/kWp·ano) e a parte do melhor que um colector desse tipo faria aqui, virado ao equador à melhor inclinação.';
 /* boot, last: a page opened in Portuguese renders its first screen with
    the dictionary above already filled in */
