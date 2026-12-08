@@ -102,6 +102,21 @@ nav.tabs{border-bottom:1px solid var(--line); background:#fff}
 @keyframes pkflash{from{box-shadow:0 0 0 3px rgba(37,99,235,.55)} to{box-shadow:0 0 0 3px rgba(37,99,235,0)}}
 .pkflash{animation:pkflash 1.6s ease-out; border-radius:6px}
 @media print{ .pkchip{display:none} }
+/* the measurements box in a view's corner (see MEAS), and the card of the keys */
+.measbox{position:absolute; right:10px; bottom:10px; z-index:4; background:rgba(255,255,255,.95); border:1px solid var(--line); border-radius:8px; padding:4px 9px; font:12px var(--mono); color:var(--ink2); cursor:text; box-shadow:0 2px 8px rgba(20,23,26,.10); max-width:calc(100% - 20px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.measbox b{color:var(--ink); font-weight:600}
+.measbox .mb-in{color:#2563EB; font-weight:600}
+.measbox .mb-in::after{content:'▏'; animation:mbblink 1s steps(1) infinite}
+@keyframes mbblink{50%{opacity:0}}
+.measbox .mb-note{color:#B45309}
+.measbox input{font:inherit; width:13em; border:0; outline:none; background:transparent; color:var(--ink)}
+.keyscard{position:fixed; left:16px; bottom:16px; z-index:70; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 30px rgba(20,23,26,.18); padding:10px 12px 8px; max-width:min(92vw, 460px); font-size:12.5px; color:var(--ink2)}
+.keyscard .kc-h{display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; color:var(--ink)}
+.keyscard .kc-h button{appearance:none; border:0; background:none; font-size:14px; cursor:pointer; color:var(--ink2)}
+.keyscard table{border-collapse:collapse}
+.keyscard th{font:600 11.5px var(--mono); color:var(--ink); text-align:left; padding:3px 12px 3px 0; white-space:nowrap; vertical-align:top}
+.keyscard td{padding:3px 0}
+@media print{ .measbox, .keyscard{display:none} }
 /* save, export and continue: in the header, always in view */
 .hacts{display:none; gap:6px; align-items:center; flex:0 0 auto}
 body.in-study .hacts{display:flex}
@@ -7308,6 +7323,7 @@ function zoomCtl(key, redraw) {
   wrap.appendChild(show);
   wrap.appendChild(el('button', { class:'btn small', text:'+', title:'Larger model', 'aria-label':'Larger model', onclick:() => step(1.25) }));
   wrap.appendChild(navBtn());
+  wrap.appendChild(el('button', { class:'btn small navmode', type:'button', text:'⌨', title:VL(KEYS_L.btn), 'aria-label':VL(KEYS_L.btn), onclick:() => keysCard() }));
   return wrap;
 }
 const zoomSave = () => { try { localStorage.setItem('arca-model-zoom', JSON.stringify(MODEL_ZOOM)); } catch (e) {} };
@@ -7449,6 +7465,9 @@ function zoomGesture(canvas, key, turn) {
       setTimeout(() => studioClick(canvas, x, y, X, Y), 0);
     });
     canvas.addEventListener('pointercancel', ev => { downs.delete(ev.pointerId); pk = null; });
+    /* the arrows turn the view the pointer is over (see the keys below) */
+    canvas.addEventListener('pointerenter', () => { NAV.hover = canvas; });
+    canvas.addEventListener('pointerleave', () => { if (NAV.hover === canvas) NAV.hover = null; });
   }
 }
 /* ---------- The Estúdio's selection: a part of the house picked in the view, and the page that edits it ----------
@@ -7607,6 +7626,144 @@ function studioGo(part, dest) {
 }
 document.addEventListener('pointerdown', ev => { if (STUDIO.chip && !STUDIO.chip.contains(ev.target)) studioChipHide(); }, true);
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && STUDIO.chip) studioChipHide(); });
+/* ---------- The measurements box, and the keys of the views ----------
+   As in SketchUp, the box in the corner of a view gives the measure of the handle in hand — a roof's pitch, its ridge, a
+   chimney's place, a window's head, a wall's length — while it is dragged, and keeps it after, until another handle is
+   taken or the page changes. Typed digits go to it and Enter sets them; a place takes two values, x and y, with a
+   semicolon between (in English a comma serves too). Esc empties it; a click on it opens a field, for a screen with no
+   keys. A handle with a slider on the page reports through the slider (syncCtl), and the box sets the slider, so the
+   page's own limits and steps hold and the box says when a value was held at one; a handle with no slider reports its
+   own measure (measItems). */
+const MEAS = { cv:null, pend:null, down:false, items:[], setAll:null, typed:'', note:'', fmt:new WeakMap(), raf:0 };
+const MEAS_L = { box:{ en:"Measurements", pt:"Medidas" }, tip:{ en:"Measurements: after dragging a handle, type the value and Enter — two values (x; y) with a semicolon (or a comma). Esc clears. A click opens a field.", pt:"Medidas: depois de arrastar uma pega, escreva o valor e Enter — dois valores (x; y) com ponto e vírgula. Esc apaga. Um clique abre um campo." }, min:{ en:"min.", pt:"mín." }, max:{ en:"max.", pt:"máx." }, house:{ en:"on the house — not moved", pt:"sobre a casa — não mudou" }, held:{ en:"held 25 m off the house", pt:"retida a 25 m da casa" },
+  height:{ en:"Height", pt:"Altura" }, length:{ en:"Length", pt:"Comprimento" } };
+const KEYS_L = { btn:{ en:"Keyboard shortcuts (?)", pt:"Atalhos do teclado (?)" }, title:{ en:"Shortcuts", pt:"Atalhos" }, close:{ en:"Close", pt:"Fechar" },
+  rows:[{ k:{ en:"Click", pt:"Clique" }, en:"picks the part; on another page, the chip opens the page that edits it", pt:"escolhe a parte; noutra página, o chip leva à página que a edita" }, { k:{ en:"Drag", pt:"Arrastar" }, en:"turn the view · Shift + drag: pan · wheel: zoom", pt:"rodar a vista · Shift + arrastar: deslocar · roda: aproximar" }, { k:{ en:"← → ↑ ↓", pt:"← → ↑ ↓" }, en:"turn and tilt the view, with the cursor over it", pt:"rodar e inclinar a vista, com o cursor sobre ela" }, { k:{ en:"+ −", pt:"+ −" }, en:"zoom in and out · Shift+Z: reset the framing", pt:"aproximar e afastar · Shift+Z: repor o enquadramento" }, { k:{ en:"T · P", pt:"T · P" }, en:"top view · perspective or axonometry", pt:"vista de topo · perspetiva ou axonometria" }, { k:{ en:"0–9 Enter", pt:"0–9 Enter" }, en:"after dragging a handle: the exact value (x; y for a place)", pt:"depois de arrastar uma pega: o valor exato (x; y para um lugar)" }, { k:{ en:"Esc", pt:"Esc" }, en:"drop the tool, the choice or the typed value", pt:"largar a ferramenta, a escolha ou o valor escrito" }, { k:{ en:"Delete", pt:"Delete" }, en:"delete the item chosen on Outdoors", pt:"apagar o elemento escolhido no Exterior" }, { k:{ en:"Ctrl+Z · Ctrl+Y", pt:"Ctrl+Z · Ctrl+Y" }, en:"undo · redo", pt:"anular · refazer" }, { k:{ en:"?", pt:"?" }, en:"show or hide these shortcuts", pt:"mostrar ou esconder estes atalhos" }] };
+/** A slider set from the model — and, while a view's handle is in hand, the measure in the box. */
+function syncCtl(c, v, f) {
+  const old = +c.range.value; c.range.value = v; c.out.textContent = f(v);
+  if (!MEAS.down) return;
+  MEAS.fmt.set(c, f);
+  if (!MEAS.pend && MEAS.items.indexOf(c) >= 0) { measPaint(); return; }
+  if (Math.abs(+c.range.value - old) < 1e-9) return;   // only told again
+  if (MEAS.pend) { MEAS.cv = MEAS.pend; MEAS.pend = null; MEAS.items = []; MEAS.setAll = null; MEAS.typed = ''; MEAS.note = ''; }
+  if (MEAS.items.some(x => !x.nodeType)) return;      // the page tells its own measure
+  MEAS.items.push(c);
+  MEAS.items.sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  measPaint();
+}
+/** A handle's own measures, where no slider stands for it: [{ label, get, set, fmt, step }] — or, for a place, the
+    values set together by setAll([x, y]), which may answer why it set them otherwise. */
+function measItems(list, setAll) {
+  MEAS.cv = MEAS.pend || MEAS.cv; MEAS.pend = null;
+  MEAS.items = list.slice(); MEAS.setAll = setAll || null; MEAS.typed = ''; MEAS.note = '';
+  measPaint();
+}
+function measClear() { MEAS.items = []; MEAS.setAll = null; MEAS.typed = ''; MEAS.note = ''; MEAS.pend = null; measPaint(); }
+const measLab = it => it.nodeType ? ((it.querySelector('label') || {}).textContent || '').trim() : it.label;
+const measVal = it => it.nodeType ? (MEAS.fmt.get(it) || String)(+it.range.value) : it.fmt(it.get());
+function measPaint() {
+  const on = MEAS.items.length && MEAS.cv && MEAS.cv.isConnected;
+  document.querySelectorAll('.measbox').forEach(b => { if (!on || b.parentElement !== MEAS.cv.parentElement) b.remove(); });
+  if (!on) return;
+  const wrap = MEAS.cv.parentElement;
+  let box = [...wrap.children].find(x => x.classList.contains('measbox'));
+  if (!box) { box = el('div', { class:'measbox', role:'status', title:VL(MEAS_L.tip) }); box.addEventListener('click', measField); wrap.appendChild(box); }
+  if (box.querySelector('input')) return;   // the field is open
+  box.textContent = '';
+  MEAS.items.forEach((it, i) => {
+    if (i) box.appendChild(document.createTextNode(' · '));
+    box.appendChild(document.createTextNode(measLab(it) + ' '));
+    box.appendChild(el('b', { text:measVal(it) }));
+  });
+  if (MEAS.typed) box.appendChild(el('span', { class:'mb-in', text:'  ' + MEAS.typed }));
+  else if (MEAS.note) box.appendChild(el('span', { class:'mb-note', text:'  ' + MEAS.note }));
+}
+/** The typed values, one per measure in order: each set as the slider sets it, or by the page's own setter. */
+function measApply(str) {
+  const vals = String(str).split(LANG === 'en' ? /[;,]/ : /;/).map(x => x.trim()).filter(Boolean).map(x => parseFloat(x.replace(',', '.')));
+  if (!vals.length || vals.some(v => !isFinite(v))) { MEAS.note = '?'; measPaint(); return; }
+  const notes = [], many = MEAS.items.length > 1;
+  /* a value held at a limit says which: the slider's, or the page's */
+  const held = (it, v, got, st) => { if (Math.abs(got - v) > st / 2 + 1e-9) notes.push((many ? measLab(it) + ' ' : '') + VL(got < v ? MEAS_L.max : MEAS_L.min)); };
+  if (MEAS.setAll) {
+    const want = MEAS.items.map((it, i) => i < vals.length ? vals[i] : it.get()), why = MEAS.setAll(want.slice());
+    if (why) notes.push(why); else MEAS.items.forEach((it, i) => held(it, want[i], it.get(), it.step || 0.05));
+  } else MEAS.items.forEach((it, i) => {
+    if (i >= vals.length) return;
+    const v = vals[i];
+    if (it.nodeType) {
+      const r = it.range || it.input; if (!r) return;
+      r.value = String(v); r.dispatchEvent(new Event(it.range ? 'input' : 'change', { bubbles:true }));
+      held(it, v, +r.value, +r.step || 0);
+    } else { it.set(v); held(it, v, it.get(), it.step || 0.05); }
+  });
+  MEAS.note = notes.join(' · ');
+  measPaint();
+}
+/** A field in the box, for a screen with no keys: the values as they stand, set with Enter. */
+function measField(ev) {
+  const box = ev.currentTarget; if (box.querySelector('input')) return;
+  const now = MEAS.items.map(it => { const v = it.nodeType ? +(it.range || it.input).value : it.get(), q = String(+(+v).toFixed(2)); return LANG === 'en' ? q : q.replace('.', ','); });
+  const inp = el('input', { type:'text', inputmode:'decimal', value:now.join('; '), 'aria-label':VL(MEAS_L.box) });
+  box.textContent = ''; box.appendChild(inp); inp.focus(); inp.select();
+  const close = () => { if (inp.isConnected) { inp.remove(); measPaint(); } };
+  inp.addEventListener('keydown', e => { e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); const v = inp.value; inp.remove(); measApply(v); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); } });
+  inp.addEventListener('blur', () => setTimeout(close, 0));
+}
+/* a press on a view starts a new measure (the old one stays until a handle reports); the box follows the drag */
+document.addEventListener('pointerdown', ev => { const cv = ev.target && ev.target.closest ? ev.target.closest('canvas[data-nav]') : null; if (cv) { MEAS.down = true; MEAS.pend = cv; } }, true);
+document.addEventListener('pointermove', () => { if (MEAS.down && MEAS.items.length && !MEAS.raf) MEAS.raf = requestAnimationFrame(() => { MEAS.raf = 0; measPaint(); }); }, { passive:true });
+const measUp = () => { if (!MEAS.down) return; MEAS.down = false; MEAS.pend = null; measPaint(); };
+document.addEventListener('pointerup', measUp); document.addEventListener('pointercancel', measUp);
+/** The card of the keys, from the ⌨ beside a view's zoom or the ? key. */
+function keysCard(show) {
+  let card = document.getElementById('keyscard');
+  if (show === undefined) show = !card;
+  if (!show) { if (card) card.remove(); return; }
+  if (card) return;
+  card = el('div', { id:'keyscard', class:'keyscard', role:'dialog', 'aria-label':VL(KEYS_L.title) });
+  card.appendChild(el('div', { class:'kc-h' }, [el('b', { text:VL(KEYS_L.title) }), el('button', { type:'button', text:'✕', title:VL(KEYS_L.close), 'aria-label':VL(KEYS_L.close), onclick:() => keysCard(false) })]));
+  const tb = el('table');
+  KEYS_L.rows.forEach(r => tb.appendChild(el('tr', {}, [el('th', { text:VL(r.k) }), el('td', { text:VL(r) })])));
+  card.appendChild(tb);
+  document.body.appendChild(card);
+}
+/* the keys: the box first, while it holds a measure; then the views' own, on a page with a view, as SketchUp has them
+   where it has them (Shift+Z for the whole model) and plain letters where it has none */
+document.addEventListener('keydown', ev => {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const tg = ev.target, k = ev.key;
+  const inField = !!tg && (tg.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName || ''));
+  if (inField && !(tg.tagName === 'INPUT' && ['checkbox', 'radio', 'range', 'button'].includes(tg.type))) return;   // a text box keeps its keys
+  const live = MEAS.items.length && MEAS.cv && MEAS.cv.isConnected && MEAS.cv.getClientRects().length;
+  if (live && !inField) {
+    if (/^[0-9]$/.test(k) || k === ',' || k === '.' || k === ';' || k === '-') { MEAS.typed += k; MEAS.note = ''; measPaint(); ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+    if (MEAS.typed && (k === 'Backspace' || k === 'Enter' || k === 'Escape')) {
+      if (k === 'Backspace') MEAS.typed = MEAS.typed.slice(0, -1);
+      else if (k === 'Enter') { const t0 = MEAS.typed; MEAS.typed = ''; measApply(t0); }
+      else MEAS.typed = '';
+      measPaint(); ev.preventDefault(); ev.stopImmediatePropagation(); return;
+    }
+    if (k === 'Escape') measClear();   // the page's own Esc follows
+  }
+  if (k === 'Escape' && document.getElementById('keyscard')) keysCard(false);
+  if (inField) return;   // a slider keeps its arrows
+  if (k === '?') { keysCard(); ev.preventDefault(); return; }
+  const page = document.getElementById('page-' + STATE.tab), cv = page && [...page.querySelectorAll('canvas[data-nav="view"]')].find(c => c.getClientRects().length);
+  if (!cv) return;
+  const press = tip => { const b = [...page.querySelectorAll('.viewbar button')].find(x => x.title === t(tip) || x.title === tip); if (b) b.click(); return !!b; };
+  const arrows = { ArrowLeft:'Turn left', ArrowRight:'Turn right', ArrowUp:'Look from higher', ArrowDown:'Look from lower' };
+  if (arrows[k]) { if (NAV.hover === cv && !ev.shiftKey && press(arrows[k])) ev.preventDefault(); return; }
+  if (k === '+' || k === '=') { modelZoom('view', 1.25); ev.preventDefault(); return; }
+  if (k === '-' || k === '_') { modelZoom('view', 1 / 1.25); ev.preventDefault(); return; }
+  const K = k.length === 1 ? k.toLowerCase() : '';
+  if (K === 't' && !ev.shiftKey) { if (press('Straight down, as a plan')) ev.preventDefault(); }
+  else if (K === 'p' && !ev.shiftKey) { if (press('Perspective (off: axonometry)')) ev.preventDefault(); }
+  else if (K === 'z' && ev.shiftKey) { if (press('Reset the model size and centre it')) ev.preventDefault(); }
+});
 /** An oblique view keeps its height; a plan or an elevation goes back to
     the corner view's when a turn to a side is asked for. */
 const camMidEl = cam => cam.el >= 5 && cam.el <= 80 ? cam.el : ISO_EL;
@@ -8622,7 +8779,6 @@ function buildEnvironment(host) {
       return csvRows(rows);
     }
   });
-  const syncCtl = (c, v, f) => { c.range.value = v; c.out.textContent = f(v); };
   const cDoy = rangeCtl('Day', 1, 365, 1, ENV.doy, v => { ENV.doy = v; clampHour(); refreshEnv(); }, v => doyLabel(v));
   const cHour = rangeCtl('Solar time', 0, 24, 0.05, ENV.h, v => { ENV.h = v; refreshEnv(); }, v => hm(v));
   const segDays = segCtl(null, [{ value:355, label:'21 Dec' }, { value:79, label:'20 Mar' }, { value:172, label:'21 Jun' }, { value:266, label:'23 Sep' }], ENV.doy,
@@ -9448,7 +9604,6 @@ function buildSite(host) {
 
   let labPanel = null;
   const labDraw = () => { balcEavesSync(G); if (labPanel) labPanel.draw(); refreshLab(); };
-  const syncCtl = (c, v, f) => { c.range.value = v; c.out.textContent = f(v); };
   const cL = rangeCtl('Length along main facade', 6, L_MAX, 0.5, G.L, v => { G.L = v; labDraw(); }, v => fmt(v, 1) + ' m');
   const cD = rangeCtl('Depth', 4, 16, 0.5, G.D, v => { G.D = v; labDraw(); }, v => fmt(v, 1) + ' m');
   const cR = rangeCtl('Main facade faces', 0, 360, 1, G.rot, v => { G.rot = v; labDraw(); }, v => fmt(v, 0) + '°');
@@ -12149,7 +12304,6 @@ if (F.chim || F.par) {
   refreshRoof();
 
   /* --- direct manipulation: the pitch point, and the field's corner -------- */
-  const syncCtl = (c, v, f) => { c.range.value = v; c.out.textContent = f(v); };
   const rcv = roofPanel.canvas;
   rcv.style.touchAction = 'none';
   rcv.style.cursor = 'default';
@@ -13321,9 +13475,6 @@ function buildOpenings(host) {
     cFinN.input.value = o.finN;
     segSet(cFinSide, o.finSide);
   }
-  // buildOpenings does not share scope with buildRoof or buildSite — syncCtl
-  // has to be defined again here
-  const syncCtl = (c, v, f) => { c.range.value = v; c.out.textContent = f(v); };
   /** segCtl has no built-in way to reset its pressed state from code, so
       this reaches into the buttons it renders and matches them by value. */
   const segSet = (wrap, value) => {
@@ -18063,6 +18214,13 @@ function buildVentilation(host) {
       ev.preventDefault();
       const pos = getWorldPos(ev.clientX, ev.clientY);
       turbDrag = { ox:TURB.x - pos.x, oy:TURB.y - pos.y };
+      /* the turbine's place in the measurements box, held 25 m off the house as the drag holds it */
+      const tAt = k => ({ label:k.toUpperCase(), get:() => TURB[k], fmt:v => fmt(v, 1) + ' m', step:0.1 });
+      measItems([tAt('x'), tAt('y')], ([x, y]) => {
+        const lim = { x:reachXY()[0] + FR.garden, y:reachXY()[1] + FR.garden }, c = turbClamp(clamp(x, -lim.x, lim.x), clamp(y, -lim.y, lim.y));
+        TURB.x = +c.x.toFixed(1); TURB.y = +c.y.toFixed(1);
+        buildTurbUI(); refresh();
+        return c.held ? VL(MEAS_L.held) : ''; });
       downXY = [ev.clientX, ev.clientY];
       try { cv.setPointerCapture(ev.pointerId); } catch (err) {}
       cv.style.cursor = 'grabbing'; hideTip();
@@ -18081,6 +18239,13 @@ function buildVentilation(host) {
       const w = WALLS[hit.index];
       handleDrag = { index:hit.index, part:hit.part, x0:ev.clientX, y0:ev.clientY,
                      len:w.length, h:w.height, cx:w.x, cy:w.y };
+      /* the wall's height, or its length from the end the drag holds, in the measurements box */
+      if (hit.part === 'top') measItems([{ label:VL(MEAS_L.height), get:() => w.height, fmt:v => fmt(v, 1) + ' m', step:0.1,
+        set:v => { w.height = +clamp(v, 0.5, 4).toFixed(1); refresh(); } }]);
+      else { const sgn = hit.part === 'endA' ? -1 : 1;
+        measItems([{ label:VL(MEAS_L.length), get:() => w.length, fmt:v => fmt(v, 1) + ' m', step:0.1, set:v => {
+          const ax = w.along === 'y' ? [0, 1] : [1, 0], fx = w.x - ax[0] * sgn * w.length / 2, fy = w.y - ax[1] * sgn * w.length / 2, nl = clamp(v, 1, 12);
+          w.length = +nl.toFixed(1); w.x = +(fx + ax[0] * sgn * nl / 2).toFixed(1); w.y = +(fy + ax[1] * sgn * nl / 2).toFixed(1); refresh(); } }]); }
       try { cv.setPointerCapture(ev.pointerId); } catch (err) {}
       cv.style.cursor = hit.part === 'top' ? 'ns-resize' : 'ew-resize';
       hideTip();
@@ -18091,6 +18256,14 @@ function buildVentilation(host) {
     const pos = getWorldPos(ev.clientX, ev.clientY);
     const it = arrOfKind(hit.kind)[hit.index];
     dragV = { kind:hit.kind, index:hit.index, ox:it.x - pos.x, oy:it.y - pos.y };
+    /* the item's place in the measurements box: in the garden, never on the house, as the drag keeps it */
+    const iAt = k => ({ label:k.toUpperCase(), get:() => it[k], fmt:v => fmt(v, 1) + ' m', step:0.1 });
+    measItems([iAt('x'), iAt('y')], ([x, y]) => {
+      const lim = { x:reachXY()[0] + FR.garden, y:reachXY()[1] + FR.garden }, nx = clamp(x, -lim.x, lim.x), ny = clamp(y, -lim.y, lim.y);
+      if (onBuilding(nx, ny)) return VL(MEAS_L.house);
+      it.x = +nx.toFixed(1); it.y = +ny.toFixed(1);
+      if (hit.kind === 'wall' && !it.sup) { const f = sideOf(it.x, it.y); it.along = (f === 'S' || f === 'N') ? 'x' : 'y'; }
+      refresh(); return ''; });
     try { cv.setPointerCapture(ev.pointerId); } catch (err) {}
     cv.style.cursor = 'grabbing';
     hideTip();
@@ -18224,8 +18397,6 @@ function buildVentilation(host) {
   document.addEventListener('keydown', ev => {
     if (STATE.tab !== 'ventilation' || !host.isConnected) return;
     if (/INPUT|SELECT|TEXTAREA/.test((ev.target && ev.target.tagName) || '')) return;
-    if (ev.key === '+' || ev.key === '=') { modelZoom('vent', 1.25); return; }
-    if (ev.key === '-' || ev.key === '_') { modelZoom('vent', 1 / 1.25); return; }
     if (ev.key === 'Escape') {
       if (plantArmed || wallArmed || waterArmed) { plantArmed = null; wallArmed = false; waterArmed = null; paintTools(); }
       else if (selected) { selected = null; refresh(); }
@@ -20761,13 +20932,6 @@ style === 'sketch' ? '#EFEBE0'
   rcv.addEventListener('pointercancel', endOrbit);
   zoomGesture(rcv, 'view', orbitDrag(CAM, (az, e) => renderCam.set(az, e)));
   rcv._layers = () => ({ veg:showTrees, walls:true, water:true });   // what the render draws besides the house (see studioPick)
-  /* + and − zoom the model for a closer oversight, as on Ventilation */
-  document.addEventListener('keydown', ev => {
-    if (STATE.tab !== 'visualization' || !host.isConnected) return;
-    if (/INPUT|SELECT|TEXTAREA/.test((ev.target && ev.target.tagName) || '')) return;
-    if (ev.key === '+' || ev.key === '=') modelZoom('visualization', 1.25);
-    else if (ev.key === '-' || ev.key === '_') modelZoom('visualization', 1 / 1.25);
-  });
   refreshReading();
   refreshRender();
   /* the fine ground where only the 240 m grid (or none) is at hand; the buildings round the plot, asked once per spot */
@@ -34010,7 +34174,7 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   if (keepScroll) { window.scrollTo(0, scrollY0); requestAnimationFrame(() => window.scrollTo(0, scrollY0)); setTimeout(() => window.scrollTo(0, scrollY0), 200); }
 
   function activate(key, stepKey) {
-    studioChipHide();
+    studioChipHide(); measClear();
     /* the step: the one asked for, else the open one if it holds this page, else the page's home */
     const holds = sk => !!sk && steps.some(st => st.key === sk && st.items.some(it => it.page === key));
     STATE.step = holds(stepKey) ? stepKey : holds(STATE.step) ? STATE.step
