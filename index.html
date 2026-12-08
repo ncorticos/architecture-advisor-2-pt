@@ -317,6 +317,14 @@ abbr.gl:focus{box-shadow:0 0 0 2px #cfd8ea}
 
 /* ---------- Misc ---------- */
 .hint{font-size:11.5px; color:var(--muted); margin-top:8px; line-height:1.55}
+/* an explanation folded to its first line: a click opens it (see foldTexts) */
+.fold{display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1; line-clamp:1; overflow:hidden; cursor:pointer; position:relative; padding-left:calc(var(--fold-pl, 0px) + 14px)}
+.fold::before{content:'▸'; position:absolute; left:calc(var(--fold-pl, 0px) + 1px); top:var(--fold-pt, 0px); color:var(--c3, #2563EB); font-style:normal}
+.fold.open{display:block; -webkit-line-clamp:unset; line-clamp:unset; overflow:visible}
+.fold.open::before{content:'▾'}
+.fold:hover{color:var(--ink, #1a1a1a)}
+.fold:focus-visible{outline:2px solid var(--c3, #2563EB); outline-offset:2px; border-radius:3px}
+@media print{ .fold{display:block; -webkit-line-clamp:unset; line-clamp:unset; overflow:visible; padding-left:0} .fold::before{content:none} }
 .hint b{color:var(--ink2); font-weight:600}
 .warn{
   border:1px solid #f0dfc0; background:#fdf8ee; border-radius:8px;
@@ -32080,6 +32088,37 @@ function continueToConstruction() {
 /** The live state back from a study file, clamped into the current plan's
     limits so an older file cannot break a newer application. Arrays stay the
     same objects — Ventilation holds them by reference. */
+/* ---------- Folded explanations ---------------------------------------------------------------------------
+   The pages explain a great deal, and all of it at once fills the screen. An explanation longer than a line or so shows
+   its first line with a ▸; a click on it, or Enter or Space, opens it, and again closes it. Data, readings, warnings and
+   controls are never folded. What the student opened stays open while the page is open, through every redraw. */
+const FOLD_SEL = 'p.hint, div.hint, .panel-title > p, .pagehead > p, .keys, .vsum, p.note, p.sce-where, span.sub, footer p, .archcard p, .leadside p, .explain p, details.vern ul:not(.vrefs) > li';
+const FOLD_MIN = 110;   // characters: about a line of the side column
+const FOLD_OPEN = new Set();
+let FOLD_T = 0;
+const foldKey = e => e.textContent.replace(/\s+/g, ' ').trim().slice(0, 80);
+function foldTexts(root) {
+  (root || document).querySelectorAll(FOLD_SEL).forEach(e => {
+    if (e.dataset.fold || e.closest('.nofold, table, svg, #aaHelp, .cadmenu, .idx, .vwarn, button, label, summary')) return;
+    if (e.textContent.replace(/\s+/g, ' ').trim().length < FOLD_MIN) return;
+    e.dataset.fold = '1';
+    /* the marker on the first line, whatever padding the text keeps */
+    const cs = getComputedStyle(e), pt = parseFloat(cs.paddingTop) || 0, pl = parseFloat(cs.paddingLeft) || 0;
+    if (pt) e.style.setProperty('--fold-pt', pt + 'px'); if (pl) e.style.setProperty('--fold-pl', pl + 'px');
+    e.classList.add('fold');
+    e.tabIndex = 0;
+    e.setAttribute('role', 'button');
+    const key = foldKey(e);
+    const set = open => { e.classList.toggle('open', open); e.setAttribute('aria-expanded', String(open)); if (open) FOLD_OPEN.add(key); else FOLD_OPEN.delete(key); };
+    set(FOLD_OPEN.has(key));
+    e.addEventListener('click', ev => { if (ev.target.closest('a, button, input, select, textarea')) return; set(!e.classList.contains('open')); });
+    e.addEventListener('keydown', ev => { if (ev.target === e && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); set(!e.classList.contains('open')); } });
+  });
+}
+/* every page as it is built or redrawn: the first fold at once, the rest a moment after the changes settle */
+new MutationObserver(() => { clearTimeout(FOLD_T); FOLD_T = setTimeout(() => foldTexts(document), 120); }).observe(document.documentElement, { childList:true, subtree:true });
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => foldTexts(document)); else foldTexts(document);
+
 /* ---------- Undo and redo, for the whole study -----------------------------------
    After each thing the student does — a drag let go, a value typed, a button pressed, a key — the study is
    photographed once things settle (1.2 s: a run of changes is one step) and kept if it changed, 60 steps back, as the
