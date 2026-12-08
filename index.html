@@ -21597,7 +21597,7 @@ function vernApply(scope) {
     /* the model's openings as the modeller holds them — each door, window and varandim with its own size, floor by floor */
     const VB = (() => { try { return vmFromType(R.type); } catch (e) { return null; } })();
     ['S', 'N', 'E', 'W'].forEach(f => {
-      const ind = VB && VB.vols && VB.vols[0] ? vernOpenUnits(f, VB, m) : null;
+      const ind = VB && VB.vols && VB.vols[0] ? (vmWallUnits(f, VB, 0, m) || vernOpenUnits(f, VB, m)) : null;
       if (ind) { OPEN[f] = ind; return; }
       const o = m.open[f] || { wwr:0.02, units:vOff() };
       OPEN[f] = { wwr:o.wwr, sillZ:o.sillZ || 0.9, headZ:o.headZ || 1.8, ovD:0, ovN:1, ovL:0, ovR:0, finD:0, finN:0, finSide:'both',
@@ -21633,6 +21633,43 @@ function vernApply(scope) {
     varandim of the modeller's body keeps its own width, height and place on its own floor. The face's band is made
     the whole wall (92 %), so a window's share of it is its width; its height is its own. Returns null where a floor
     has more openings than the Openings tab holds (6), so the older band reading takes over there. */
+/** The model's bodies that can share a wall with the study's plan: upright rectangles, placed relative to the body worked. */
+function vmPlaced(vm, wi) {
+  const w0 = (vm && vm.vols && (vm.vols[wi] || vm.vols[0])) || {};
+  return ((vm && vm.vols) || []).filter(v => v && v.kind === 'rect' && !((+v.rot || 0) % 180))
+    .map(v => ({ v, ox:(v.x || 0) - (w0.x || 0), oy:(v.y || 0) - (w0.y || 0) }));
+}
+/** A body's face f as a line in plan: where it stands across (at), where it starts along (lo), how long it runs (len). */
+function vmFaceLine(b, f) {
+  const v = b.v, NS = f === 'S' || f === 'N';
+  return { at:{ S:b.oy - v.D / 2, N:b.oy + v.D / 2, E:b.ox + v.L / 2, W:b.ox - v.L / 2 }[f], lo:NS ? b.ox - v.L / 2 : b.oy - v.D / 2, len:NS ? v.L : v.D };
+}
+/** A study wall as a line: across, its two ends along, and whether it runs from its low end. */
+function wallLine(sg) {
+  const NS = Math.abs(sg.b[0] - sg.a[0]) >= Math.abs(sg.b[1] - sg.a[1]), i = NS ? 0 : 1;
+  return { at:sg.a[1 - i], lo:Math.min(sg.a[i], sg.b[i]), hi:Math.max(sg.a[i], sg.b[i]), up:sg.b[i] >= sg.a[i] };
+}
+/** On a side of several walls (an L, a patio), each of the model's openings goes to the wall it stands on, at its own
+    place: found by where it is in plan, not by its share of the side. Null on a side of one wall (the side as a whole). */
+function vmWallUnits(f, vm, wi, m) {
+  const ws = sideWalls(f);
+  if (ws.length < 2 || !vm || !vm.vols) return null;
+  const bodies = vmPlaced(vm, wi), base = { ovD:0, ovN:1, ovL:0, ovR:0, finD:0, finN:0, finSide:'both' };
+  let wwr = 0, head = 0, units = [];
+  for (let j = 0; j < ws.length; j++) {
+    const W = wallLine(ws[j]), len = ws[j].len, ops = [];
+    bodies.forEach(b => { const F = vmFaceLine(b, f); if (Math.abs(F.at - W.at) > 0.05) return;
+      ((b.v.open && b.v.open[f]) || []).forEach(o => { const c = F.lo + o.pos * F.len;
+        if (c < W.lo - 0.01 || c > W.hi + 0.01) return;
+        const p = clamp((c - W.lo) / len, 0, 1);
+        ops.push(Object.assign({}, o, { pos:W.up ? p : 1 - p })); }); });
+    const u = vernOpenUnits(f, { vols:[{ open:{ [f]:ops } }] }, Object.assign({}, m, { L:len, D:len, roof:{}, open:{} }));
+    if (!u) return null;
+    wwr = Math.max(wwr, u.wwr || 0); head = Math.max(head, u.headZ || 0);
+    units = units.concat(u.units.map(q => Object.assign(q, { wall:j })));
+  }
+  return Object.assign({ wwr:+(wwr || 0).toFixed(4), sillZ:0.9, headZ:+(head || 1.8).toFixed(2), units }, base);
+}
 function vernOpenUnits(f, vm, m) {
   const fl = Math.max(1, m.fl | 0), fh = m.fh, len = f === 'S' || f === 'N' ? m.L : m.D;
   /* a model whose roof is in parts is drawn as one body per part: the long walls gather every part's openings back
@@ -28388,6 +28425,7 @@ function syncParts(R, vm) {
 }
 /** A face's openings as the measuring tabs draw them: storey, kind, size and place along the wall, west to east or south to north. */
 function syncRects(f) {
+  if (sideWalls(f).length > 1) return syncWallRects(f);
   if ((MASS.form || 'rect') !== 'rect' || (MASS.patio && MASS.patio.on)) return null;
   const NS = f === 'S' || f === 'N', len = NS ? MASS.L : MASS.D, out = [];
   planModel(MASS).segs.filter(q => !q.step && (q.face || segFace(q)) === f).forEach(sg => {
@@ -28414,6 +28452,29 @@ function syncStudySide() {
     roof:JSON.stringify(zs.map(z => [z.n, z.th, z.bei && z.bei.on !== false ? z.bei.d || 0 : 0])), open, balc:JSON.stringify(MASS.balc || []),
     chim:JSON.stringify(zs.map(z => z.chim && z.chim.on !== false ? [z.chim.x, z.chim.y, z.chim.fam] : null)),
     mat:JSON.stringify([look.wall ? look.wall.key : '', look.roof ? look.roof.key : '']) };
+}
+/** A side of several walls: every opening with the line it stands on (at) and its middle along it in plan (c). */
+function syncWallRects(f) {
+  const out = [];
+  sideWalls(f).forEach(sg => { const W = wallLine(sg), wn = segWindow(sg, MASS);
+    if (wn) unitRects(sg, wn, MASS, Infinity).forEach(q => { const t = q.door ? 'd' : q.rail ? 'v' : 'w', mid = (q.a + q.b) / 2;
+      const r = { t, fl:q.k, at:+W.at.toFixed(3), c:+(W.up ? W.lo + mid : W.hi - mid).toFixed(3), w:+(q.b - q.a).toFixed(2), h:+(q.v1 - q.v0).toFixed(2) };
+      const sl = +(q.v0 - raiseH(MASS) - q.k * MASS.fh).toFixed(2); if (t === 'w' && Math.abs(sl - 0.9) > 0.01) r.sill = sl; out.push(r); }); });
+  return out.sort((p, q) => p.fl - q.fl || p.at - q.at || p.c - q.c);
+}
+/** The study's openings of a side of several walls back onto the model's bodies whose face stands on one of its walls:
+    each body face keeps what lies beyond the study's walls and takes what the walls now hold over it. */
+function syncWallsToModel(f, vm, wi, rs) {
+  const ws = sideWalls(f).map(wallLine);
+  vmPlaced(vm, wi).forEach(b => { const F = vmFaceLine(b, f), v = b.v;
+    const mine = ws.filter(W => Math.abs(W.at - F.at) <= 0.05 && W.hi > F.lo + 0.01 && W.lo < F.lo + F.len - 0.01);
+    if (!mine.length) return;
+    const inWalls = c => mine.some(W => c >= W.lo - 0.01 && c <= W.hi + 0.01);
+    const old = (v.open && v.open[f]) || [], keep = old.filter(o => !inWalls(F.lo + o.pos * F.len));
+    const put = rs.filter(o => Math.abs(o.at - F.at) <= 0.05 && o.c >= F.lo - 0.01 && o.c <= F.lo + F.len + 0.01 && inWalls(o.c) && o.fl < (v.fl || 1)).map(o => {
+      const pos = +clamp((o.c - F.lo) / F.len, 0.02, 0.98).toFixed(4), was = old.find(e => e.fl === o.fl && e.t === o.t && Math.abs(e.pos - pos) * F.len < 0.3);
+      return Object.assign({}, was, { t:o.t, pos, w:o.w, h:o.h, fl:o.fl, sill:o.sill }); });
+    v.open = v.open || {}; v.open[f] = keep.concat(put); });
 }
 /** Both sides as they now are: the next crossing is measured from here. */
 function studyBase(R) {
@@ -28446,7 +28507,7 @@ function studySync() {
   const wi = Math.min(R.V.work || 0, vm.vols.length - 1);
   if (!S || S.type !== R.type || S.wi !== wi) { studyBase(R); return false; }
   const a = syncVmSide(R, vm), b = syncStudySide(), np = syncParts(R, vm), vs = vm.vols.slice(wi, wi + np), v = vs[0];
-  const A = k => a[k] !== S.a[k], B = k => b[k] !== S.b[k], Af = f => a.open[f] !== S.a.open[f], Bf = f => b.open[f] !== S.b.open[f];
+  const A = k => a[k] !== S.a[k], B = k => b[k] !== S.b[k], Af = f => a.open[f] !== S.a.open[f], Bf = f => b.open[f] !== S.b.open[f] && S.b.open[f] !== 'null';   // a side first read by wall (a study saved before) is a baseline, not a change
   const aOpen = VM_FACES.filter(Af), bOpen = VM_FACES.filter(Bf);
   if (!['dims', 'roof', 'chim', 'mat'].some(k => A(k) || B(k)) && !A('els') && !B('balc') && !aOpen.length && !bOpen.length) return false;
   const zs = () => (ROOF.zones && ROOF.zones.length ? ROOF.zones : null);
@@ -28462,7 +28523,7 @@ function studySync() {
     if (!ROOF.zones || ROOF.zones.length === 1) vmRidgeToRoof(v, true); }
   if (A('dims') || aOpen.length) (A('dims') ? VM_FACES : aOpen).forEach(f => {
     const P = { L:MASS.L, D:MASS.D, fl:MASS.fl, fh:MASS.fh, roof:np > 1 ? { zones:ROOF.zones } : {}, open:{}, balc:0 };
-    const u = vernOpenUnits(f, np > 1 ? vm : { vols:[v] }, P), o = OPEN[f] || {}; if (!u) return;
+    const u = vmWallUnits(f, vm, wi, P) || vernOpenUnits(f, np > 1 ? vm : { vols:[v] }, P), o = OPEN[f] || {}; if (!u) return;
     OPEN[f] = Object.assign(u, { ovD:o.ovD || 0, ovN:o.ovN || 1, ovL:o.ovL || 0, ovR:o.ovR || 0, finD:o.finD || 0, finN:o.finN || 0, finSide:o.finSide || 'both' }); });
   if (A('els')) { const els = vm.els.filter(e => (e.vol || 0) === wi);
     MASS.balc = els.filter(e => e.t === 'varanda' && (e.floor || 0) < MASS.fl).map(e => syncBalcOf(e, els.some(q => q.t === 'stair' && (q.face || 'S') === (e.face || 'S'))));
@@ -28481,6 +28542,7 @@ function studySync() {
       if (c.bei) q.roof.bei = c.bei.on === false ? 0 : c.bei.d || 0; }); }
   if ((B('dims') && !A('dims')) || bOpen.length) (B('dims') && !A('dims') ? VM_FACES : bOpen).filter(f => !aOpen.includes(f)).forEach(f => {
     const rs = syncRects(f), NS = f === 'S' || f === 'N'; if (!rs) return;
+    if (sideWalls(f).length > 1) { syncWallsToModel(f, vm, wi, rs); return; }
     /* a long terrace of more openings than a wall of the tabs holds keeps the drawing's own */
     const most = Math.max(0, ...Array.from({ length:v.fl }, (_, k) => [].concat(...vs.map(q => (q.open && q.open[f]) || [])).filter(o => o.fl === k).length)); if (most > 6) return;
     const old = vs.map(q => (q.open && q.open[f]) || []);
