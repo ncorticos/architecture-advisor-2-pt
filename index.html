@@ -1847,6 +1847,9 @@ function makePanel(host, o) {
   };
 
   function sizeAndDraw() {
+    /* a panel on a hidden page is not drawn — at a guessed width it would only spend the time and leave a stale frame
+       for the views that share one (see navFrame); it draws when its page is shown, its size known */
+    if (!wrap.getClientRects().length) return;
     const w = Math.max(220, wrap.clientWidth);
     // heightFn lets a small-multiple grid keep its cells a sensible size as the
     // column count changes, which a fixed aspect ratio cannot do
@@ -7073,8 +7076,13 @@ const roomH = () => (window.innerHeight || 900) - ((document.querySelector('head
    how high it looks down: 35.26° is their isometric exactly, so the first
    view is theirs; 0 is a true elevation, 89.5 a plan. ---- */
 const ISO_EL = Math.atan(Math.SQRT1_2) / RAD, CAM_K = Math.sqrt(1.5);
-/** Where each page's camera stands; kept through a rebuild of the pages. */
-const CAMS = { roof:{ az:225, el:ISO_EL }, open:{ az:240, el:ISO_EL }, site:{ az:0, fixed:false } };
+/** Where the camera stands: one camera for every view of the Estúdio — Roof, Openings, Outdoors and Wind, Materials and
+    the surface lenses look at the house from the same place, so a turn on one is a turn on all. Plan's plate follows its
+    bearing (its own elevation stays). Kept through a rebuild of the pages. */
+const CAMS = { view:{ az:225, el:ISO_EL }, site:{ az:0, fixed:false } };
+CAMS.roof = CAMS.open = CAMS.view;
+/** The camera lines of every view bar, told again when a page opens (a turn made on another page). */
+const CAM_SYNC = new Set();
 /** The camera's axes: c toward the camera (plan), r screen right, d into
     the screen (plan), and the elevation's sine, cosine and tangent. */
 function camAxes(cam, elMin) {
@@ -7101,6 +7109,25 @@ function camPersp(A, R, x, y, z) {
   A.P = { D:PERSP_K * Math.max(4, R), d0:h * A.ce, pu:CAM_K * (x * A.r[0] + y * A.r[1]), pv:CAM_K * (h * A.se + (z || 0) * A.ce) };
   return A;
 }
+/** The Estúdio's one framing, every view but Plan's plate: the plot round the house — its reach and 8 m of garden, more
+    with a sunspace — and above it the height Ventilation keeps for its wind layer (and the trees and walls), fitted to the
+    canvas as Ventilation fits its model, the circle round the garden filling the width and its front at the foot. The views multiply
+    s0 by the shared zoom and anchor the foot: cy = bottom + CAM_K·s·vMin. The same house, the same size, in every view. */
+function viewFit(W, H, A, G, RF) {
+  const M = roofModel(G, RF), ridge = M.ridge, H0 = M.H0, bb = planModel(G).bbox;
+  const hx = Math.max(-bb[0], bb[2]), hy = Math.max(-bb[1], bb[3]);
+  const sun = typeof SUNSP !== 'undefined' && SUNSP && SUNSP.on ? +SUNSP.depth || 0 : 0, garden = 8;
+  const gx = hx + garden + sun, gy = hy + garden + sun;
+  const sc = typeof SCENE !== 'undefined' && SCENE ? SCENE : {}, hs = [].concat((sc.veg || []).map(v => +v.height || 0), (sc.walls || []).map(w => +w.height || 0));
+  const maxH = Math.max(ridge + 2, H0 + 2, Math.max(10, ridge + 1) + 0.45 * ridge, ...hs.map(h => h + 2));
+  /* the circle round the garden, not its corners, so the house keeps its size as the camera turns round it */
+  const R = Math.hypot(gx, gy), uMax = R, vMin = -R * A.se, vMax = R * A.se;
+  const top = phoneW(W) ? 88 : 40, bottom = H - 34, availV = Math.max(40, bottom - top);
+  const s0 = Math.max(3, Math.min((W / 2 - 16) / (CAM_K * uMax), availV / (CAM_K * ((vMax - vMin) + maxH * A.ce))));
+  return { s0, cx:W / 2, bottom, vMin, R, ridge, H0 };
+}
+/** The Estúdio's one canvas height, every view of the house. */
+const VIEW_H = w => phoneW(w) ? Math.round(w * 0.95 + 40) : Math.round(clamp(Math.min(w * 0.64, roomH() - 262), 340, 660));
 /** The perspective switch for a view bar. */
 function perspCtl(redraw) {
   const b = el('button', { class:'btn small', 'aria-pressed':String(VIEW_PERSP), title:t('Perspective (off: axonometry)'), text:t('Perspective') });
@@ -7244,16 +7271,19 @@ function camBar(stage, cam, rotFn, redraw, zoomKey, views, elMin) {
   bar.appendChild(line);
   stage.insertBefore(bar, stage.firstChild);
   sync();
+  CAM_SYNC.add(sync);
   return { set, sync };
 }
 /** Model zoom, per tab: the model grows, the page does not. Each tab keeps
     its own factor (kept in this browser), ×1.25 a press, 50–250 %, the
     percentage itself resets. Frames multiply their fitted scale by it, so
     every projection — and every drag handle solved through one — follows. */
-const MODEL_ZOOM = Object.assign({ site:1, roof:1, openings:1, vent:1, surf:1, visualization:1 }, (() => {
+/* the views of the house share one zoom ('view'); Plan's plate keeps its own ('site') */
+const ZOOM_MAX = { surf:6, view:5 };
+const MODEL_ZOOM = Object.assign({ site:1, view:1 }, (() => {
   try {
     const o = JSON.parse(localStorage.getItem('arca-model-zoom') || '{}'), out = {};
-    for (const k of ['site', 'roof', 'openings', 'vent', 'surf', 'visualization']) if (isFinite(o[k]) && o[k] >= 0.5 && o[k] <= (k === 'surf' ? 6 : 2.5)) out[k] = +o[k];
+    for (const k of ['site', 'view']) if (isFinite(o[k]) && o[k] >= 0.5 && o[k] <= (ZOOM_MAX[k] || 2.5)) out[k] = +o[k];
     return out;
   } catch (e) { return {}; }
 })());
@@ -7262,8 +7292,8 @@ function zoomCtl(key, redraw) {
   const lab = () => Math.round(zoomOf(key) * 100) + '%';
   const wrap = el('span', { class:'zoomctl' });
   const show = el('button', { class:'btn small', text:lab(), title:'Reset the model size and centre it', 'aria-label':'Reset the model size and centre it',
-    onclick:() => { MODEL_ZOOM[key] = 1; NAV.pan[key] = { x:0, y:0 }; NAV.aim[key] = null; zoomSave(); show.textContent = lab(); redraw(); } });
-  ZOOMERS[key] = { show, redraw };
+    onclick:() => { MODEL_ZOOM[key] = 1; NAV.pan[key] = { x:0, y:0 }; NAV.aim[key] = null; zoomSave(); zoomRedraw(key); } });
+  (ZOOMERS[key] = ZOOMERS[key] || []).push({ show, redraw });
   const step = f => { modelZoom(key, f); };
   wrap.appendChild(el('button', { class:'btn small', text:'−', title:'Smaller model', 'aria-label':'Smaller model', onclick:() => step(1 / 1.25) }));
   wrap.appendChild(show);
@@ -7274,14 +7304,17 @@ function zoomCtl(key, redraw) {
 const zoomSave = () => { try { localStorage.setItem('arca-model-zoom', JSON.stringify(MODEL_ZOOM)); } catch (e) {} };
 const ZOOMERS = {};
 function modelZoom(key, f) {
-  MODEL_ZOOM[key] = Math.round(clamp(zoomOf(key) * f, 0.5, key === 'surf' ? 6 : 2.5) * 1000) / 1000;
+  MODEL_ZOOM[key] = Math.round(clamp(zoomOf(key) * f, 0.5, ZOOM_MAX[key] || 2.5) * 1000) / 1000;
   zoomSave();
-  const z = ZOOMERS[key];
-  if (z) {
-    if (z.show) z.show.textContent = Math.round(zoomOf(key) * 100) + '%';
-    if (z.redraw) z.redraw();
-  }
+  zoomRedraw(key);
   return MODEL_ZOOM[key];
+}
+/** Every zoom control of a key shows its size; the views of it on screen draw again — a hidden one draws when shown. */
+function zoomRedraw(key) {
+  (ZOOMERS[key] || []).forEach(z => {
+    if (z.show) z.show.textContent = Math.round(zoomOf(key) * 100) + '%';
+    if (z.redraw && z.show && z.show.isConnected && z.show.getClientRects().length) z.redraw();
+  });
 }
 /* ---------- Navigation in the model views -----------------------------------------------
    With a mouse, as in SketchUp: the wheel zooms about the point under the cursor, and only inside the view; the middle
@@ -7376,7 +7409,7 @@ function zoomGesture(canvas, key, turn) {
     P.x = clamp(nd.px + dx, -0.5 * r.width * z, 0.5 * r.width * z);
     P.y = clamp(nd.py + dy, -0.5 * r.height * z, 0.5 * r.height * z);
     NAV.aim[key] = null;
-    const zr = ZOOMERS[key]; if (zr && zr.redraw) zr.redraw();
+    (ZOOMERS[key] || []).forEach(z => { if (z.redraw && z.show && z.show.isConnected && z.show.getClientRects().length) z.redraw(); });
   }, true);
   const end = ev => {
     if (!nd || ev.pointerId !== nd.id) return;
@@ -9902,7 +9935,14 @@ function buildSite(host) {
      north of the building, brings it back to the south-west, or fixes it;
      fixed, a drag on open ground turns the building on it instead ------- */
   const plateBar = el('div', { class:'viewbar' }), plateLine = el('span', { class:'hint' });
-  function plateSet(az) { PL.az = Math.round(((az % 360) + 360) % 360 * 10) / 10; syncPlate(); if (labPanel) labPanel.draw(); }
+  function plateSet(az) { PL.az = Math.round(((az % 360) + 360) % 360 * 10) / 10; viewFromPlate(); syncPlate(); if (labPanel) labPanel.draw(); }
+  /* the plate and the Estúdio's camera stand on the same bearing: the camera's compass bearing (clockwise from north) is
+     the plan's rotation − 90° − its azimuth in the plan's frame, and the plate puts its camera at bearing PL.az + 225°.
+     A fixed plate keeps its own angle. */
+  function viewFromPlate() { if (!PL.fixed) CAMS.view.az = (((G.rot - 90 - (PL.az + 225)) % 360) + 360) % 360; }
+  function plateFromView() { if (PL.fixed) return false; const B = (((G.rot - 90 - CAMS.view.az) % 360) + 360) % 360, az = Math.round((((B - 225) % 360) + 360) % 360 * 10) / 10;
+    if (Math.abs(az - PL.az) < 0.05) return false; PL.az = az; return true; }
+  host._view = () => { if (plateFromView()) { syncPlate(); if (labPanel) labPanel.draw(); } };
   const plateBtns = [['↺', 'Turn the plate anticlockwise', () => plateSet(PL.az + 45)], ['↻', 'Turn the plate clockwise', () => plateSet(PL.az - 45)],
     ['From S', 'Stand to the true south of the building', () => plateSet(180 - 225)], ['From N', 'Stand to the true north of the building', () => plateSet(-225)],
     ['Reset', 'Back to the view from the south-west', () => plateSet(0)]]
@@ -11242,17 +11282,11 @@ function buildRoof(host) {
   /** Scale and centre so the plan, the roof and the gauge's steepest ray fit
       beside the badges, whichever way the camera turns. */
   const roofFrame = (W, H) => {
-    const M = roofModel(G, RF), bb = M.pl.bbox, gm = 1.2, gg = gaugeOf(M), narrow = phoneW(W), A = camAxes(RCAM, 0);
-    const zTop = Math.max(M.ridge, gg ? M.H0 + gg.run * Math.tan(idealW * RAD) : 0);
-    const top = narrow ? 64 : 44, bottom = H - 30, left = 8, right = W - 8;
-    /* the ground's circle, not its corners, so the model keeps its size as it turns */
-    const R = Math.max(...[[bb[0] - gm, bb[1] - gm], [bb[2] + gm, bb[1] - gm], [bb[2] + gm, bb[3] + gm], [bb[0] - gm, bb[3] + gm]].map(q => Math.hypot(q[0], q[1])));
-    const uMin = -CAM_K * R, uMax = CAM_K * R, vMin = -CAM_K * R * A.se, vMax = CAM_K * (R * A.se + zTop * A.ce);
-    const availW = right - left, availV = Math.max(40, bottom - top);
-    const s = Math.max(3, Math.min(availW / (uMax - uMin), availV / Math.max(1e-6, vMax - vMin))) * zoomOf('roof');
-    camPersp(A, R, (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, M.ridge / 2);
-    return navFrame('roof', { cx:left + (availW - (uMax - uMin) * s) / 2 - uMin * s, cy:bottom - (availV - (vMax - vMin) * s) / 2 + vMin * s,
-      s, H0:M.H0, M, gg, A });
+    const M = roofModel(G, RF), gg = gaugeOf(M), A = camAxes(RCAM, 0);
+    /* the Estúdio's one framing (viewFit): the house and its garden, the same in every view */
+    const VF = viewFit(W, H, A, G, RF), s = VF.s0 * zoomOf('view');
+    camPersp(A, VF.R, 0, 0, M.ridge / 2);
+    return navFrame('view', { cx:VF.cx, cy:VF.bottom + CAM_K * s * VF.vMin, s, H0:M.H0, M, gg, A });
   };
 
   let roofPanel = null;
@@ -11296,7 +11330,7 @@ function buildRoof(host) {
   roofPanel = makePanel(stage, {
     title: 'The roof in three dimensions',
     note: 'The plan from Site under its roof, from the south-west corner until you turn it: drag open ground to go round it or to look from higher or lower, or use the bar over it. Drag the black point to re-pitch the roof — the green gauge draws each ideal pitch; stand the slope parallel to a ray to take it. Drag the amber point to size the collector field. Push the white diamond on a gable’s ridge across to stand the ridge aside: it keeps its height, and the two slopes take their own pitches. Click a part’s A or B circle to work on that part — the orange ring marks the pick.',
-    heightFn: w => phoneW(w) ? Math.round(w * 0.95 + 70) : Math.round(Math.max(300, Math.min(w / 1.55, roomH() - 252))),
+    heightFn: VIEW_H,
     render(ctx, W, H, P) {
       const FR = roofFrame(W, H), narrow = phoneW(W), M = FR.M, pl = M.pl, H0 = FR.H0, bb = pl.bbox;
       lastRoofFR = { FR, W, H };
@@ -11710,7 +11744,7 @@ if (F.chim || F.par) {
   /* --- the bar over the model: turn, tilt, the plan, the main facade's
      elevation, the end elevation (the roof's true pitch), and the building
      seen from true south or north ------------------------------------------- */
-  const roofCam = camBar(stage, RCAM, () => G.rot, () => { if (roofPanel) roofPanel.draw(); }, 'roof', set => [
+  const roofCam = camBar(stage, RCAM, () => G.rot, () => { if (roofPanel) roofPanel.draw(); }, 'view', set => [
     ['Front', 'Square to the main facade, level: its elevation', () => set(270, 0)],
     ['Side', 'Square to the end wall, level: the roof’s true pitch', () => set(Math.cos(RCAM.az * RAD) >= 0 ? 0 : 180, 0)],
     ['From S', 'Stand to the true south of the building', () => set(camAzFrom(G.rot, 180), camMidEl(RCAM))],
@@ -12434,7 +12468,7 @@ if (F.chim || F.par) {
     orbit.end(); rdrag = fdrag = false; movedrag = null; chdrag = false; if (cdrag) { cdrag = null; buildCanopyUI(); } if (rgdrag) { rgdrag = null; buildRoofUI(); } if (ddiv >= 0) { ddiv = -1; buildRoofUI(); roofDraw(); } rcv.style.cursor = 'default'; };
   rcv.addEventListener('pointerup', endDrag);
   rcv.addEventListener('pointercancel', endDrag);
-  zoomGesture(rcv, 'roof', orbitDrag(RCAM, (az, e) => roofCam.set(az, e)));
+  zoomGesture(rcv, 'view', orbitDrag(RCAM, (az, e) => roofCam.set(az, e)));
 }
 
 /* ---- the shading of a window, by the national method -----------------------------------------------
@@ -13528,18 +13562,12 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       once the plan is turned on Site. */
   const compassDir = az => { const a = (G.rot - 180) * RAD, X = Math.sin(az * RAD), Y = Math.cos(az * RAD); return [X * Math.cos(a) - Y * Math.sin(a), X * Math.sin(a) + Y * Math.cos(a)]; };
   const openFrame = (W, H) => {
-    const Mm = Mod(), bb = Mm.pl.bbox, narrow = phoneW(W), A = oAx();
-    const ext = 1.2 + Math.max(SUNSP.on ? SUNSP.depth : 0, ...FACES.map(f => Math.max(OPEN[f].ovD, OPEN[f].finD)));
-    const R = Math.hypot(Math.max(-bb[0], bb[2]), Math.max(-bb[1], bb[3])) + 1.6;
-    const top = 30, bottom = H - 12, left = 8, right = W - 8;
-    /* the circle round the ground, the devices and the compass, so the model
-       keeps its size as it turns */
-    const Rf = Math.max(R + 0.6, ...[[bb[0] - ext, bb[1] - ext], [bb[2] + ext, bb[1] - ext], [bb[2] + ext, bb[3] + ext], [bb[0] - ext, bb[3] + ext]].map(q => Math.hypot(q[0], q[1])));
-    const uMin = -CAM_K * Rf, uMax = CAM_K * Rf, vMin = -CAM_K * Rf * A.se, vMax = CAM_K * (Rf * A.se + Mm.ridge * A.ce);
-    const availW = right - left, availV = Math.max(40, bottom - top);
-    const s = Math.max(3, Math.min(availW / (uMax - uMin), availV / Math.max(1e-6, vMax - vMin))) * zoomOf('openings');
-    camPersp(A, Rf, (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, Mm.ridge / 2);
-    return navFrame('openings', { cx:left + (availW - (uMax - uMin) * s) / 2 - uMin * s, cy:bottom - (availV - (vMax - vMin) * s) / 2 + vMin * s, s, R, A });
+    const Mm = Mod(), bb = Mm.pl.bbox, A = oAx();
+    const R = Math.hypot(Math.max(-bb[0], bb[2]), Math.max(-bb[1], bb[3])) + 1.6;   // the compass ring round the plan
+    /* the Estúdio's one framing (viewFit): the house and its garden, the same in every view */
+    const VF = viewFit(W, H, A, G, RF), s = VF.s0 * zoomOf('view');
+    camPersp(A, VF.R, 0, 0, Mm.ridge / 2);
+    return navFrame('view', { cx:VF.cx, cy:VF.bottom + CAM_K * s * VF.vMin, s, R, A });
   };
 
   /** This tab's index: its parts, each with the reading that explains it — the sides named by the way they face. */
@@ -13565,7 +13593,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
   openPanel = makePanel(stage, {
     title: 'The facades in three dimensions',
     note: 'The volume from Site under the roof from Roof; the compass marks true north. The model turns to the side selected on the left, so its windows stay in view, and turns on as you drag open ground or use the bar over it — Elevation stands square to that side. On its longest wall, drag the selected window’s top corner for its height, its bottom corner for its length — with no window selected the top corner sets the side’s head and the bottom its width, the sunspace’s outer glazed corner to change its width and depth, and a roof-window row’s dot to slide it along its slope.',
-    heightFn: w => phoneW(w) ? Math.round(w * 0.8 + 40) : Math.round(Math.max(300, Math.min(w / 1.55, roomH() - 240))),
+    heightFn: VIEW_H,
     render(ctx, W, H, P) {
       const FR = openFrame(W, H), A = FR.A, Mm = Mod(), narrow = phoneW(W), bb = Mm.pl.bbox;
       const proj = (x, y, z) => projCam(FR, x, y, z);
@@ -13819,7 +13847,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
   /* the readings explain the index's parts, under the model */
   /* the bar over the model: turn, tilt, the plan, the elevation of the side
      under study, the building from true south or north, back to its corner */
-  openCam = camBar(stage, OCAM, () => G.rot, () => { if (openPanel) openPanel.draw(); }, 'openings', set => [
+  openCam = camBar(stage, OCAM, () => G.rot, () => { if (openPanel) openPanel.draw(); }, 'view', set => [
     ['Elevation', 'Square to the side under study, level: its elevation', () => set(SQ[curFace], 0)],
     ['From S', 'Stand to the true south of the building', () => set(camAzFrom(G.rot, 180), camMidEl(OCAM))],
     ['From N', 'Stand to the true north of the building', () => set(camAzFrom(G.rot, 0), camMidEl(OCAM))],
@@ -14211,7 +14239,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     buildUnitUI(); refreshOpenings();
     toast(t('Window planted — drag it into place'));
   });
-  zoomGesture(ocv, 'openings', orbitDrag(OCAM, (az, e) => openCam.set(az, e)));
+  zoomGesture(ocv, 'view', orbitDrag(OCAM, (az, e) => openCam.set(az, e)));
 }
 
  /* --------------------------------------------------------------- 9. VENTILATION -- */
@@ -15670,7 +15698,7 @@ function buildVentilation(host) {
      east (225 = the south-west corner every other tab uses), el how high it
      looks down (35.26° = the isometric of the other tabs, so the default
      view is theirs exactly). Drag the ground to turn and tilt it. ---- */
-  const CAM = { az:K0 && K0.cam ? K0.cam.az : 225, el:K0 && K0.cam ? K0.cam.el : ISO_EL };
+  const CAM = CAMS.view;   // the Estúdio's one camera (see CAMS)
   const camAx = () => camAxes(CAM);   // the shared camera's axes (see camAxes)
   const projF = (FR, x, y, z) => { const q = camUV(FR.ax, x, y, z); return [FR.cx + q[0] * FR.s, FR.cy - q[1] * FR.s]; };
   /** How far from the camera: larger is farther, for back-to-front painting. */
@@ -15679,27 +15707,11 @@ function buildVentilation(host) {
   /* ---- frame fits building + garden + shadow + sunspace, whichever way
      the camera turns: the garden's corners bound it in plan ---- */
   const frame = (W, H) => {
-    const cx = W / 2, M = roofModel(G, RF), H0 = M.H0, ridge = M.ridge, ax = camAx();
-    const vegH = VEGETATION.length ? Math.max(...VEGETATION.map(v => v.height)) : 0;
-    const wallH = WALLS.length ? Math.max(...WALLS.map(w => w.height)) : 0;
-    const airTop = showAir ? Math.max(10, ridge + 1) + 0.45 * ridge : 0;   // the top wind layer and its rise over the roof
-    const terrTop = showTerrain && terrainGrid && terrainGrid.h ? Math.max(0, ...terrainGrid.h) : 0;
-    const maxH = Math.max(ridge + 2, H0 + 2, vegH + 2, wallH + 2, airTop, terrTop + 2);
-    const garden = 8;
-    const sunDepth = SUNSP && SUNSP.on ? SUNSP.depth : 0;
-    const [hxV, hyV] = reachXY();
-    const gx = hxV + garden + sunDepth, gy = hyV + garden + sunDepth;
-    const cs = [[-gx, -gy], [gx, -gy], [gx, gy], [-gx, gy]];
-    const uMax = Math.max(...cs.map(q => Math.abs(q[0] * ax.r[0] + q[1] * ax.r[1])));
-    const vs = cs.map(q => (q[0] * ax.d[0] + q[1] * ax.d[1]) * ax.se), vMin = Math.min(...vs), vMax = Math.max(...vs);
-    const top = phoneW(W) ? 88 : 40, bottom = H - 34;   // room for the readout (and, on a phone, the badges) above
-    const availV = Math.max(40, bottom - top);
-    const sByW = (W / 2 - 16) / (CAM_K * uMax);
-    const sByH = availV / (CAM_K * ((vMax - vMin) + maxH * ax.ce));
-    const s = Math.max(3, Math.min(sByW, sByH)) * zoomOf('vent');
-    const cy = bottom + CAM_K * s * vMin;
-    camPersp(ax, Math.hypot(gx, gy), 0, 0, ridge / 2);
-    return navFrame('vent', { cx, cy, s, H0, ridge, garden, M, ax });
+    const M = roofModel(G, RF), H0 = M.H0, ridge = M.ridge, ax = camAx(), garden = 8;
+    /* the Estúdio's one framing (viewFit) — Ventilation's own, now every view's */
+    const VF = viewFit(W, H, ax, G, RF), s = VF.s0 * zoomOf('view');
+    camPersp(ax, VF.R, 0, 0, ridge / 2);
+    return navFrame('view', { cx:VF.cx, cy:VF.bottom + CAM_K * s * VF.vMin, s, H0, ridge, garden, M, ax });
   };
 
   const hullV = pts => {
@@ -15940,10 +15952,11 @@ function buildVentilation(host) {
    ['Across the wind', 'Side on to the wind: see it rise over the roof', () => windCam(90, 10)],
    ['Reset', 'Back to the south-west corner', () => setCam(225, ISO_EL)]]
     .forEach(([txt, tip, fn]) => viewBar.appendChild(el('button', { class:'btn small', text:txt, title:t(tip), 'aria-label':t(tip), onclick:fn })));
-  viewBar.appendChild(zoomCtl('vent', () => draw()));
+  viewBar.appendChild(zoomCtl('view', () => draw()));
   viewBar.appendChild(perspCtl(() => draw()));
   viewBar.appendChild(camLine);
   camLine.textContent = camText();
+  CAM_SYNC.add(() => { camLine.textContent = camText(); });
   host.appendChild(section('Turn the model',
     'Drag open ground to turn the model — sideways to go round it, up and down to look from higher or lower — or press the bar over the model.'));
   host.appendChild(hint('vent-face',
@@ -17627,7 +17640,7 @@ function buildVentilation(host) {
   ventPanel = makePanel(stage, {
     title: 'One model \u2014 site, roof, windows, sun and air',
     note: 'Volume and eave height from Site, slopes from Roof, openings and sunspace from Openings and Shadowing, shadows from the same sun on the garden and the house, airflow from the opposite pairs \u2014 pick a tool on the left, click the ground to place; the selection and the view are on the right',
-    heightFn: w => phoneW(w) ? Math.round(w * 0.95 + 40) : Math.round(clamp(Math.min(w * 0.64, roomH() - 262), 340, 660)),
+    heightFn: VIEW_H,
     render: renderVent,
     csv: ventCSV
   });
@@ -17999,7 +18012,7 @@ function buildVentilation(host) {
   };
   cv.addEventListener('pointerup', endDragV);
   cv.addEventListener('pointercancel', endDragV);
-  zoomGesture(cv, 'vent', orbitDrag(CAM, setCam));
+  zoomGesture(cv, 'view', orbitDrag(CAM, setCam));
   cv.addEventListener('mouseleave', () => { hideTip(); if (ghost) { ghost = null; draw(); } });
   /* Keys, as in CAD: Esc drops the armed tool (or the selection), Delete
      removes the selected item — never while typing in a field. */
@@ -19416,7 +19429,7 @@ function buildRender(host) {
     lo.pop(); hi.pop();
     return lo.concat(hi);
   };
-  const CAM = { az:K0 && K0.cam ? K0.cam.az : 225, el:K0 && K0.cam ? K0.cam.el : ISO_EL };
+  const CAM = CAMS.view;   // the Estúdio's one camera (see CAMS)
   const camAx = () => camAxes(CAM);
   const proj = (FR, x, y, z) => {
     const A = FR.ax, k = CAM_K * FR.s, h = x * A.d[0] + y * A.d[1], u = x * A.r[0] + y * A.r[1], v = h * A.se + (z || 0) * A.ce;
@@ -19432,24 +19445,14 @@ function buildRender(host) {
   const frame = (W, H) => {
     const cx = W / 2, M = roofModel(G, RF), H0 = M.H0, ridge = M.ridge, ax = camAx();
     const bb = planModel(G).bbox;
-    const vegH = showTrees && SCENE.veg.length ? Math.max.apply(null, SCENE.veg.map(v => v.height)) : 0;
-    /* the ground's height only round the house frames the view: a hill 150 m off does not shrink the house */
-    const terrHi = showGround && rGrid && rGrid.h ? Math.max(0, ...[[bb[0], bb[1]], [bb[2], bb[1]], [bb[2], bb[3]], [bb[0], bb[3]], [0, 0]].map(q => rTerraAt(q[0] * 1.5, q[1] * 1.5))) : 0;
-    const maxH = Math.max(ridge + 2, H0 + 2, vegH + 2, terrHi + 2);
-    const gm = 10, gx = Math.max(-bb[0], bb[2]) + gm, gy = Math.max(-bb[1], bb[3]) + gm;
-    const cs = [[-gx, -gy], [gx, -gy], [gx, gy], [-gx, gy]];
-    const uMax = Math.max.apply(null, cs.map(q => Math.abs(q[0] * ax.r[0] + q[1] * ax.r[1])));
-    const vs = cs.map(q => (q[0] * ax.d[0] + q[1] * ax.d[1]) * ax.se), vMin = Math.min.apply(null, vs), vMax = Math.max.apply(null, vs);
-    const top = 34, bottom = H - 26, availV = Math.max(40, bottom - top);
-    const sByW = (W / 2 - 16) / (CAM_K * uMax);
-    const sByH = availV / (CAM_K * ((vMax - vMin) + maxH * ax.ce));
-    const s0 = Math.max(3, Math.min(sByW, sByH)) * zoomOf('visualization');
-    if (!VIEW_PERSP) return navFrame('visualization', { cx, cy:bottom + CAM_K * s0 * vMin, s:s0, H0, ridge, M, ax });
+    /* the Estúdio's one framing (viewFit): the house and its garden, the same in every view */
+    const VF = viewFit(W, H, ax, G, RF), s0 = VF.s0 * zoomOf('view'), bottom = VF.bottom, vMin = VF.vMin;
+    if (!VIEW_PERSP) return navFrame('view', { cx, cy:bottom + CAM_K * s0 * vMin, s:s0, H0, ridge, M, ax });
     /* the camera five house-sizes from the pivot at mid-height of the house's centre; the frame a little smaller so the near corner still fits */
     const bx = (bb[0] + bb[2]) / 2, by = (bb[1] + bb[3]) / 2, zc = Math.max(H0, ridge) / 2, R = Math.max(6, Math.hypot(bb[2] - bb[0], bb[3] - bb[1], ridge) / 2);
     const D = 5 * R, s = s0 * (showCity && vmCityOn() ? 0.72 : 0.9), hc = bx * ax.d[0] + by * ax.d[1], pu = bx * ax.r[0] + by * ax.r[1], pv = hc * ax.se + zc * ax.ce, dk = CAM_K * (s0 - s);
     /* the pivot stays where the axonometry put it */
-    return navFrame('visualization', { cx:cx + dk * pu, cy:bottom + CAM_K * s0 * vMin - dk * pv, s, H0, ridge, M, ax, D, d0:hc * ax.ce, pu, pv });
+    return navFrame('view', { cx:cx + dk * pu, cy:bottom + CAM_K * s0 * vMin - dk * pv, s, H0, ridge, M, ax, D, d0:hc * ax.ce, pu, pv });
   };
 
   /* ---- the painter ---- */
@@ -20432,11 +20435,11 @@ style === 'sketch' ? '#EFEBE0'
   const stageBar = stage.appendChild(el('div', { class:'viewbar' }));
   renderPanel = makePanel(stage, { title:t('Visualization view'), note:t('The dressed massing in its ground, under the chosen sun.'),
     render:renderRender, csv:renderCSV,
-    heightFn: w => Math.round(clamp(Math.min(w * 0.9, (window.innerHeight || 900) - 190), 320, 900)) });
+    heightFn: VIEW_H });
   const pillLine = stage.appendChild(el('div', { class:'limitrow readings' }));
   const pillLook = el('span', { class:'pill ok', text:'' });
   pillLine.appendChild(pillLook);
-  const renderCam = camBar(stage, CAM, () => G.rot, () => renderPanel.draw(), 'visualization', set => [
+  const renderCam = camBar(stage, CAM, () => G.rot, () => renderPanel.draw(), 'view', set => [
     ['From S', 'Stand to the true south of the building', () => set(camAzFrom(G.rot, 180), camMidEl(CAM))],
     ['Reset', 'Back to the south-west corner', () => set(225, ISO_EL)]], 0);
   function refreshRender() {
@@ -20551,7 +20554,7 @@ style === 'sketch' ? '#EFEBE0'
   const endOrbit = () => { orbit.end(); rcv.style.cursor = 'grab'; };
   rcv.addEventListener('pointerup', endOrbit);
   rcv.addEventListener('pointercancel', endOrbit);
-  zoomGesture(rcv, 'visualization', orbitDrag(CAM, (az, e) => renderCam.set(az, e)));
+  zoomGesture(rcv, 'view', orbitDrag(CAM, (az, e) => renderCam.set(az, e)));
   /* + and − zoom the model for a closer oversight, as on Ventilation */
   document.addEventListener('keydown', ev => {
     if (STATE.tab !== 'visualization' || !host.isConnected) return;
@@ -30149,7 +30152,7 @@ let SF_GEO = null;
 const SF_MDOY = [17, 47, 75, 105, 135, 162, 198, 228, 258, 288, 318, 344];
 const SF = {
   sel:{ months:null, h:12, mode:'hour', compare:false },
-  cam:{ rad:{ az:225, el:32 }, temp:{ az:225, el:32 }, light:{ az:225, el:32 }, noise:{ az:225, el:40 } },
+  cam:{ rad:CAMS.view, temp:CAMS.view, light:CAMS.view, noise:CAMS.view },   // the Estúdio's one camera
   noise:{ ctx:'suburban', zone:'mixed', src:[], status:'', fetched:'' }
 };
 const SF_SEASON = lat => lat < 0 ? { winter:[5, 6, 7], summer:[11, 0, 1] } : { winter:[11, 0, 1], summer:[5, 6, 7] };
@@ -30681,22 +30684,12 @@ function sfRender(ctx, W, H, kind, sets, cam) {
   const around = SF_ENV ? SF_ENV.nbFaces.concat(SF_ENV.cells) : [];
   const Hmax = faces.reduce((a, f) => Math.max(a, ...f.pts.map(q => q[2])), 3);
   const Gd = reach + 8, TEr = (() => { const g = sfTerrain().g; return g ? (g.n - 1) * g.step / 2 : Rg; })();
-  camPersp(A, Math.hypot(Gd, Gd), 0, 0, Hmax / 2);
   const cols = sets.length, cw = W / cols;
-  /* the scale that fits the ground disc and the model into one column */
-  const probe = [];
-  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j]) => probe.push(camUV(A, Gd * i, Gd * j, sfGround(Gd * i, Gd * j))));
-  faces.forEach(f => f.pts.forEach(q => probe.push(camUV(A, q[0], q[1], q[2]))));
-  /* the height Ventilation keeps over the house for its wind layer, so the frame is the same */
-  probe.push(camUV(A, 0, 0, Math.max(10, Hmax + 1) + 0.45 * Hmax));
-  /* framed as Ventilation frames its model: the garden round the house fills the width, the house sits low with the
-     height of the wind layer kept over it, and the terrain runs on to the back of the view */
-  const gc = [[-Gd, -Gd], [Gd, -Gd], [Gd, Gd], [-Gd, Gd]].map(([x, y]) => camUV(A, x, y, 0)), c0 = camUV(A, 0, 0, 0);
-  const uMax = Math.max(...gc.map(q => Math.abs(q[0] - c0[0]))), gvMin = Math.min(...gc.map(q => q[1])), gvMax = Math.max(...gc.map(q => q[1]));
-  const hTop = camUV(A, 0, 0, Math.max(10, Hmax + 1) + 0.45 * Hmax)[1] - c0[1], fTop = 40, fBot = H - legendH - 30;
-  /* the zoom of the surface tabs, one for both models side by side: they grow about the house, the frame stays */
-  const sc1 = Math.max(1, Math.min((cw / 2 - 16) / uMax, (fBot - fTop) / ((gvMax - gvMin) + hTop))), sc = sc1 * zoomOf('surf'), yc = fBot + gvMin * sc1 - c0[1] * sc1;
-  const sfCols = navFrame('surf', sets.map((set, ci) => ({ cx:ci * cw + cw / 2 - c0[0] * sc, cy:yc + c0[1] * sc, s:sc })), cw);
+  /* the Estúdio's one framing (viewFit), in each column: the house and its garden as every view frames them, over the
+     76 px the legend adds below the model */
+  const VF = viewFit(cw, H - 76, A, MASS, ROOF), sc = VF.s0 * zoomOf('view');
+  camPersp(A, VF.R, 0, 0, VF.ridge / 2);
+  const sfCols = navFrame('view', sets.map((set, ci) => ({ cx:ci * cw + VF.cx, cy:VF.bottom + CAM_K * sc * VF.vMin, s:sc })), cw);
   sets.forEach((set, ci) => {
     const ox = sfCols[ci].cx, oy = sfCols[ci].cy;
     const pt = (x, y, z) => { const q = camUV(A, x, y, z); return [ox + q[0] * sc, oy - q[1] * sc]; };
@@ -30914,11 +30907,11 @@ function buildSurfaces(host, kind) {
   }
 
   /* middle: the model */
-  const sfCam = camBar(stage, cam, () => G.rot, () => redraw(), 'surf', set => [['S', 'From the south', () => set(270, 30)], ['N', 'From the north', () => set(90, 30)]], 8);
+  const sfCam = camBar(stage, cam, () => G.rot, () => redraw(), 'view', set => [['S', 'From the south', () => set(270, 30)], ['N', 'From the north', () => set(90, 30)]], 8);
   panel = makePanel(stage, { title:T.title, heightFn:w => Math.round(SF.sel.compare ? Math.max(360, w / 1.9) : (phoneW(w) ? w * 0.95 + 80 : clamp(Math.min(w * 0.64, roomH() - 262), 340, 660)) + 76),
     render:(ctx, W, H) => sfRender(ctx, W, H, kind, sets(), cam),
     csv:() => csvRows(csvOut()) });
-  zoomGesture(panel.canvas, 'surf', orbitDrag(cam, (az, e) => sfCam.set(az, e)));
+  zoomGesture(panel.canvas, 'view', orbitDrag(cam, (az, e) => sfCam.set(az, e)));
   { const orb = orbitDrag(cam, (az, e) => { cam.az = ((az % 360) + 360) % 360; cam.el = clamp(e, 8, 89.5); panel.draw(); });
     panel.canvas.addEventListener('pointerdown', ev => { orb.start(ev); panel.canvas.setPointerCapture(ev.pointerId); });
     panel.canvas.addEventListener('pointermove', ev => orb.move(ev));
@@ -33775,6 +33768,7 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   document.title = siteTitle();
 
   const tl = $('#tablist'); tl.innerHTML = '';
+  Object.keys(ZOOMERS).forEach(k => delete ZOOMERS[k]); CAM_SYNC.clear();   // the pages are built again, their bars with them
   TABS.forEach(tab => app.appendChild(el('section', { class:'page', id:'page-' + tab.key, role:'tabpanel' })));
   /* the Estúdio's four steps, and beside them the pages of the open one: a step opens the page last seen in it */
   const steps = stepsFor(TABS);
@@ -33836,12 +33830,16 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
       if (on && sect.dataset.built && typeof sect._sun === 'function') {
         try { sect._sun(); } catch (err) { console.error(err); }
       }
+      if (on && sect.dataset.built && typeof sect._view === 'function') {
+        try { sect._view(); } catch (err) { console.error(err); }
+      }
       if (on && sect.dataset.built && typeof sect._refresh === 'function') {
         try { sect._refresh(); }
         catch (err) { console.error(err); }
       }
     });
     paintSteps();
+    CAM_SYNC.forEach(f => { try { f(); } catch (err) { /* a bar of a page since rebuilt */ } });
     requestAnimationFrame(() => { redrawVisiblePanels(); stickStages(); });
     setTimeout(() => { redrawVisiblePanels(); stickStages(); }, 150);
     window.scrollTo(0, 0);
