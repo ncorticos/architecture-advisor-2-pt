@@ -95,6 +95,13 @@ nav.tabs{border-bottom:1px solid var(--line); background:#fff}
 .step[aria-pressed="true"] .n{background:#fff; color:var(--ink)}
 .subtabs{display:flex; gap:2px; flex:0 0 auto}
 .tab.alias[aria-current="true"]{color:var(--ink); border-bottom-color:var(--ink); font-weight:600}
+/* the Estúdio's selection: a part picked in the view, named beside the cursor, with the page that edits it (see studioClick) */
+.pkchip{position:absolute; z-index:60; display:flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:5px 6px 5px 10px; box-shadow:0 6px 18px rgba(20,23,26,.16); font-size:12.5px; color:var(--ink2); max-width:min(92vw, 420px)}
+.pkchip .pk-what{font-weight:600; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.pkchip .btn{white-space:nowrap; flex:0 0 auto}
+@keyframes pkflash{from{box-shadow:0 0 0 3px rgba(37,99,235,.55)} to{box-shadow:0 0 0 3px rgba(37,99,235,0)}}
+.pkflash{animation:pkflash 1.6s ease-out; border-radius:6px}
+@media print{ .pkchip{display:none} }
 /* save, export and continue: in the header, always in view */
 .hacts{display:none; gap:6px; align-items:center; flex:0 0 auto}
 body.in-study .hacts{display:flex}
@@ -1862,8 +1869,10 @@ function makePanel(host, o) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = CH.white; ctx.fillRect(0, 0, w, h);
+    NAV_CV = cv;   // the canvas whose frame navFrame keeps (see studioPick)
     try { P.render(ctx, w, h, P); }
     catch (err) { label(ctx, 'Chart error: ' + err.message, 12, 24, '#DC2626', F(12)); console.error(err); }
+    NAV_CV = null;
   }
   P.draw = sizeAndDraw;
 
@@ -7337,6 +7346,7 @@ function navFrame(key, F, colW) {
     P.x = A.px - f.cx - A.u * f.s; P.y = A.py - f.cy + A.v * f.s;
   }
   Fs.forEach(f => { f.cx += P.x; f.cy += P.y; });
+  if (NAV_CV && NAV_FR) NAV_FR.set(NAV_CV, { fs:Fs, w:colW || 0 });
   return F;
 }
 /* a wheel that scrolls the page: for half a second after, a wheel that runs onto a view goes on scrolling the page */
@@ -7426,7 +7436,177 @@ function zoomGesture(canvas, key, turn) {
     if (NAV.swallow !== canvas) return;
     NAV.swallow = null; ev.preventDefault(); ev.stopImmediatePropagation();
   }, true);
+  /* a click on the model, without a drag and with one finger: the part under it, once the page has had the click */
+  if (key === 'view') {
+    let pk = null; const downs = new Set();
+    canvas.addEventListener('pointerdown', ev => { downs.add(ev.pointerId);
+      pk = downs.size === 1 && ev.button === 0 && !ev.shiftKey ? { id:ev.pointerId, x:ev.clientX, y:ev.clientY, t:performance.now() } : null; });
+    canvas.addEventListener('pointerup', ev => {
+      downs.delete(ev.pointerId);
+      const p = pk; pk = null;
+      if (!p || p.id !== ev.pointerId || ev.button !== 0 || Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > 5 || performance.now() - p.t > 800) return;
+      const x = ev.clientX, y = ev.clientY, X = ev.pageX, Y = ev.pageY;
+      setTimeout(() => studioClick(canvas, x, y, X, Y), 0);
+    });
+    canvas.addEventListener('pointercancel', ev => { downs.delete(ev.pointerId); pk = null; });
+  }
 }
+/* ---------- The Estúdio's selection: a part of the house picked in the view, and the page that edits it ----------
+   A click on the model, without a drag, names the part under the cursor — a facade, a part of the roof, the canopy, a
+   chimney, a balcony, the raised floor, a tree, a garden wall, the water, the turbine. On the page that edits it the part
+   is chosen at once; on any other a chip beside the cursor names it and opens that page with it chosen. The part is found
+   on the frame the view was last drawn with (navFrame keeps it per canvas): each part's faces projected as the view
+   projects them, and of those under the cursor the nearest along the ray — the smallest depth in plan, which orders the
+   points of one ray in the axonometry and in the perspective alike. */
+var NAV_CV = null, NAV_FR = new WeakMap();
+const STUDIO = { go:null, chip:null, t:0 };
+const STUDIO_L = { facade:{ en:'Facade', pt:'Fachada' }, shade:{ en:'Shading', pt:'Sombreamento' }, roof:{ en:'Roof', pt:'Cobertura' }, canopy:{ en:'Canopy', pt:'Alpendre' }, pergola:{ en:'Pergola', pt:'Pérgola' }, chimney:{ en:'Chimney', pt:'Chaminé' }, parapet:{ en:'Parapet', pt:'Platibanda' }, rstair:{ en:'Stair to the roof', pt:'Escada para a cobertura' }, balcony:{ en:'Balcony', pt:'Varanda' }, stair:{ en:'stair', pt:'escada' }, plinth:{ en:'Raised floor', pt:'Soalho levantado' }, body:{ en:'Other body', pt:'Outro corpo' }, tree:{ en:'Tree', pt:'Árvore' }, bush:{ en:'Bush', pt:'Arbusto' }, gwall:{ en:'Garden wall', pt:'Muro' }, sup:{ en:'Structure', pt:'Estrutura' }, water:{ en:'Water', pt:'Água' }, turbine:{ en:'Wind turbine', pt:'Aerogerador' }, open:{ en:'Open {} with this part chosen', pt:'Abrir {} com esta parte escolhida' } };
+const newell3 = P => { let x = 0, y = 0, z = 0; P.forEach((a, i) => { const b = P[(i + 1) % P.length]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); });
+  const L = Math.hypot(x, y, z); return L > 1e-9 ? [x / L, y / L, z / L] : null; };
+/** The parts a click can pick, as faces in plan metres, [{ pts, part }]: the house as every view draws it, and what the
+    view draws besides — L.veg, L.walls, L.water, L.turb — on its ground, L.ground(x, y). */
+function studioParts(L) {
+  const G = MASS, RF = ROOF, M = roofModel(G, RF), out = [], nZ = (M.zones || []).length;
+  const add = (pts, part) => { if (pts && pts.length >= 3) out.push({ pts, part }); };
+  const box = (B, part) => boxSides(B).forEach(([q]) => add(q, part));
+  const zoneAt = P => { if (nZ < 2) return 0; const c = P.reduce((a, q) => [a[0] + q[0] / P.length, a[1] + q[1] / P.length], [0, 0]), v = M.axis === 'x' ? c[0] : c[1];
+    const k = M.zones.findIndex(z => v >= z.a0 - 1e-6 && v <= z.a1 + 1e-6); return k < 0 ? 0 : k; };
+  /* the walls, each its side; the roof, each piece its part */
+  const z0 = raiseBottom(G);
+  M.walls.forEach(wl => { const sg = wl.sg, P = (u, z) => [sg.a[0] + (sg.b[0] - sg.a[0]) * u / sg.len, sg.a[1] + (sg.b[1] - sg.a[1]) * u / sg.len, z];
+    add([[0, z0], [sg.len, z0]].concat(wl.prof.slice().reverse()).map(q => P(q[0], q[1])), { kind:'wall', face:segFace(sg), page:'openings' }); });
+  M.pieces.forEach(pc => { const pts = pc.poly.map(q => [q[0], q[1], M.zOf(pc.f, q[0], q[1])]); add(pts, { kind:'roof', zi:isFinite(pc.zi) ? pc.zi : zoneAt(pts), page:'roof' }); });
+  /* what stands on them, each with the page that edits it */
+  try { roofCanopies(RF).forEach(({ zi, c }) => { const h = canopySpanFor(M.pl.segs, c, H0of(G), M); if (!h) return;
+    const part = { kind:'canopy', zi, per:isPergola(c), page:'roof' }, sl = canopySlab(h), fr = canopyFrame(h);
+    add(canopyPts(h).quad, part); if (sl) [sl.outer, sl.sideA, sl.sideB].forEach(q => add(q, part));
+    fr.posts.concat(fr.beam ? [fr.beam] : [], fr.braces || []).forEach(B => box(B, part)); }); } catch (e) {}
+  try { const cp = []; pushChimPar(cp, M); cp.forEach(q => { if (q.chim || q.par) add(q.pts, { kind:q.chim ? 'chimney' : 'parapet', zi:zoneAt(q.pts), page:'roof' }); }); } catch (e) {}
+  let bg = { all:[] }; try { bg = balcGeo(G); } catch (e) {}
+  try { balcScene(G).solids.forEach(sl => add(sl.pts, { kind:'balcony', i:bg.all.indexOf(sl.B), page:'site' })); } catch (e) {}
+  try { stairsOf(G).forEach(({ B, st }) => { const i = bg.all.indexOf(B), part = i >= 0 ? { kind:'balcony', i, stair:true, page:'site' } : { kind:'rstair', page:'roof' };
+    (st.flights || []).forEach(fl => fl.forEach(f => add(f.pts, part))); (st.landing || []).forEach(l => box(l.box !== undefined ? l.box : l, part)); }); } catch (e) {}
+  try { raiseFaces(G, M.pl.segs).forEach(rf => add(rf.pts, { kind:'plinth', page:'site' })); } catch (e) {}
+  try { M.pl.segs.forEach(sg => { const w = segWindow(sg, G), o = w && OPEN[w.f]; if (!w || !o) return;
+    const n = sg.n, u0 = w.uc - w.w / 2, u1 = w.uc + w.w / 2, part = { kind:'shade', face:w.f, page:'openings' };
+    const on = (u, z, d) => [sg.a[0] + (sg.b[0] - sg.a[0]) * u / sg.len + n[0] * d, sg.a[1] + (sg.b[1] - sg.a[1]) * u / sg.len + n[1] * d, z];
+    w.rows.forEach(r => { const v0 = r.sill, v1 = Math.min(r.head, M.H0);
+      if (o.ovD > 0) (o.ovN <= 1 ? [v1] : Array.from({ length:o.ovN }, (_, i) => v0 + (v1 - v0) * i / (o.ovN - 1))).forEach(z => add([on(u0, z, 0), on(u1, z, 0), on(u1, z, o.ovD), on(u0, z, o.ovD)], part));
+      if (o.finN > 0 && o.finD > 0) faceFins(w.f).forEach(tq => { const u = u0 + tq * (u1 - u0); add([on(u, v0, 0), on(u, v0, o.finD), on(u, v1, o.finD), on(u, v1, 0)], part); }); }); }); } catch (e) {}
+  try { vmCompanion().faces.forEach(q => add(q.P, { kind:'body', page:'modeller' })); } catch (e) {}
+  /* the garden, where the view draws it, on its ground */
+  const gz = L.ground || (() => 0);
+  if (L.walls) (SCENE.walls || []).forEach((w, i) => { const part = { kind:'gwall', i, sup:!!w.sup, page:'ventilation' };
+    try { if (w.sup) { supFaces(w).forEach(f => { if (!f.ground) add(f.pts.map(q => [q[0], q[1], (q[2] || 0) + gz(q[0], q[1])]), part); }); return; }
+      const hw = w.length / 2, t2 = 0.1, g = gz(w.x, w.y);
+      box(w.along === 'y' ? [w.x - t2, w.y - hw, g, w.x + t2, w.y + hw, g + w.height] : [w.x - hw, w.y - t2, g, w.x + hw, w.y + t2, g + w.height], part); } catch (e) {} });
+  if (L.veg) (SCENE.veg || []).forEach((v, i) => { const H = +v.height || 4, tree = H >= 2.5, r = Math.max(0.6, H * (tree ? 0.32 : 0.45)), za = tree ? H * 0.35 : 0, g = gz(v.x, v.y), ring = [];
+    const part = { kind:'tree', i, page:'ventilation' };
+    for (let k = 0; k < 8; k++) ring.push([v.x + r * Math.cos(k * Math.PI / 4 + Math.PI / 8), v.y + r * Math.sin(k * Math.PI / 4 + Math.PI / 8)]);
+    ring.forEach((a, k) => { const b = ring[(k + 1) % 8]; add([[a[0], a[1], g + za], [b[0], b[1], g + za], [b[0], b[1], g + H], [a[0], a[1], g + H]], part); });
+    add(ring.map(q => [q[0], q[1], g + H]), part); add(ring.map(q => [q[0], q[1], g + za]), part);
+    if (tree) box([v.x - 0.15, v.y - 0.15, g, v.x + 0.15, v.y + 0.15, g + za], part); });
+  if (L.water) (SCENE.water || []).forEach((w, i) => { try { add(waterOutline(w).map(q => [q[0], q[1], gz(q[0], q[1]) + 0.05]), { kind:'water', i, page:'ventilation' }); } catch (e) {} });
+  if (L.turb && TURB && TURB.on) { const g = gz(TURB.x, TURB.y), R = TURB.diam / 2, part = { kind:'turbine', page:'ventilation' };
+    box([TURB.x - 0.3, TURB.y - 0.3, g, TURB.x + 0.3, TURB.y + 0.3, g + TURB.hub], part); box([TURB.x - R, TURB.y - R, g + TURB.hub - R, TURB.x + R, TURB.y + R, g + TURB.hub + R], part); }
+  return out;
+}
+/** The part under a point of a view (client px), or null. */
+function studioPick(cv, clientX, clientY) {
+  const rec = NAV_FR && NAV_FR.get(cv); if (!rec || !rec.fs.length) return null;
+  const r = cv.getBoundingClientRect(), px = clientX - r.left, py = clientY - r.top;
+  const F = rec.fs[rec.w ? clamp(Math.floor(px / rec.w), 0, rec.fs.length - 1) : 0];
+  let A = F.A || F.ax; if (!A) return null;
+  if (F.D) A = Object.assign({}, A, { P:{ D:F.D, d0:F.d0, pu:CAM_K * F.pu, pv:CAM_K * F.pv } });   // Materials keeps its own perspective
+  const proj = (x, y, z) => { const q = camUV(A, x, y, z); return [F.cx + q[0] * F.s, F.cy - q[1] * F.s]; };
+  /* the lenses draw the house in the compass frame (see sfFaces) */
+  const b = (MASS.rot - 180) * RAD, cb = Math.cos(b), sb = Math.sin(b), W = F.world ? q => [q[0] * cb + q[1] * sb, -q[0] * sb + q[1] * cb, q[2]] : q => q;
+  const inside = P => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], e = P[j];
+    if ((a[1] > py) !== (e[1] > py) && px < (e[0] - a[0]) * (py - a[1]) / (e[1] - a[1]) + a[0]) c = !c; } return c; };
+  const depth = q => q[0] * A.d[0] + q[1] * A.d[1];
+  let best = null;
+  studioParts(cv._layers ? cv._layers() : {}).forEach(o => {
+    const P = o.pts.map(W);
+    if (!inside(P.map(q => proj(q[0], q[1], q[2])))) return;
+    /* where the ray meets the face: on its plane, through the view's own projection */
+    let h = null; const O = P[0], U0 = [P[1][0] - O[0], P[1][1] - O[1], P[1][2] - O[2]], Lu = Math.hypot(U0[0], U0[1], U0[2]), n = newell3(P);
+    if (Lu > 1e-9 && n) { const U = U0.map(v => v / Lu), V = [n[1] * U[2] - n[2] * U[1], n[2] * U[0] - n[0] * U[2], n[0] * U[1] - n[1] * U[0]], ab = camPick(proj, O, U, V, px, py);
+      if (ab) h = depth([O[0] + ab[0] * U[0] + ab[1] * V[0], O[1] + ab[0] * U[1] + ab[1] * V[1]]); }
+    if (h === null) h = depth(P.reduce((a, q) => [a[0] + q[0] / P.length, a[1] + q[1] / P.length], [0, 0]));
+    if (!best || h < best.h - 1e-6) best = { h, part:o.part };
+  });
+  return best && best.part;
+}
+/** The part named as the student reads it. */
+function studioLabel(p) {
+  const L = STUDIO_L, nZ = (ROOF && ROOF.zones || []).length, partOf = zi => nZ > 1 && isFinite(zi) ? ' · ' + t('Part') + ' ' + ('ABC'[zi] || String(zi + 1)) : '';
+  switch (p.kind) {
+    case 'wall': return VL(L.facade) + ' ' + sideLab(p.face);
+    case 'shade': return VL(L.shade) + ' · ' + sideLab(p.face);
+    case 'roof': { let k = ''; try { const z = roofModel(MASS, ROOF).zones[p.zi]; if (z) k = ' · ' + t(['Flat', 'Shed', 'Gable', 'Hip'][z.n]) + (z.n ? ' ' + Math.round(z.th) + '°' : ''); } catch (e) {}
+      return VL(L.roof) + partOf(p.zi) + k; }
+    case 'canopy': return VL(p.per ? L.pergola : L.canopy) + partOf(p.zi);
+    case 'chimney': return VL(L.chimney);
+    case 'parapet': return VL(L.parapet);
+    case 'rstair': return VL(L.rstair);
+    case 'balcony': return VL(L.balcony) + (p.i >= 0 ? ' ' + (p.i + 1) : '') + (p.stair ? ' · ' + VL(L.stair) : '');
+    case 'plinth': return VL(L.plinth);
+    case 'body': return VL(L.body);
+    case 'tree': { const v = SCENE.veg[p.i], q = v && SCENE.plant ? SCENE.plant(v) : null, nm = q ? String((LANG === 'en' ? q.en : q.name) || '') : '';
+      return nm && nm !== '?' ? nm.charAt(0).toUpperCase() + nm.slice(1) : VL(v && (+v.height || 4) < 2.5 ? L.bush : L.tree); }
+    case 'gwall': return VL(p.sup ? L.sup : L.gwall);
+    case 'water': return VL(L.water);
+    case 'turbine': return VL(L.turbine);
+  }
+  return '';
+}
+/** The page that edits a part, in this study's pages: the Model's other bodies go to the plan where there is no Model. */
+const studioDest = p => { const has = k => TABS.some(x => x.key === k); return has(p.page) ? p.page : p.page === 'modeller' && has('site') ? 'site' : null; };
+/** A page's name as its tab shows it under Draw. */
+const studioPageLabel = k => { const b = document.querySelector('.subtabs .tab[data-page="' + k + '"][data-step="draw"]') || document.querySelector('.subtabs .tab[data-page="' + k + '"]:not(.alias)');
+  return b ? b.textContent.trim() : ''; };
+function studioClick(cv, x, y, pageX, pageY) {
+  if (!cv.isConnected || !cv.getClientRects().length) return;
+  const page = STATE.tab, host = document.getElementById('page-' + page);
+  if (host && host._busy && host._busy()) return;   // a tool in hand: the click is the tool's
+  let part = null;
+  try { part = studioPick(cv, x, y); } catch (e) { console.error(e); return; }
+  const dest = part && studioDest(part);
+  if (!dest) return;
+  /* on its own page the part is chosen at once — Outdoors chooses its planting, walls and water itself */
+  if (dest === page) { if (page !== 'ventilation' && host && host._select) { try { host._select(part); } catch (e) { console.error(e); } } return; }
+  studioChip(part, dest, pageX, pageY);
+}
+/** The chip beside the cursor: what was picked, and the page that edits it. */
+function studioChip(part, dest, pageX, pageY) {
+  const lab = studioPageLabel(dest); if (!lab) return;
+  studioChipHide();
+  const chip = el('div', { class:'pkchip' });
+  chip.appendChild(el('span', { class:'pk-what', text:studioLabel(part) }));
+  chip.appendChild(el('button', { class:'btn small solid', type:'button', text:lab + ' ▸', title:VL(STUDIO_L.open).replace('{}', lab), onclick:() => studioGo(part, dest) }));
+  document.body.appendChild(chip);
+  const vw = document.documentElement.clientWidth, w = chip.offsetWidth;
+  chip.style.left = Math.round(clamp(pageX + 12, window.scrollX + 8, window.scrollX + Math.max(8, vw - w - 8))) + 'px';
+  chip.style.top = Math.round(pageY + 14) + 'px';
+  STUDIO.chip = chip; STUDIO.t = setTimeout(studioChipHide, 9000);
+}
+function studioChipHide() { clearTimeout(STUDIO.t); if (STUDIO.chip) { STUDIO.chip.remove(); STUDIO.chip = null; } }
+/** The page that edits the part, opened under Draw with the part chosen; the section that edits it flashes once. */
+function studioGo(part, dest) {
+  studioChipHide();
+  if (!STUDIO.go) return;
+  STUDIO.go(dest, 'draw');
+  requestAnimationFrame(() => {
+    const sect = document.getElementById('page-' + dest); let box = null;
+    try { box = sect && sect._select ? sect._select(part) : null; } catch (e) { console.error(e); }
+    if (!box || !box.getClientRects().length) return;
+    box.scrollIntoView({ block:'nearest' });
+    box.classList.remove('pkflash'); void box.offsetWidth; box.classList.add('pkflash');
+    setTimeout(() => box.classList.remove('pkflash'), 1700);
+  });
+}
+document.addEventListener('pointerdown', ev => { if (STUDIO.chip && !STUDIO.chip.contains(ev.target)) studioChipHide(); }, true);
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && STUDIO.chip) studioChipHide(); });
 /** An oblique view keeps its height; a plan or an elevation goes back to
     the corner view's when a turn to a side is asked for. */
 const camMidEl = cam => cam.el >= 5 && cam.el <= 80 ? cam.el : ISO_EL;
@@ -10120,10 +10300,15 @@ function buildSite(host) {
   /** The wall buttons follow the plan's turn. */
   const syncBalcDirs = () => balcWallBtns.forEach((bt, k) => { bt.textContent = faceDir(['S', 'E', 'N', 'W'][k]); });
   renderBalc();
-  rail.appendChild(el('div', { class:'gh', text:'Raised floor' }));
+  const raiseHead = rail.appendChild(el('div', { class:'gh', text:'Raised floor' }));
   rail.appendChild(raiseCtl(G, () => { labDraw(); if (typeof refreshShade === 'function') refreshShade(); }));
   rail.appendChild(el('div', { class:'gh', text:'Balconies' }));
   rail.appendChild(balcBox);
+  /* a balcony or the raised floor picked in a view (see studioClick) */
+  host._select = p => {
+    if (p.kind === 'balcony' && G.balc[p.i]) { if (selB !== p.i) { selB = p.i; renderBalc(); labDraw(); } return balcBox; }
+    return p.kind === 'plinth' ? raiseHead : null;
+  };
   optGrp.appendChild(el('div', { class:'gh', text:'Optimum' }));
   optGrp.appendChild(el('div', { class:'rgroup' }, [snap]));
   /* the rule the optimum follows, and the site's own figures it read */
@@ -12469,6 +12654,11 @@ if (F.chim || F.par) {
   rcv.addEventListener('pointerup', endDrag);
   rcv.addEventListener('pointercancel', endDrag);
   zoomGesture(rcv, 'view', orbitDrag(RCAM, (az, e) => roofCam.set(az, e)));
+  /* a part picked in the view (see studioClick): its roof part chosen, and the section that edits it */
+  host._select = p => {
+    if (isFinite(p.zi) && RF.zones && RF.zones.length > 1 && p.zi < RF.zones.length && RF.roofSel !== p.zi) { RF.roofSel = p.zi; buildRoofColUI(); buildRoofSideUI(); roofDraw(); }
+    return { canopy:canBox, chimney:chimBox, parapet:parBox, rstair:rstBox }[p.kind] || colBox;
+  };
 }
 
 /* ---- the shading of a window, by the national method -----------------------------------------------
@@ -14240,6 +14430,11 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     toast(t('Window planted — drag it into place'));
   });
   zoomGesture(ocv, 'view', orbitDrag(OCAM, (az, e) => openCam.set(az, e)));
+  /* a facade picked in the view (see studioClick): its side chosen, the camera left where the student put it */
+  host._select = p => {
+    if (p.face && FACES.includes(p.face) && p.face !== curFace) { curFace = p.face; syncFaceCtls(); refreshOpenings(); }
+    return cFace;
+  };
 }
 
  /* --------------------------------------------------------------- 9. VENTILATION -- */
@@ -18013,6 +18208,16 @@ function buildVentilation(host) {
   cv.addEventListener('pointerup', endDragV);
   cv.addEventListener('pointercancel', endDragV);
   zoomGesture(cv, 'view', orbitDrag(CAM, setCam));
+  /* the Estúdio's selection (see studioClick): what this view draws, on its ground; a tool in hand keeps the click; an
+     item picked on another page chosen here */
+  cv._layers = () => ({ veg:true, walls:true, water:true, turb:true, ground:(x, y) => showTerrain && terrainGrid && terrainGrid.h ? terraAt(x, y) : 0 });
+  host._busy = () => !!(plantArmed || wallArmed || waterArmed);
+  host._select = p => {
+    const k = { tree:'tree', gwall:'wall', water:'water' }[p.kind];
+    if (k) { const arr = arrOfKind(k); if (arr[p.i]) { selected = { kind:k, ref:arr[p.i] }; turbSel = false; refresh(); } return selBox; }
+    if (p.kind === 'turbine' && TURB && TURB.on) { selected = null; turbSel = true; refresh(); return turbBox; }
+    return null;
+  };
   cv.addEventListener('mouseleave', () => { hideTip(); if (ghost) { ghost = null; draw(); } });
   /* Keys, as in CAD: Esc drops the armed tool (or the selection), Delete
      removes the selected item — never while typing in a field. */
@@ -20555,6 +20760,7 @@ style === 'sketch' ? '#EFEBE0'
   rcv.addEventListener('pointerup', endOrbit);
   rcv.addEventListener('pointercancel', endOrbit);
   zoomGesture(rcv, 'view', orbitDrag(CAM, (az, e) => renderCam.set(az, e)));
+  rcv._layers = () => ({ veg:showTrees, walls:true, water:true });   // what the render draws besides the house (see studioPick)
   /* + and − zoom the model for a closer oversight, as on Ventilation */
   document.addEventListener('keydown', ev => {
     if (STATE.tab !== 'visualization' || !host.isConnected) return;
@@ -30662,7 +30868,9 @@ function sfRender(ctx, W, H, kind, sets, cam) {
   if (!SF_GEO || SF_GEO.key !== gKey) { const F1 = sfFaces(); SF_GEO = { key:gKey, F0:F1, cells:new Map(F1.faces.map(f => [f, sfCells(f, 0.5)])), env:null }; }
   const F0 = SF_GEO.F0, faces = F0.faces;
   let rng = mode === 'day' ? T.rangeD : T.rangeH; const legendH = 46;
-  const A = camAxes(cam, 8), reach = faces.reduce((a, f) => Math.max(a, ...f.pts.map(q => Math.hypot(q[0], q[1]))), 4), surr = SF.sel.surr !== false;
+  /* the Estúdio's camera stands in the plan of the house (see CAMS); the faces here are in the compass frame (sfFaces):
+     the same turn as the plan's, so every view shows the same side of the house */
+  const A = camAxes({ az:cam.az - (MASS.rot - 180), el:cam.el }, 8), reach = faces.reduce((a, f) => Math.max(a, ...f.pts.map(q => Math.hypot(q[0], q[1]))), 4), surr = SF.sel.surr !== false;
   const Rg = surr ? clamp(reach * 2, 16, 60) : reach * 1.7;
   const eKey = [Rg.toFixed(1), NB.list.length, NB.status, ENV.nb, JSON.stringify(ENV.plot || null), (sfTerrain() || {}).pending, !!(sfTerrain() || {}).g, !!((typeof KEEP !== 'undefined' && KEEP.vent && KEEP.vent.terrainGrid) || EXPORT_TERRAIN), gKey.length].join('|');
   if (surr && (!SF_GEO.env || SF_GEO.env.key !== eKey)) { const E0 = sfScene(F0, Rg); E0.nbFaces.forEach(f => SF_GEO.cells.set(f, sfCells(f, 1.5))); SF_GEO.env = Object.assign(E0, { key:eKey });
@@ -30689,7 +30897,7 @@ function sfRender(ctx, W, H, kind, sets, cam) {
      76 px the legend adds below the model */
   const VF = viewFit(cw, H - 76, A, MASS, ROOF), sc = VF.s0 * zoomOf('view');
   camPersp(A, VF.R, 0, 0, VF.ridge / 2);
-  const sfCols = navFrame('view', sets.map((set, ci) => ({ cx:ci * cw + VF.cx, cy:VF.bottom + CAM_K * sc * VF.vMin, s:sc })), cw);
+  const sfCols = navFrame('view', sets.map((set, ci) => ({ cx:ci * cw + VF.cx, cy:VF.bottom + CAM_K * sc * VF.vMin, s:sc, A, world:true })), cw);
   sets.forEach((set, ci) => {
     const ox = sfCols[ci].cx, oy = sfCols[ci].cy;
     const pt = (x, y, z) => { const q = camUV(A, x, y, z); return [ox + q[0] * sc, oy - q[1] * sc]; };
@@ -30907,11 +31115,12 @@ function buildSurfaces(host, kind) {
   }
 
   /* middle: the model */
-  const sfCam = camBar(stage, cam, () => G.rot, () => redraw(), 'view', set => [['S', 'From the south', () => set(270, 30)], ['N', 'From the north', () => set(90, 30)]], 8);
+  const sfCam = camBar(stage, cam, () => G.rot, () => redraw(), 'view', set => [['S', 'From the south', () => set(270 + G.rot - 180, 30)], ['N', 'From the north', () => set(90 + G.rot - 180, 30)]], 8);
   panel = makePanel(stage, { title:T.title, heightFn:w => Math.round(SF.sel.compare ? Math.max(360, w / 1.9) : (phoneW(w) ? w * 0.95 + 80 : clamp(Math.min(w * 0.64, roomH() - 262), 340, 660)) + 76),
     render:(ctx, W, H) => sfRender(ctx, W, H, kind, sets(), cam),
     csv:() => csvRows(csvOut()) });
   zoomGesture(panel.canvas, 'view', orbitDrag(cam, (az, e) => sfCam.set(az, e)));
+  panel.canvas._layers = () => ({ veg:true, walls:true });   // what the lens draws besides the house (see studioPick)
   { const orb = orbitDrag(cam, (az, e) => { cam.az = ((az % 360) + 360) % 360; cam.el = clamp(e, 8, 89.5); panel.draw(); });
     panel.canvas.addEventListener('pointerdown', ev => { orb.start(ev); panel.canvas.setPointerCapture(ev.pointerId); });
     panel.canvas.addEventListener('pointermove', ev => orb.move(ev));
@@ -33796,10 +34005,12 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   ha.appendChild(el('button', { class:'btn', id:'tabSave', type:'button', text:'Save ▾', title:'Save the study, to continue later', onclick:toggleSaveMenu }));
   ha.appendChild(el('button', { class:'btn', type:'button', text:'Export ▾', title:'Take the model into CAD', onclick:toggleCadMenu }));
   ha.appendChild(el('button', { class:'btn solid', type:'button', text:'Construction ▸', title:'Continue to Construction Advisor with this study', onclick:continueToConstruction }));
+  STUDIO.go = activate;
   activate(TABS.some(x => x.key === keepTab) ? keepTab : TABS[0].key);
   if (keepScroll) { window.scrollTo(0, scrollY0); requestAnimationFrame(() => window.scrollTo(0, scrollY0)); setTimeout(() => window.scrollTo(0, scrollY0), 200); }
 
   function activate(key, stepKey) {
+    studioChipHide();
     /* the step: the one asked for, else the open one if it holds this page, else the page's home */
     const holds = sk => !!sk && steps.some(st => st.key === sk && st.items.some(it => it.page === key));
     STATE.step = holds(stepKey) ? stepKey : holds(STATE.step) ? STATE.step
