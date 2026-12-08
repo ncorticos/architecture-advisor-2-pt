@@ -9193,6 +9193,7 @@ function buildSite(host) {
   const optGrp = right.appendChild(el('div', { class:'sidegrp' }));   // the optimum, over the readings against it
   const info = right.appendChild(el('div', { class:'sidegrp' }));     // the readings
   const props = right.appendChild(el('div', { class:'sidegrp' }));   // wall colour
+  const adds = right.appendChild(el('div', { class:'sidegrp' }));    // raised floor and balconies, so the two columns weigh alike
   const stick = () => benchStage(stage);
   /* Portugal takes the course's optimum (ptOptimum; the islands their regional model, islOptimum);
      elsewhere the Köppen class interpolates Olgyay's own anchors. */
@@ -10454,10 +10455,10 @@ function buildSite(host) {
   /** The wall buttons follow the plan's turn. */
   const syncBalcDirs = () => balcWallBtns.forEach((bt, k) => { bt.textContent = faceDir(['S', 'E', 'N', 'W'][k]); });
   renderBalc();
-  const raiseHead = rail.appendChild(el('div', { class:'gh', text:'Raised floor' }));
-  rail.appendChild(raiseCtl(G, () => { labDraw(); if (typeof refreshShade === 'function') refreshShade(); }));
-  rail.appendChild(el('div', { class:'gh', text:'Balconies' }));
-  rail.appendChild(balcBox);
+  const raiseHead = adds.appendChild(el('div', { class:'gh', text:'Raised floor' }));
+  adds.appendChild(raiseCtl(G, () => { labDraw(); if (typeof refreshShade === 'function') refreshShade(); }));
+  adds.appendChild(el('div', { class:'gh', text:'Balconies' }));
+  adds.appendChild(balcBox);
   /* a balcony or the raised floor picked in a view (see studioClick) */
   host._select = p => {
     if (p.kind === 'balcony' && G.balc[p.i]) { if (selB !== p.i) { selB = p.i; renderBalc(); labDraw(); } return balcBox; }
@@ -10875,6 +10876,7 @@ function buildRoof(host) {
   rail.appendChild(el('div', { class:'gh', text:'Roof parts' }));
   const zoneBox = rail.appendChild(el('div'));
   const divBox = rail.appendChild(el('div'));
+  const roofForm = rail.appendChild(el('div', { class:'sidegrp' }));
   const faceKeyOf = f => ({ front:'Faces the main facade', back:'Faces the rear', left:'Faces the left end', right:'Faces the right end' }[f] || 'Faces the main facade');
   /** The roof under colour on the right: a part number, or -1 for the whole
       roof — unset, the largest part, kept while it exists. The side sections
@@ -11124,8 +11126,8 @@ function buildRoof(host) {
      the form factor follows it. One chimney stands on the roof where it is
      put, drawn as the region builds them (see the survey in the code); drag
      its black point along the roof, or set its metres in the rail. */
-  roofSide.appendChild(el('div', { class:'gh', text:'Parapet' }));
-  const parBox = roofSide.appendChild(el('div'));
+  roofForm.appendChild(el('div', { class:'gh', text:'Parapet' }));
+  const parBox = roofForm.appendChild(el('div'));
   let parHCtl = null;
   function buildParUI() {
     parBox.innerHTML = '';
@@ -11141,8 +11143,8 @@ function buildRoof(host) {
     } else parHCtl = null;
   }
   buildParUI();
-  roofSide.appendChild(el('div', { class:'gh', text:'Eaves' }));
-  const beiBox = roofSide.appendChild(el('div'));
+  roofForm.appendChild(el('div', { class:'gh', text:'Eaves' }));
+  const beiBox = roofForm.appendChild(el('div'));
   function buildBeiUI() {
     beiBox.innerHTML = '';
     const RZ = RF.zones[roofEditIdx()], zb = RZ.bei, on = !!(zb && zb.on);
@@ -11165,8 +11167,8 @@ function buildRoof(host) {
     }
   }
   buildBeiUI();
-  roofSide.appendChild(el('div', { class:'gh', text:'Eave canopy or pergola' }));
-  const canBox = roofSide.appendChild(el('div'));
+  roofForm.appendChild(el('div', { class:'gh', text:'Eave canopy or pergola' }));
+  const canBox = roofForm.appendChild(el('div'));
   let canWCtl = null, canDCtl = null, canPCtl = null, canHCtl = null, canSays = null;
   /** The canopy as built, in words: root and outer-edge heights, pitch, posts. */
   const canopyWords = () => {
@@ -11342,8 +11344,8 @@ function buildRoof(host) {
      açoteia, where the roof is lived on: on any wall, anywhere along it,
      its flight run in any of the stair modes, with or without a guard
      wall; it needs no canopy, only a flat roof where it lands */
-  roofSide.appendChild(el('div', { class:'gh', text:'Stair to the roof' }));
-  const rstBox = roofSide.appendChild(el('div'));
+  roofForm.appendChild(el('div', { class:'gh', text:'Stair to the roof' }));
+  const rstBox = roofForm.appendChild(el('div'));
   const faceDirR = f => COMPASS8[Math.round(((G.rot + { S:0, N:180, E:270, W:90 }[f]) % 360) / 45) % 8];
   function buildRoofStairUI() {
     rstBox.innerHTML = '';
@@ -11545,7 +11547,7 @@ function buildRoof(host) {
     }
     /* the canopy or pergola, judged by the shade it gives the glass under it */
     { const cs = canopyShade(G, RF), r = cs.find(q => q.v !== undefined) || cs[0];
-      if (!r) { pillCnp.className = 'pill empty'; pillCnp.textContent = t('No eave canopy or pergola — set one on the right to shade the glass under it'); }
+      if (!r) { pillCnp.className = 'pill empty'; pillCnp.textContent = t('No eave canopy or pergola — set one on the left to shade the glass under it'); }
       else { const head = t(r.per ? 'Pergola' : 'Canopy') + ' ' + t('on the') + ' ' + COMPASS8[Math.round(((G.rot + { S:0, N:180, E:270, W:90 }[r.f]) % 360) / 45) % 8] + ': ';
         if (r.v === undefined) { pillCnp.className = 'pill bad'; pillCnp.textContent = head + t('no glass under it — move it over the windows'); }
         else { const K = r.K, v = Math.round(r.v);
@@ -12933,7 +12935,7 @@ function canopyShade(G, RF) {
   });
   return out;
 }
-Object.assign(PT, { 'Canopy shading /100':'Sombra do alpendre /100', 'Pergola':'Pérgola', 'Canopy':'Alpendre', 'on the':'na fachada', 'shades':'cobre', 'of the glass on that side':'do vidro dessa fachada', 'no glass under it — move it over the windows':'sem vidro por baixo — mova-o para cima das janelas', 'No eave canopy or pergola — set one on the right to shade the glass under it':'Sem alpendre nem pérgola — ponha um à direita para sombrear o vidro por baixo', 'lets through':'deixa passar', 'winter':'inverno', 'summer':'verão', 'loses':'perde', 'cuts':'corta', 'heating':'aquecimento', 'summer, computed':'verão, calculado', 'best depth here':'melhor profundidade aqui', 'cuts more summer sun than it costs in winter':'corta mais sol de verão do que custa no inverno', 'about as much winter sun lost as summer sun cut':'perde tanto sol de inverno como o de verão que corta', 'costs more winter sun than the summer sun it cuts':'custa mais sol de inverno do que o de verão que corta' });
+Object.assign(PT, { 'Canopy shading /100':'Sombra do alpendre /100', 'Pergola':'Pérgola', 'Canopy':'Alpendre', 'on the':'na fachada', 'shades':'cobre', 'of the glass on that side':'do vidro dessa fachada', 'no glass under it — move it over the windows':'sem vidro por baixo — mova-o para cima das janelas', 'No eave canopy or pergola — set one on the left to shade the glass under it':'Sem alpendre nem pérgola — ponha um à esquerda para sombrear o vidro por baixo', 'lets through':'deixa passar', 'winter':'inverno', 'summer':'verão', 'loses':'perde', 'cuts':'corta', 'heating':'aquecimento', 'summer, computed':'verão, calculado', 'best depth here':'melhor profundidade aqui', 'cuts more summer sun than it costs in winter':'corta mais sol de verão do que custa no inverno', 'about as much winter sun lost as summer sun cut':'perde tanto sol de inverno como o de verão que corta', 'costs more winter sun than the summer sun it cuts':'custa mais sol de inverno do que o de verão que corta' });
 
 function buildOpenings(host) {
   const S = STATE.site, C = STATE.clim;
@@ -13319,9 +13321,10 @@ function buildOpenings(host) {
   /* --- openings in the wall between two roofs (the clerestory step): the
      same window/door/brick-ventilation rows as a facade, one band from the
      lower roof up — no shading devices in v1, no drag handles (sliders only) */
-  rail.appendChild(el('div', { class:'gh', text:'Roof step walls' }));
-  const clerBox = rail.appendChild(el('div'));
-  const clerRead = rail.appendChild(el('div', { class:'hint' }));
+  const roofGlass = el('div', { class:'sidegrp' });   // placed on the right, after the shading and the sunspace
+  roofGlass.appendChild(el('div', { class:'gh', text:'Roof step walls' }));
+  const clerBox = roofGlass.appendChild(el('div'));
+  const clerRead = roofGlass.appendChild(el('div', { class:'hint' }));
   let clerBuiltKey = null;
   function buildClerUI() {
     clerBox.innerHTML = '';
@@ -13452,7 +13455,7 @@ function buildOpenings(host) {
   const planeFor = dir => roofPlaneFor(G, RF, dir);
   const roofRow = slope => roofRowOf(G, RF, slope);
   const rwArea = () => ['S', 'N', 'E', 'W', 'F'].reduce((a, sl) => { const r = roofRow(sl), z = rwSizeOf(sl); return a + (r ? r.quads.length * z.w * z.h : 0); }, 0);
-  rail.appendChild(el('div', { class:'gh', text:'Roof windows' }));
+  roofGlass.appendChild(el('div', { class:'gh', text:'Roof windows' }));
   /* each slope its own size: a catalogue size or one typed — width across
      the slope, length down it; a slope never set reads the common size */
   const rwNum = (val, lo, hi, set, sync) => el('input', { type:'number', min:lo, max:hi, step:0.01, value:+val.toFixed(2), inputmode:'decimal',
@@ -13479,7 +13482,8 @@ function buildOpenings(host) {
   const cRwE = rangeCtl('East slope windows', 0, 4, 1, RWIN.e, v => { RWIN.e = v; refreshOpenings(); }, v => fmt(v, 0));
   const cRwW = rangeCtl('West slope windows', 0, 4, 1, RWIN.w, v => { RWIN.w = v; refreshOpenings(); }, v => fmt(v, 0));
   const zS = rwSizeRow('S'), zN = rwSizeRow('N'), zE = rwSizeRow('E'), zW = rwSizeRow('W');
-  rail.appendChild(controls([cRwS, zS, cRwN, zN, cRwE, zE, cRwW, zW]));
+  roofGlass.appendChild(controls([cRwS, zS, cRwN, zN, cRwE, zE, cRwW, zW]));
+  props.appendChild(roofGlass);
   host.appendChild(hint('open-roofwin',
     'Daylight and winter sun from above: glass on the slope facing the main facade earns its keep where the climate leans heating and overheats where it leans cooling; glass on the opposite slope gives soft diffuse light with little gain either way. Each slope is the roof’s own largest plane facing that way — the slope facing the main facade is the one the Roof tab collects on, so each glazed square metre there is one less for collectors. A slope the roof does not have takes no windows. Rows centre on the widest run of their slope; drag a row’s dot to slide it up or down the slope, or, on a flat roof, along it. Windows on a slope turned away from the camera draw dashed at their true places.'));
 
@@ -16555,8 +16559,8 @@ function buildVentilation(host) {
 
   /* ---- the stack: the roof windows set on Openings and Shadowing let the
      warm air out; the student sets how much warmer indoors is ---- */
-  rail.appendChild(el('div', { class:'gh', text:'Stack effect' }));
-  const stackBox = rail.appendChild(el('div'));
+  props.appendChild(el('div', { class:'gh', text:'Stack effect' }));
+  const stackBox = props.appendChild(el('div'));
   const stackSays = el('p', { class:'hint' });
   stackBox.appendChild(rangeCtl('Indoors warmer than outdoors', 1, 8, 0.5, SCENE.stackDT, v => { SCENE.stackDT = +(+v).toFixed(1); refresh(); }, v => fmt(v, 1) + ' K'));
   stackBox.appendChild(stackSays);
@@ -16572,8 +16576,8 @@ function buildVentilation(host) {
 
   /* ---- a garden wind turbine: mast, rotor and its electricity, with the sun ----
      Taller than the walls is allowed — height is the whole point. */
-  rail.appendChild(el('div', { class:'gh', text:'Wind turbine' }));
-  const turbBox = rail.appendChild(el('div'));
+  props.appendChild(el('div', { class:'gh', text:'Wind turbine' }));
+  const turbBox = props.appendChild(el('div'));
   const turbSays = el('p', { class:'hint' });
   let turbXCtl = null, turbYCtl = null, turbAlarm = false, turbDrag = null, turbSel = false;
   /** Both position thumbs follow a drag; the sliders only move in whole metres. */
@@ -16727,7 +16731,7 @@ function buildVentilation(host) {
     /* a garden turbine's electricity, with the sun beside it — past one
        home's 3,500 kWh the reading turns red: take the turbine down */
     const tc = turbCalc();
-    if (!tc) { pillTurb.className = 'pill empty'; pillTurb.textContent = t('No turbine — add one on the left'); }
+    if (!tc) { pillTurb.className = 'pill empty'; pillTurb.textContent = t('No turbine — add one on the right'); }
     else {
       const eTot = tc.kwh + (tc.pv ? tc.pv.kwh : 0);
       const homes = eTot / TURB_HOME_KWH, over = eTot > TURB_HOME_KWH;
@@ -19742,8 +19746,8 @@ function buildRender(host) {
   }
   presetGroup('Wall finishes', RENDER_WALLS, 'wall');
   presetGroup('Roof finishes', RENDER_ROOFS, 'roof');
-  rail.appendChild(el('div', { class:'gh', text:'Openings' }));
-  const openCard = rail.appendChild(el('div', { class:'controls' }));
+  props.appendChild(el('div', { class:'gh', text:'Openings' }));
+  const openCard = props.appendChild(el('div', { class:'controls' }));
   presetGroup('Glass', RENDER_GLASS, 'glass', openCard);
   presetGroup('Doors', RENDER_DOORS, 'door', openCard);
   rail.appendChild(el('div', { class:'gh', text:'Stone details' }));
@@ -36045,7 +36049,7 @@ Object.assign(PT, {
   "good wind — a real share of a home": "bom vento — uma parte real de uma casa",
   "sheltered by nearby planting or walls": "abrigado por vegetação ou muros próximos",
   "Same area of PV would make": "A mesma área em FV daria",
-  "No turbine — add one on the left": "Sem turbina — acrescente uma à esquerda",
+  "No turbine — add one on the right": "Sem turbina — acrescente uma à direita",
   "sheltered by nearby planting or walls (wind ×0.8)": "abrigado por vegetação ou muros próximos (vento ×0,8)",
   "kWh/yr · turbine": "kWh/ano · turbina",
   "Turbine stands": "A turbina fica a",
