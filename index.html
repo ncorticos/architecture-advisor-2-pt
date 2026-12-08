@@ -3813,7 +3813,7 @@ function solarEval(G, RF, S, C, tech) {
   const best = solarOptimum(S, T, S.lat >= 0 ? 180 : 0, C.t, kind.id), opt = solarOptimum(S, T, az, C.t, kind.id);
   const hm = horizontalMonths(S), tp = tiltedYear(hm.H, S.lat, tilt, az);
   const qm = solarYieldMonths(T, tp.mon, S.lat, C.t, kind.id), perM2 = qm.reduce((a, v) => a + v, 0);
-  const md = SOLAR_TECH[T], n = fld && fld.fits ? fld.c * fld.r : 0, area = n * md.w * md.h;
+  const md = SOLAR_TECH[T], n = fld && fld.fits ? fld.c * fld.r - (fld.nSkip || 0) : 0, area = n * md.w * md.h;
   /* a thermosiphon kit serves its tank's daily draw: what the collectors catch beyond it, month by month, is not used */
   let kit = null, out = area * perM2;
   if (kind.kit && fld && fld.fits && fld.tank) {
@@ -3987,7 +3987,8 @@ function solarRack(G, M, sol, md, lat, auto, opt) {
      tiles, every module on that one plane */
   const sp = opt && opt.slope, g = md.gap, az = sp ? sp.az : solAz(sol, lat), tilt = sp ? Math.round(sp.th) : solTilt(sol, lat), beta = tilt * RAD, mg = solEdge(sol, 0.3);
   const nF = planDir(G.rot, az), eF = [-nF[1], nF[0]], bk = [-nF[0], -nF[1]];
-  const bx = M.pl.boxes.reduce((p, q) => (q[2] - q[0]) * (q[3] - q[1]) > (p[2] - p[0]) * (p[3] - p[1]) ? q : p);
+  /* the body the student picked, else the largest */
+  const bx = (sol.box !== null && sol.box !== undefined && M.pl.boxes[+sol.box]) || M.pl.boxes.reduce((p, q) => (q[2] - q[0]) * (q[3] - q[1]) > (p[2] - p[0]) * (p[3] - p[1]) ? q : p);
   /* from a quarter of the block toward the way it faces: on a gable, the slope that faces it; flush, from 0.4 m above
      the slope's lowest edge over the wall — the wall line, not the eave's edge: an eave is no place for a module, and
      measured from its edge the first row's margin fell outside the walls, so no module fitted on an eaved slope —
@@ -4063,6 +4064,73 @@ function solarFacade(G, M, sol, md, lat) {
     mods, handle:WP(uMid + W / 2, zBot, out), center:WP(uMid, (zTop + zBot) / 2, (off + out) / 2),
     corners3:[WP(uMid - W / 2, zTop, off), WP(uMid + W / 2, zTop, off), WP(uMid + W / 2, zBot, out), WP(uMid - W / 2, zBot, out)] };
 }
+/** A field off the roof. On a pergola: against the wall facing nearest the way set (the equator unless turned), modules
+    in one gently sloped plane from the wall outward, its high edge at the pergola's height under the eave, its low edge
+    no lower than 2.1 m, on two posts at the outer edge — a latada that shades the wall below in summer. On the ground:
+    rows racked facing that way at the tilt set, on legs 0.5 m high, spaced so the winter-noon sun clears the row in
+    front, the nearest row the edge clearance (2 m unless set) from the building. dx slides either along; dy moves a
+    pergola out from the wall and a ground field toward the building. */
+function solarFree(G, M, sol, md, lat) {
+  const g = md.gap, pg = sol.mount === 'pergola', az0 = solAz(sol, lat);
+  const tilt = pg ? (sol.tilt !== null && sol.tilt !== undefined && isFinite(+sol.tilt) ? clamp(Math.round(+sol.tilt), 0, 30) : 10) : solTilt(sol, lat), beta = tilt * RAD;
+  const run = md.h * Math.cos(beta), rise = md.h * Math.sin(beta), lim = sol.tech === 'pv' ? [30, 12] : [16, 6];
+  const none = { fits:false, free:true, pergola:pg, ground:!pg, maxC:0, maxR:0, c:0, r:0, mods:[], md, az:az0, tilt };
+  const mg = solEdge(sol, pg ? 0.3 : 2);
+  if (pg) {
+    const brg = n => { const a = (G.rot - 180) * RAD, X = n[0] * Math.cos(a) + n[1] * Math.sin(a), Y = -n[0] * Math.sin(a) + n[1] * Math.cos(a); return ((Math.atan2(X, Y) / RAD) % 360 + 360) % 360; };
+    const dA = (p, q) => Math.abs(((p - q) % 360 + 540) % 360 - 180);
+    const segs = M.pl.segs.filter(sg => !sg.step && sg.len >= md.w + 2 * mg);
+    if (!segs.length) return none;
+    const sg = segs.reduce((p, q) => { const dp = dA(brg(p.n), az0), dq = dA(brg(q.n), az0); return dq < dp - 1 || (Math.abs(dq - dp) <= 1 && q.len > p.len) ? q : p; });
+    const az = Math.round(brg(sg.n)), n = sg.n, tx = (sg.b[0] - sg.a[0]) / sg.len, ty = (sg.b[1] - sg.a[1]) / sg.len;
+    const zw = Math.min(2.8, M.H0 - 0.15), uMid = sg.len / 2 + (sol.dx || 0), off = 0.1 + Math.max(0, sol.dy || 0), stepS = md.h + g;
+    const zAt = sv => zw - sv * Math.sin(beta);
+    const maxC = Math.min(lim[0], Math.floor((2 * Math.min(uMid - mg, sg.len - mg - uMid) + g) / (md.w + g)));
+    let mR = 0; for (let j = 0; j < 3; j++) { if (zAt(j * stepS + md.h) >= 2.1) mR = j + 1; else break; }
+    if (maxC < 1 || mR < 1) return Object.assign(none, { az, maxC:Math.max(0, maxC), maxR:mR });
+    const c = clamp(sol.cols, 1, maxC), r = clamp(sol.rows, 1, mR), W = c * md.w + (c - 1) * g;
+    const P = (u, sv) => [sg.a[0] + tx * u + n[0] * (off + sv * Math.cos(beta)), sg.a[1] + ty * u + n[1] * (off + sv * Math.cos(beta)), zAt(sv)];
+    const mods = [];
+    for (let j = 0; j < r; j++) for (let i = 0; i < c; i++) { const u0 = uMid - W / 2 + i * (md.w + g), s0 = j * stepS;
+      mods.push({ i, j, q:[P(u0, s0 + md.h), P(u0 + md.w, s0 + md.h), P(u0 + md.w, s0), P(u0, s0)] }); }
+    const sT = (r - 1) * stepS + md.h, posts = [P(uMid - W / 2, sT), P(uMid + W / 2, sT)].map(q => [q, [q[0], q[1], 0]]);
+    return { fits:true, free:true, pergola:true, flat:false, c, r, maxC, maxR:mR, md, beta, th:beta, tilt, az, run, row:stepS * Math.cos(beta), W, xc:0, s0:0, sTop:sT * Math.cos(beta),
+      O:[sg.a[0] + tx * uMid + n[0] * off, sg.a[1] + ty * uMid + n[1] * off], eF:[tx, ty], bk:[n[0], n[1]], zc:zAt(sT / 2), posts, mods,
+      handle:P(uMid + W / 2, sT), center:P(uMid, sT / 2), corners3:[P(uMid - W / 2, 0), P(uMid + W / 2, 0), P(uMid + W / 2, sT), P(uMid - W / 2, sT)] };
+  }
+  const nF = planDir(G.rot, az0), eF = [-nF[1], nF[0]], bk = [-nF[0], -nF[1]], bb = M.pl.bbox, ctr = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+  const reach = Math.max(...[[bb[0], bb[1]], [bb[2], bb[1]], [bb[2], bb[3]], [bb[0], bb[3]]].map(q => (q[0] - ctr[0]) * nF[0] + (q[1] - ctr[1]) * nF[1]));
+  const altMin = Math.max(5, 90 - Math.abs(lat) - 23.44) * RAD, row = run + rise / Math.tan(altMin) + 0.1, zf = 0.5, dx = sol.dx || 0, dy = sol.dy || 0;
+  const m9 = mg * 0.95, clear = p => ![[0, 0], [m9, 0], [-m9, 0], [0, m9], [0, -m9]].some(d => M.pl.inside(p[0] + d[0], p[1] + d[1]));
+  const lay = (c, r) => {
+    const D = (r - 1) * row + run, W = c * md.w + (c - 1) * g, mods = [];
+    const O = [ctr[0] + nF[0] * (reach + mg + D) + eF[0] * dx + bk[0] * dy, ctr[1] + nF[1] * (reach + mg + D) + eF[1] * dx + bk[1] * dy];
+    const PP = (u, sv) => [O[0] + u * eF[0] + sv * bk[0], O[1] + u * eF[1] + sv * bk[1]];
+    for (let j = 0; j < r; j++) for (let i = 0; i < c; i++) {
+      const u0 = -W / 2 + i * (md.w + g), u1 = u0 + md.w, s0 = j * row, s1 = s0 + run;
+      const a = PP(u0, s0), b = PP(u1, s0), cc = PP(u1, s1), d = PP(u0, s1);
+      if (![a, b, cc, d].every(clear)) return null;
+      mods.push({ i, j, q:[[a[0], a[1], zf], [b[0], b[1], zf], [cc[0], cc[1], zf + rise], [d[0], d[1], zf + rise]] });
+    }
+    return { W, D, mods, O, PP };
+  };
+  let maxC = 0; for (let c = 1; c <= lim[0]; c++) { if (lay(c, 1)) maxC = c; else break; }
+  let maxR = 0; for (let r = 1; r <= lim[1]; r++) { if (lay(1, r)) maxR = r; else break; }
+  if (!maxC || !maxR) return Object.assign(none, { maxC, maxR });
+  let c = clamp(sol.cols, 1, maxC), r = clamp(sol.rows, 1, maxR), L = lay(c, r);
+  while (!L && (c > 1 || r > 1)) { if (c >= r && c > 1) c--; else r--; L = lay(c, r); }
+  if (!L) return none;
+  const at = (i, j) => L.mods.find(m => m.i === i && m.j === j), m00 = at(0, 0), m10 = at(c - 1, 0), m11 = at(c - 1, r - 1), m01 = at(0, r - 1), cm = L.PP(0, L.D / 2);
+  return { fits:true, free:true, racked:true, ground:true, flat:false, capped:false, c, r, maxC, maxR, md, beta, th:beta, tilt, az:az0, row, run, W:L.W, xc:0, s0:0, sTop:L.D, O:L.O, eF, bk,
+    zc:zf + rise / 2, mods:L.mods, handle:m11.q[2], center:[cm[0], cm[1], zf + rise / 2], corners3:[m00.q[0], m10.q[1], m11.q[2], m01.q[3]] };
+}
+/** The modules the student took away, one by one: kept aside as ghosts, so each can be put back. */
+function solSkipApply(fld, spec) {
+  if (!fld || !fld.fits || !spec || !Array.isArray(spec.skip) || !spec.skip.length || fld.tank) return fld;
+  const S = new Set(spec.skip), keep = fld.mods.filter(m => !S.has(m.i + ',' + m.j)), ghost = fld.mods.filter(m => S.has(m.i + ',' + m.j));
+  if (!ghost.length || !keep.length) return fld;
+  return Object.assign({}, fld, { mods:keep, ghost, nSkip:ghost.length });
+}
 /** Two collector fields, PV and thermal, each placed freely on the
     collecting slope: legacy single-tech studies land on their own tech. */
 function fixSolFields(s) {
@@ -4073,7 +4141,9 @@ function fixSolFields(s) {
     rows:clamp(Math.round(numOr(q && q.rows, r)), 1, tech === 'th' ? 6 : 12),
     /* racked to the south unless the student lays it on the slope; on the roof or on a facade */
     pmode:(q && (q.pmode === 'lat' || q.pmode === 'roof')) ? q.pmode : 'lat',
-    mount:q && q.mount === 'facade' ? 'facade' : 'roof',
+    mount:q && ['facade', 'pergola', 'ground'].includes(q.mount) ? q.mount : 'roof',
+    box:(q && q.box !== null && q.box !== undefined && isFinite(+q.box)) ? Math.max(0, Math.round(+q.box)) : null,
+    skip:(q && Array.isArray(q.skip)) ? q.skip.filter(v => typeof v === 'string' && /^\d{1,2},\d{1,2}$/.test(v)).slice(0, 400) : [],
     kind:q && SOLAR_KIND[tech === 'pv' ? 'pv' : 'thermal'][q.kind] ? q.kind : (tech === 'pv' ? 'mono' : 'flat'),
     dev:clamp(Math.round(numOr(q && q.dev, 0)), -90, 90),
     tilt:(q && q.tilt !== null && q.tilt !== undefined && isFinite(+q.tilt)) ? clamp(Math.round(+q.tilt), 0, 90) : null,
@@ -4099,10 +4169,10 @@ function fixSolFields(s) {
 function solStudy(s) {
   const placed = tech => { try { const E = solarEval(MASS, ROOF, STATE.site, STATE.clim, tech); if (!E || !E.fld) return null;
     const f = E.fld; return f.fits ? { placedColumns:f.c, placedRows:f.r, cutBack:f.c * f.r < (E.sol.cols || 0) * (E.kit ? 1 : (E.sol.rows || 0)) || !!f.capped,
-      mounting:f.facade ? 'facade' : f.slope ? 'flush on the slope' : f.racked ? 'racked' : 'flush on the slope', facingAzimuth:Math.round(E.az), tilt:E.tilt,
+      placedModules:E.n, mounting:f.pergola ? 'pergola' : f.ground ? 'on the ground' : f.facade ? 'facade' : f.slope ? 'flush on the slope' : f.racked ? 'racked' : 'flush on the slope', facingAzimuth:Math.round(E.az), tilt:E.tilt,
       peakKWp:E.kWp !== null ? +E.kWp.toFixed(2) : null, kWhPerYear:Math.round(E.out) } : { placedColumns:0, placedRows:0, cutBack:true, fits:false }; } catch (e) { return null; } };
   const out = {};
-  const how = q => ({ mount:q.mount === 'facade' ? 'facade' : q.pmode === 'roof' ? 'flush on the slope' : 'racked', facing_deviation_deg:q.dev || 0, tilt_deg:q.tilt, facade_tilt_deg:q.ftilt, slope_facing_deg:q.slope });
+  const how = q => ({ mount:q.mount === 'facade' || q.mount === 'pergola' || q.mount === 'ground' ? q.mount : q.pmode === 'roof' ? 'flush on the slope' : 'racked', facing_deviation_deg:q.dev || 0, tilt_deg:q.tilt, facade_tilt_deg:q.ftilt, slope_facing_deg:q.slope });
   /* columns and rows are what was asked; placed* what the roof took — they differ where the field was cut back */
   if (s && s.pv && s.pv.on) out.pv = Object.assign({ technology:(s.pv.kind === 'poly' ? 'polycrystalline' : 'monocrystalline') + ' photovoltaic panels', columns:s.pv.cols, rows:s.pv.rows, dx:s.pv.dx, dy:s.pv.dy }, how(s.pv), placed('pv') || {});
   (s && Array.isArray(s.more) ? s.more : []).forEach(q => { if (!q.on) return;
@@ -4112,7 +4182,7 @@ function solStudy(s) {
 }
 function solarField(G, RF, lat, optTilt, spec) {
   const kit = spec && spec.on && spec.tech !== 'pv' && SOLAR_KIND.thermal[spec.kind] && SOLAR_KIND.thermal[spec.kind].kit;
-  if (!kit) return solarFieldCore(G, RF, lat, optTilt, spec);
+  if (!kit) return solSkipApply(solarFieldCore(G, RF, lat, optTilt, spec), spec);
   /* a thermosiphon kit: one row of one or two collectors, its tank above their top edge — on a facade the
      row hangs lower, to leave the tank room under the eave */
   const c = clamp(Math.round(spec.cols || 1), 1, 2), r = SOLAR_KIT.tankD(c) / 2;
@@ -4161,6 +4231,7 @@ function solarFieldCore(G, RF, lat, optTilt, spec) {
      turns it) on a flat roof, on any slope, and wherever no slope faces the
      main facade; flush only on that slope, when the student lays it there */
   if (sol.mount === 'facade') return solarFacade(G, M, sol, md, lat);
+  if (sol.mount === 'pergola' || sol.mount === 'ground') return solarFree(G, M, sol, md, lat);
   if (flat || sol.pmode !== 'roof') return solarRack(G, M, sol, md, lat, false);
   /* «On the slope»: the slope facing the main facade keeps its own layout; any other slope — picked, or the only ones
      there are when the ridge runs front to back — is laid flush the same way, facing where it faces */
@@ -12004,8 +12075,8 @@ if (F.chim || F.par) {
           const q = mo.q;
           if (fl.flat || fl.racked) {   // the rack's legs: under the raised edge, and, on a free rack, the front ones and the back rail
             stroke(ctx, '#64748b', fl.free ? 1.3 : 1);
-            (fl.free ? q : [q[2], q[3]]).forEach(p => { const a = proj(p[0], p[1], p[2]); const zb = fl.flat ? H0 : M.zAt(p[0], p[1]); const b = proj(p[0], p[1], zb === null ? H0 : zb); seg(ctx, a[0], a[1], b[0], b[1]); });
-            if (fl.free) [[q[2], q[3]], [q[0], q[1]]].forEach(([p1, p2]) => { const z1 = M.zAt(p1[0], p1[1]), z2 = M.zAt(p2[0], p2[1]); if (z1 === null || z2 === null) return;
+            (fl.free ? q : [q[2], q[3]]).forEach(p => { const a = proj(p[0], p[1], p[2]); const zb = fl.ground ? 0 : fl.flat ? H0 : M.zAt(p[0], p[1]); const b = proj(p[0], p[1], zb === null ? H0 : zb); seg(ctx, a[0], a[1], b[0], b[1]); });
+            if (fl.free) [[q[2], q[3]], [q[0], q[1]]].forEach(([p1, p2]) => { const z1 = fl.ground ? 0 : M.zAt(p1[0], p1[1]), z2 = fl.ground ? 0 : M.zAt(p2[0], p2[1]); if (z1 === null || z2 === null) return;
               const a = proj(p1[0], p1[1], (p1[2] + z1) / 2), b = proj(p2[0], p2[1], (p2[2] + z2) / 2); seg(ctx, a[0], a[1], b[0], b[1]); });
           }
           if (fl.facade) {   // the brackets: from the module's lower edge back to the wall
@@ -12023,6 +12094,9 @@ if (F.chim || F.par) {
             [0.2, 0.4, 0.6, 0.8].forEach(t0 => { const a = proj(...lerp(q[0], q[1], t0)), b = proj(...lerp(q[3], q[2], t0)); seg(ctx, a[0], a[1], b[0], b[1]); });
           }
         });
+        /* a pergola's posts at its outer corners, and the modules taken away, dashed where they were */
+        if (fl.posts) { stroke(ctx, '#64748b', 1.8); fl.posts.forEach(([p1, p2]) => { const a = proj(p1[0], p1[1], p1[2]), b = proj(p2[0], p2[1], p2[2]); seg(ctx, a[0], a[1], b[0], b[1]); }); }
+        if (fl.ghost) fl.ghost.forEach(mo => { pathOf(mo.q); stroke(ctx, modEdit === solTech ? '#B45309' : 'rgba(30,58,138,.5)', 1, [4, 3]); ctx.stroke(); });
         /* a thermosiphon kit's tank on its two legs, above the collectors' top edge */
         if (fl.tank) {
           stroke(ctx, '#64748b', 1.3);
@@ -12199,6 +12273,7 @@ if (F.chim || F.par) {
   /* --- the rail: the technology, and the field in columns and rows (or its
      corner point on the model) --------------------------------------------- */
   const solCtl = {};
+  let modEdit = null;   // the field whose modules a click takes away or puts back
   const syncField = () => {
     solIds(RF).forEach(t => {
       const sn = solarNowFor(t), on = !!sn, c = solCtl[t];
@@ -12297,8 +12372,10 @@ if (F.chim || F.par) {
     /* where it sits — the roof or a facade —, how — flush on the slope or racked —, which way, how steep, and of what kind */
     const eq = lat >= 0 ? t('south') : t('north'), dir = d => { const a = solAz({ dev:d }, lat); return COMPASS8[Math.round(a / 45) % 8] + (d ? ' (' + (d < 0 ? '−' : '+') + Math.abs(d) + '°)' : ''); };
     const redo = () => { buildSolUI(); roofDraw(); };
-    const mt = segCtl(t('Mounted on'), [{ value:'roof', label:t('the roof') }, { value:'facade', label:t('a facade') }], o.mount === 'facade' ? 'facade' : 'roof', v => {
-      solSpec(RF, key).mount = v; solSpec(RF, key).dx = 0; solSpec(RF, key).dy = 0; redo(); });
+    const mt = segCtl(t('Mounted on'), [{ value:'roof', label:t('the roof') }, { value:'facade', label:t('a facade') }, { value:'pergola', label:t('a pergola') }, { value:'ground', label:t('the ground') }],
+      ['facade', 'pergola', 'ground'].includes(o.mount) ? o.mount : 'roof', v => {
+      const sp = solSpec(RF, key); sp.mount = v; sp.dx = 0; sp.dy = 0; sp.tilt = null; sp.edge = null; sp.skip = []; redo(); });
+    const tlP = rangeCtl(t('Pergola tilt'), 0, 30, 1, o.tilt !== null && o.tilt !== undefined ? Math.min(30, o.tilt) : 10, v => { solSpec(RF, key).tilt = v; roofDraw(); }, v => v + '°');
     const pm = segCtl(t('Field pitch'), [{ value:'roof', label:t('On the slope') }, { value:'lat', label:t('Racked, facing') + ' ' + eq }], o.pmode === 'roof' ? 'roof' : 'lat', v => {
       solSpec(RF, key).pmode = v; solSpec(RF, key).dx = 0; solSpec(RF, key).dy = 0;
       if (v === 'lat') { if (k === 'pv' || k === 'thermal') separateFields(tt); else placeApart(k); }
@@ -12330,9 +12407,15 @@ if (F.chim || F.par) {
       /* it stops short of the other fields: a column at a time, then a row */
       while (solOverlapOf(k) && (sp.cols > 1 || sp.rows > 1)) { if (sp.cols > 1) sp.cols--; else sp.rows--; }
       redo(); } });
-    const eg = rangeCtl(t('Edge clearance'), 0.1, 1.5, 0.05, solEdge(o, o.mount === 'facade' || o.pmode !== 'roof' ? 0.3 : RF.n === 0 ? 0.4 : 0.3), v => { solSpec(RF, k).edge = v; roofDraw(); }, v => fmt(v, 2) + ' m');
-    if (!isKit) { more.appendChild(eg); more.appendChild(el('div', { class:'rgroup' }, [fillBtn])); }
+    const eg = rangeCtl(t('Edge clearance'), 0.1, o.mount === 'ground' ? 6 : 1.5, 0.05, solEdge(o, o.mount === 'ground' ? 2 : o.mount === 'facade' || o.mount === 'pergola' || o.pmode !== 'roof' ? 0.3 : RF.n === 0 ? 0.4 : 0.3), v => { solSpec(RF, k).edge = v; roofDraw(); }, v => fmt(v, 2) + ' m');
+    /* module by module: while on, a click on the model takes a module away, or puts a dashed one back */
+    const meBtn = el('button', { type:'button', class:'btn small' + (modEdit === k ? ' solid' : ''), text:t(modEdit === k ? 'Done' : 'Remove or restore modules'),
+      title:t('Click a module on the model to take it away; click its dashed place to put it back'),
+      onclick:() => { modEdit = modEdit === k ? null : k; if (modEdit) RF.sol.sel = k; redo(); } });
+    if (!isKit) { more.appendChild(eg); more.appendChild(el('div', { class:'rgroup' }, [fillBtn, meBtn])); }
     if (o.mount === 'facade') more.appendChild(ft);
+    else if (o.mount === 'ground') { more.appendChild(fc); more.appendChild(tl); if (o.tilt !== null && o.tilt !== undefined) more.appendChild(tlBtn); }
+    else if (o.mount === 'pergola') { more.appendChild(fc); more.appendChild(tlP); }
     else { more.appendChild(pm); if (o.pmode !== 'roof') { more.appendChild(fc); more.appendChild(tl); if (o.tilt !== null && o.tilt !== undefined) more.appendChild(tlBtn); }
       else if (RF.n !== 0) {
         /* «On the slope»: any of the roof's slopes, named by the way it faces and its pitch */
@@ -12342,6 +12425,13 @@ if (F.chim || F.par) {
           Ls.forEach(q => sel.appendChild(el('option', { value:q.az, text:t('faces') + ' ' + COMPASS8[Math.round(q.az / 45) % 8] + ' (' + q.az + '°) · ' + fmt(q.th, 0) + '° · ' + fmt(q.area, 0) + ' m²' + (q.main ? ' · ' + t('main facade') : ''),
             selected:cur && cur.key === q.key ? 'selected' : null })));
           more.appendChild(el('div', { class:'ctl' }, [el('label', { text:t('Slope') }), sel])); } } }
+    /* a rack on the roof of any body of the plan, not only the largest */
+    if ((o.mount || 'roof') === 'roof' && o.pmode !== 'roof') { const bxs = roofModel(G, RF).pl.boxes;
+      if (bxs.length > 1) { const sel = el('select', { 'aria-label':t('Body'), style:'font:inherit;font-size:12px;max-width:100%',
+          onchange:e => { const sp = solSpec(RF, key); sp.box = e.target.value === '' ? null : +e.target.value; sp.dx = 0; sp.dy = 0; redo(); } });
+        sel.appendChild(el('option', { value:'', text:t('the largest') }));
+        bxs.forEach((b, i) => sel.appendChild(el('option', { value:i, text:(i + 1) + ' · ' + fmt(b[2] - b[0], 1) + ' × ' + fmt(b[3] - b[1], 1) + ' m', selected:o.box === i ? 'selected' : null })));
+        more.appendChild(el('div', { class:'ctl' }, [el('label', { text:t('Body') }), sel])); } }
     solBox.appendChild(more);
     solBox.appendChild(pmH);
   });
@@ -12398,12 +12488,14 @@ if (F.chim || F.par) {
       const facing = COMPASS8[Math.round(sn.az / 45) % 8];
       if (!sn.fld || !sn.fld.fits) {
         if (sn.fld && sn.fld.noTank) { parts.push(what + ' — ' + t('no room for the tank above the collectors: move the kit down the roof or toward its middle')); return; }
-        parts.push(what + ' — ' + t(sn.fld && sn.fld.facade ? 'no room on that facade under the eave: lower it, tilt it more, or put it on the roof' : sn.fld && sn.fld.free ? 'no room on the roof for a rack here: move it, or tilt it less' : 'no room on this slope for one module'));
+        parts.push(what + ' — ' + t(sn.fld && sn.fld.pergola ? 'no room for a pergola on that wall: lower its tilt, or turn it to another wall' : sn.fld && sn.fld.ground ? 'no room on the ground there: move it away from the building' : sn.fld && sn.fld.facade ? 'no room on that facade under the eave: lower it, tilt it more, or put it on the roof' : sn.fld && sn.fld.free ? 'no room on the roof for a rack here: move it, or tilt it less' : 'no room on this slope for one module'));
         return;
       }
       anyFit = true;
       const fl = sn.fld;
-      const where = fl.facade ? t('on the facade facing') + ' ' + facing + ', ' + t('on brackets at') + ' ' + sn.tilt + '°'
+      const where = fl.pergola ? t('on a pergola facing') + ' ' + facing + ' ' + t('at') + ' ' + sn.tilt + '°'
+        : fl.ground ? t('racked on the ground at') + ' ' + sn.tilt + '° ' + t('facing') + ' ' + facing
+        : fl.facade ? t('on the facade facing') + ' ' + facing + ', ' + t('on brackets at') + ' ' + sn.tilt + '°'
         : fl.slope ? t('on the slope at') + ' ' + sn.tilt + '° ' + t('facing') + ' ' + facing + (!fl.slope.main && !collectPlane(roofModel(G, RF)) ? ' (' + t('no slope faces the main facade') + ')' : '')
         : fl.free ? t('racked on a metal frame at') + ' ' + sn.tilt + '° ' + t('facing') + ' ' + facing + (fl.auto ? ' (' + t('no slope faces the main facade') + ')' : RF.n === 0 ? ' ' + t('on the flat roof') : '')
         : t('on the slope at') + ' ' + sn.tilt + '° ' + t('facing') + ' ' + facing;
@@ -12411,8 +12503,8 @@ if (F.chim || F.par) {
       const Zp = rt === null ? null : solSizing(tech, sn.out, G);
       const homes = rt === null ? '' : ' · ' + (Zp ? Math.round(Zp.r * 100) + ' % ' + t('of the house’s use') : solHomes(tech, sn.out));
       /* a field smaller than asked says so, and by how much */
-      const askC = sn.kit ? Math.min(2, sn.sol.cols || 1) : sn.sol.cols, askR = sn.kit ? 1 : sn.sol.rows;
-      const cap = (fl.capped ? ' · ' + t('capped at a house roof') : '')
+      const askC = sn.kit ? Math.min(2, sn.sol.cols || 1) : sn.sol.cols, askR = sn.kit ? 1 : fl.pergola ? Math.min(sn.sol.rows, fl.maxR) : sn.sol.rows;
+      const cap = (fl.nSkip ? ' · ' + fl.nSkip + ' ' + t('modules taken away') : '') + (fl.capped ? ' · ' + t('capped at a house roof') : '')
         + (!fl.capped && (fl.c < askC || fl.r < askR) ? ' · ' + t('cut back from') + ' ' + askC + ' × ' + askR + ' ' + t('to') + ' ' + fl.c + ' × ' + fl.r + ': ' + t('no room for more here') : '');
       const loc = LANG === 'pt' ? 'pt-PT' : 'en-GB', yr = Math.round(sn.out).toLocaleString(loc) + ' kWh/' + t('year') + (tech === 'pv' ? ' · ' + fmt(sn.kWp, 2) + ' kWp' : '')
         + (sn.kit ? ' ' + t('used') + ' · ' + t('tank') + ' ' + sn.kit.V + ' L · ' + t('solar fraction') + ' ' + Math.round(sn.kit.frac * 100) + ' %' : '');
@@ -12442,7 +12534,7 @@ if (F.chim || F.par) {
       const t = sn.T, nm = key === 'pv' ? 'PV panels' : key === 'thermal' ? 'Thermal collectors' : (t === 'pv' ? 'PV panels' : 'Thermal collectors') + ' ' + key;
       rows.push(['Solar collection (' + nm + ')', nm],
         [nm + ' field (columns × rows)', sn.fld && sn.fld.fits ? sn.fld.c + ' × ' + sn.fld.r : 'does not fit'],
-        [nm + ' kind', sn.kind.en], [nm + ' mounting', sn.fld && sn.fld.facade ? 'facade, on brackets' : sn.fld && sn.fld.free ? 'racked on a metal frame' : 'flush on the slope'],
+        [nm + ' kind', sn.kind.en], [nm + ' mounting', sn.fld && sn.fld.pergola ? 'pergola against the wall' : sn.fld && sn.fld.ground ? 'racked on the ground' : sn.fld && sn.fld.facade ? 'facade, on brackets' : sn.fld && sn.fld.free ? 'racked on a metal frame' : 'flush on the slope'],
         [t === 'pv' ? 'PV module efficiency (%)' : nm + ' η0 / a1 / a2', t === 'pv' ? Math.round(sn.kind.eff * 100) : sn.kind.eta0 + ' / ' + sn.kind.a1 + ' / ' + sn.kind.a2],
         [nm + ' area (m²)', +sn.area.toFixed(2)], [nm + ' azimuth (°)', Math.round(sn.az)], [nm + ' pitch (°)', sn.tilt],
         [nm + ' optimum pitch (°)', sn.opt.tilt], [nm + ' sun on plane (kWh/m²·year)', Math.round(sn.plane)],
@@ -12465,7 +12557,7 @@ if (F.chim || F.par) {
   solarRedraw = () => { roofDraw(); };
   host._refresh = () => { roofCam.sync(); refreshRoof(); buildCanopyUI(); benchStage(stage); };   // a canopy may have been made by a balcony on Site   // the plan may have changed on Site since this tab was built
   host.appendChild(hint('roof-solar',
-    'Choose <b>PV panels</b> and/or <b>thermal collectors</b> under <b>Solar collection</b>, right of the model — one of each, or both together: electricity and heat share the slope — then size each field — by its columns and rows, or by dragging the amber point at its corner across the roof. Laid <b>On the slope</b>, the modules lie flush on a slope picked beside the field — any of the roof\u2019s slopes, each named by the way it faces and its pitch; unless picked, the largest roof plane facing the main facade (where the ridge runs front to back and none does, the slope facing nearest the equator) — whatever the plan’s wings, recesses or patio do to it — rows from 0.4 m above its lowest edge, kept 0.3 m inside it, clear of ridges, hips and valleys — so they face the direction set on Site; <b>racked</b> — the default, and the way on a flat roof or where no slope faces the main facade — they stand on metal frames facing the equator at the tilt set beside them (the latitude unless changed), each row spaced so the 21 December noon sun clears the row in front. The sun on the collector plane is read from the site’s own horizontal irradiation — daily shortwave radiation 1991–2020 from the ERA5 reanalysis (Hersbach et al., 2020), via Open-Meteo — carried onto the tilted plane month by month with the method of Duffie &amp; Beckman: the Erbs, Klein &amp; Duffie monthly split into beam and diffuse, the beam ratio over each month’s mean day (Klein), the isotropic sky and 20 % ground reflection. The pitch’s share of the best yield is the one pitch score on the model. PV: modules of about 20 % efficiency (0.20 kWp per m²) and a performance ratio of 0.80 (IEC 61724-1) give the electricity. Thermal: a flat-plate collector read by the EN ISO 9806 efficiency curve with typical coefficients (η0 0.78, a1 3.5, a2 0.015) at a 50 °C mean fluid against each month’s air temperature gives the heat it can collect — more than a house draws in summer, so a real system’s solar fraction is lower. A real module’s or collector’s datasheet replaces these figures. Without the site’s data the numbers rest on an assumed clearness index of 0.55 and say so. Add as many fields as the design needs — <b>Add a PV field</b>, <b>Add a thermal field</b> — each an object of its own, on any slope or facade, with its own size, kind, tilt and place; <b>Fill</b> lays modules as far as the <b>edge clearance</b> allows. No field is cut back at a household’s scale: one that goes past what the house uses says so, in yellow or red, beside its kWp and kWh a year. Each field earns a rating against the best pitch — <b>good</b> from 90 %, <b>fair</b> from 70 %, <b>poor</b> below — in green, yellow and red, with the yearly kilowatt-hours and about how many homes’ share that is.'));
+    'Choose <b>PV panels</b> and/or <b>thermal collectors</b> under <b>Solar collection</b>, right of the model — one of each, or both together: electricity and heat share the slope — then size each field — by its columns and rows, or by dragging the amber point at its corner across the roof. Laid <b>On the slope</b>, the modules lie flush on a slope picked beside the field — any of the roof\u2019s slopes, each named by the way it faces and its pitch; unless picked, the largest roof plane facing the main facade (where the ridge runs front to back and none does, the slope facing nearest the equator) — whatever the plan’s wings, recesses or patio do to it — rows from 0.4 m above its lowest edge, kept 0.3 m inside it, clear of ridges, hips and valleys — so they face the direction set on Site; <b>racked</b> — the default, and the way on a flat roof or where no slope faces the main facade — they stand on metal frames facing the equator at the tilt set beside them (the latitude unless changed), each row spaced so the 21 December noon sun clears the row in front. The sun on the collector plane is read from the site’s own horizontal irradiation — daily shortwave radiation 1991–2020 from the ERA5 reanalysis (Hersbach et al., 2020), via Open-Meteo — carried onto the tilted plane month by month with the method of Duffie &amp; Beckman: the Erbs, Klein &amp; Duffie monthly split into beam and diffuse, the beam ratio over each month’s mean day (Klein), the isotropic sky and 20 % ground reflection. The pitch’s share of the best yield is the one pitch score on the model. PV: modules of about 20 % efficiency (0.20 kWp per m²) and a performance ratio of 0.80 (IEC 61724-1) give the electricity. Thermal: a flat-plate collector read by the EN ISO 9806 efficiency curve with typical coefficients (η0 0.78, a1 3.5, a2 0.015) at a 50 °C mean fluid against each month’s air temperature gives the heat it can collect — more than a house draws in summer, so a real system’s solar fraction is lower. A real module’s or collector’s datasheet replaces these figures. Without the site’s data the numbers rest on an assumed clearness index of 0.55 and say so. Add as many fields as the design needs — <b>Add a PV field</b>, <b>Add a thermal field</b> — each an object of its own, on any slope or facade, with its own size, kind, tilt and place; <b>Fill</b> lays modules as far as the <b>edge clearance</b> allows. A field may stand on <b>a pergola</b> against the wall facing the sun — a gently sloped latada from 2.8 m down to no lower than 2.1 m, on posts, that shades the wall in summer — or racked on <b>the ground</b>, clear of the building; on the roof it can be racked over any <b>body</b> of the plan. <b>Remove or restore modules</b> takes modules away one at a time with a click on the model, around a chimney or a skylight, and puts them back. No field is cut back at a household’s scale: one that goes past what the house uses says so, in yellow or red, beside its kWp and kWh a year. Each field earns a rating against the best pitch — <b>good</b> from 90 %, <b>fair</b> from 70 %, <b>poor</b> below — in green, yellow and red, with the yearly kilowatt-hours and about how many homes’ share that is.'));
   host.appendChild(hint('roof-solar-mount',
     '<b>Where and how the collectors sit.</b> Each field — PV, thermal, or both — can be <b>mounted on the roof</b> or <b>on a facade</b>. On the roof it is racked on a metal frame by default: it faces the equator (true south here in the northern hemisphere) whatever way the slopes run — on a slope turned east or west, on the back slope, on a flat roof — tilted to the latitude; turn it with <b>Facing</b> (east is −, west +) and pitch it with <b>Tilt</b> to see what each degree costs or gains, or lay it <b>On the slope</b> facing the main facade. On a facade it hangs on brackets on the outer wall facing nearest the equator, under the eave, tilted out from the horizontal (90° lies flat on the wall) — the wall\u2019s own orientation is the one it gets, and windows or doors behind it are not checked. <b>Kind</b> sets the values: PV monocrystalline about 20 % or polycrystalline about 16 % (kWp per m² is that efficiency at the 1 000 W/m² of the standard test, IEC 61215), performance ratio 0.80; thermal flat plate (η0 0.78, a1 3.5 W/m²K, a2 0.015 W/m²K²) or evacuated tube (η0 0.55, a1 1.2, a2 0.008, on the gross area), read at 50 °C by EN ISO 9806 — or a <b>thermosiphon kit</b>: one or two flat-plate collectors in a single row with a horizontal tank above their top edge (150 L on 2 m², 300 L on 4 m²), the warmed water rising into it with no pump. A kit is read against the hot water it serves: one tank a day, 40 L a person heated by 35 K (the REH convention — check the regulation in force); what the collectors catch beyond each month\u2019s draw is lost, so its part of the index gives the heat used and the <b>solar fraction</b> — the share of that hot water the sun provides. These are typical catalogue values — a real datasheet replaces them. The index\u2019s parts, under the model, give the year\u2019s <b>PV kWh</b>, <b>heat kWh</b> and the PV\u2019s <b>peak power in kWp</b> — the installed power the licensing and self-consumption rules count — and the line under each field gives its values, its specific yield (kWh/kWp·year) and its share of the best a collector of that kind could do here, facing the equator at its best tilt.'));
   refreshRoof();
@@ -12568,6 +12660,13 @@ if (F.chim || F.par) {
     }
     return null;
   };
+  /** The module of field k under the pointer, kept or taken away. */
+  const moduleAt = (clientX, clientY, k) => {
+    const sn = solarNowFor(k); if (!sn || !sn.fld || !sn.fld.fits || !roofPanel.W) return null;
+    const r = rcv.getBoundingClientRect(), FR = roofFrame(roofPanel.W, roofPanel.H), x = clientX - r.left, y = clientY - r.top;
+    for (const mo of sn.fld.mods.concat(sn.fld.ghost || [])) if (inPoly(x, y, mo.q.map(q => projF(FR, q[0], q[1], q[2])))) return mo;
+    return null;
+  };
   /** Is the pointer on a field's centre node? It moves the field, like the body. */
   const fieldCenterAt = (clientX, clientY) => {
     for (const t of solIds(RF)) {
@@ -12659,6 +12758,18 @@ if (F.chim || F.par) {
   const orbit = orbitDrag(RCAM, (az, e) => roofCam.set(az, e));
   rcv.addEventListener('pointerdown', ev => {
     badgeDown = badgeAt(ev.clientX, ev.clientY); badgeX = ev.clientX; badgeY = ev.clientY;
+    if (modEdit) {
+      const hit = moduleAt(ev.clientX, ev.clientY, modEdit);
+      if (hit) {
+        ev.preventDefault();
+        const sp = solSpec(RF, modEdit), id = hit.i + ',' + hit.j; sp.skip = Array.isArray(sp.skip) ? sp.skip : [];
+        const ix = sp.skip.indexOf(id);
+        if (ix >= 0) sp.skip.splice(ix, 1);
+        else { const sn = solarNowFor(modEdit); if (sn && sn.n > 1) sp.skip.push(id); else toast(t('A field keeps at least one module')); }
+        roofDraw();
+        return;
+      }
+    }
     const fh = fieldAt(ev.clientX, ev.clientY);
     if (fh) {
       ev.preventDefault();
@@ -36361,7 +36472,7 @@ Object.assign(PT_HINT, {
   'sce-src':
     'A zona é a do Manual SCE (Despacho n.º 6476-H/2021, §5.3): a região a partir do concelho (Anexo II), os seus valores de referência (Tabelas 9 e 10) corrigidos para a altitude que indicou (Eq. 2), e os limiares das Tabelas 7 e 8. O regulamento não lê nem a estação nem as coordenadas — corrija a altitude para a do edifício, e veja na escala quão perto de uma fronteira ele fica. As intenções e os sistemas passivos são de Gonçalves e Mariz Graça (2004), cujos nomes de zona o regulamento manteve enquanto os limiares por detrás deles mudaram; o entorno leva as mesmas intenções para o lote. Nada disto é uma exigência: os limites estão na Portaria n.º 138-I/2021, e o Construction Advisor dá-os.',
   'roof-solar':
-    'Escolha <b>painéis fotovoltaicos</b> ou <b>colectores térmicos</b> em <b>Captação solar</b>, à direita do modelo, e dimensione o campo — pelas colunas e filas, ou arrastando o ponto âmbar no seu canto sobre a cobertura. <b>Na vertente</b>, os módulos assentam rentes numa vertente escolhida ao lado do campo — qualquer das vertentes da cobertura, cada uma nomeada pela orientação e pela inclinação; se nenhuma for escolhida, o maior plano virado para a fachada principal (onde a cumeeira corre da frente para trás e nenhum o está, a vertente mais virada ao equador) — seja o que for que as alas, os recuos ou o pátio da planta lhe façam — filas a partir de 0,4 m acima do seu bordo mais baixo, 0,3 m para dentro dele, livres de cumeeiras, rincões e larós — pelo que ficam virados para a orientação definida no separador Local; <b>em estrutura</b> — por omissão, e sempre numa cobertura plana ou onde nenhuma vertente esteja virada para a fachada principal — ficam sobre estruturas metálicas viradas para o equador, à inclinação escolhida ao lado (a latitude, se não a mudar), cada fila espaçada para que o sol do meio-dia de 21 de Dezembro passe por cima da fila da frente. O sol no plano dos colectores é lido da irradiação horizontal do próprio local — radiação de onda curta diária 1991–2020 da reanálise ERA5 (Hersbach et al., 2020), via Open-Meteo — levada para o plano inclinado mês a mês pelo método de Duffie &amp; Beckman: a separação mensal em directa e difusa de Erbs, Klein &amp; Duffie, a razão da directa no dia médio de cada mês (Klein), o céu isotrópico e 20 % de reflexão do solo. A parte da melhor produção que a inclinação dá é a única pontuação da inclinação no modelo. FV: módulos de cerca de 20 % de rendimento (0,20 kWp por m²) e um índice de desempenho de 0,80 (IEC 61724-1) dão a electricidade. Térmico: um colector plano lido pela curva de rendimento da EN ISO 9806 com coeficientes típicos (η0 0,78, a1 3,5, a2 0,015), a uma temperatura média do fluido de 50 °C contra a temperatura do ar de cada mês, dá o calor que consegue captar — mais do que uma casa consome no verão, pelo que a fracção solar de um sistema real é menor. A ficha técnica de um módulo ou colector real substitui estes valores. Sem os dados do local, os números assentam num índice de limpidez assumido de 0,55 e dizem-no. Acrescente os campos que o projeto pedir — <b>Acrescentar campo FV</b>, <b>Acrescentar campo térmico</b> —, cada um um objeto próprio, em qualquer vertente ou fachada, com tamanho, tipo, inclinação e lugar próprios; <b>Preencher</b> assenta módulos até onde o <b>afastamento ao bordo</b> deixa. Nenhum campo é cortado à escala de uma casa: o que passa do consumo da casa di-lo, a amarelo ou a vermelho, ao lado dos seus kWp e kWh por ano. Cada campo ganha uma classificação contra a melhor inclinação — <b>boa</b> desde 90 %, <b>razoável</b> desde 70 %, <b>fraca</b> abaixo — a verde, amarelo e vermelho, com os quilowatts-hora anuais e a parte de quantas casas que isso é.',
+    'Escolha <b>painéis fotovoltaicos</b> ou <b>colectores térmicos</b> em <b>Captação solar</b>, à direita do modelo, e dimensione o campo — pelas colunas e filas, ou arrastando o ponto âmbar no seu canto sobre a cobertura. <b>Na vertente</b>, os módulos assentam rentes numa vertente escolhida ao lado do campo — qualquer das vertentes da cobertura, cada uma nomeada pela orientação e pela inclinação; se nenhuma for escolhida, o maior plano virado para a fachada principal (onde a cumeeira corre da frente para trás e nenhum o está, a vertente mais virada ao equador) — seja o que for que as alas, os recuos ou o pátio da planta lhe façam — filas a partir de 0,4 m acima do seu bordo mais baixo, 0,3 m para dentro dele, livres de cumeeiras, rincões e larós — pelo que ficam virados para a orientação definida no separador Local; <b>em estrutura</b> — por omissão, e sempre numa cobertura plana ou onde nenhuma vertente esteja virada para a fachada principal — ficam sobre estruturas metálicas viradas para o equador, à inclinação escolhida ao lado (a latitude, se não a mudar), cada fila espaçada para que o sol do meio-dia de 21 de Dezembro passe por cima da fila da frente. O sol no plano dos colectores é lido da irradiação horizontal do próprio local — radiação de onda curta diária 1991–2020 da reanálise ERA5 (Hersbach et al., 2020), via Open-Meteo — levada para o plano inclinado mês a mês pelo método de Duffie &amp; Beckman: a separação mensal em directa e difusa de Erbs, Klein &amp; Duffie, a razão da directa no dia médio de cada mês (Klein), o céu isotrópico e 20 % de reflexão do solo. A parte da melhor produção que a inclinação dá é a única pontuação da inclinação no modelo. FV: módulos de cerca de 20 % de rendimento (0,20 kWp por m²) e um índice de desempenho de 0,80 (IEC 61724-1) dão a electricidade. Térmico: um colector plano lido pela curva de rendimento da EN ISO 9806 com coeficientes típicos (η0 0,78, a1 3,5, a2 0,015), a uma temperatura média do fluido de 50 °C contra a temperatura do ar de cada mês, dá o calor que consegue captar — mais do que uma casa consome no verão, pelo que a fracção solar de um sistema real é menor. A ficha técnica de um módulo ou colector real substitui estes valores. Sem os dados do local, os números assentam num índice de limpidez assumido de 0,55 e dizem-no. Acrescente os campos que o projeto pedir — <b>Acrescentar campo FV</b>, <b>Acrescentar campo térmico</b> —, cada um um objeto próprio, em qualquer vertente ou fachada, com tamanho, tipo, inclinação e lugar próprios; <b>Preencher</b> assenta módulos até onde o <b>afastamento ao bordo</b> deixa. Um campo pode ficar numa <b>latada</b> encostada à parede virada ao sol — um plano pouco inclinado dos 2,8 m até não menos de 2,1 m, sobre pilares, que sombreia a parede no verão — ou em estrutura <b>no chão</b>, afastado do edifício; na cobertura, pode assentar sobre qualquer <b>corpo</b> da planta. <b>Remover ou repor módulos</b> tira módulos um a um com um clique no modelo, à volta de uma chaminé ou de uma clarabóia, e volta a pô-los. Nenhum campo é cortado à escala de uma casa: o que passa do consumo da casa di-lo, a amarelo ou a vermelho, ao lado dos seus kWp e kWh por ano. Cada campo ganha uma classificação contra a melhor inclinação — <b>boa</b> desde 90 %, <b>razoável</b> desde 70 %, <b>fraca</b> abaixo — a verde, amarelo e vermelho, com os quilowatts-hora anuais e a parte de quantas casas que isso é.',
   'vent-form':
     'As duas leituras por baixo do modelo qualificam a <b>forma</b> desenhada no Local — a barra, a sua quebra, o seu pátio — para o ar, seja o que for que se plante à volta. <b>Verão</b>: cada meio metro de piso olha ao longo dos dois eixos da planta até à primeira parede de cada lado. Com janelas nas duas paredes opostas a não mais de cinco alturas de piso uma da outra (aqui %1 m) pode ter ventilação cruzada; não sendo assim, a menos de 2,5 alturas de piso (%2 m) de uma parede com janela é unilateral; para lá das duas fica fora do alcance da ventilação natural. As profundidades de 5 × e 2,5 × são as regras práticas do CIBSE AM10, lidas nas paredes da planta e não em compartimentos. Uma barra estreita, uma ala, um recuo ou um pátio trazem piso para dentro do alcance; uma planta quadrada funda deixa o meio de fora. A leitura diz também se os percursos cruzados seguem o vento de Junho a Agosto ou o atravessam. <b>Inverno</b>: o vento de Dezembro a Fevereiro é levado a todas as paredes voltadas para ele, e uma parede conta como abrigada onde uma linha de volta ao vento encontra outra parte do edifício — as paredes interiores de um pátio, o sotavento de uma ala. A leitura é a parte de todo o vidro que fica de frente para esse vento sem abrigo: 15 % ou menos lê-se como fechada, acima de 35 % como aberta (cortes didácticos desta aplicação). A forma entra nas duas classificações: o sotavento do próprio edifício corta o vento de inverno nas paredes que abriga, e a classificação de verão só lê um percurso cruzado que alcance pelo menos um quarto do piso.',
   'vent-scores':
@@ -36571,7 +36682,7 @@ Object.assign(PT, {
 
 Object.assign(PT, {
   "south": "sul", "north": "norte", "Mounted on": "Montado em", "the roof": "na cobertura", "a facade": "numa fachada", "Racked, facing": "Em estrutura, virado a",
-  "Facing": "Orientação", "Tilt": "Inclinação", "latitude": "latitude", "Back to the latitude": "Voltar à latitude", "Add a PV field": "Acrescentar campo FV", "Add a thermal field": "Acrescentar campo térmico", "Remove this field": "Remover este campo", "Fill": "Preencher", "Fill the roof as far as the clearance allows": "Preencher até onde o afastamento deixa", "Edge clearance": "Afastamento ao bordo", "All PV fields": "Todos os campos FV", "All thermal fields": "Todos os campos térmicos", "Tilt from the horizontal": "Inclinação sobre a horizontal",
+  "Facing": "Orientação", "Tilt": "Inclinação", "latitude": "latitude", "Back to the latitude": "Voltar à latitude", "Add a PV field": "Acrescentar campo FV", "Add a thermal field": "Acrescentar campo térmico", "Remove this field": "Remover este campo", "Fill": "Preencher", "Fill the roof as far as the clearance allows": "Preencher até onde o afastamento deixa", "Edge clearance": "Afastamento ao bordo", "a pergola": "numa latada", "the ground": "no chão", "Pergola tilt": "Inclinação da latada", "Body": "Corpo", "the largest": "o maior", "Remove or restore modules": "Remover ou repor módulos", "Done": "Concluído", "Click a module on the model to take it away; click its dashed place to put it back": "Clique num módulo no modelo para o tirar; clique no lugar tracejado para o repor", "on a pergola facing": "numa latada virada a", "racked on the ground at": "em estrutura no chão a", "modules taken away": "módulos tirados", "A field keeps at least one module": "Um campo fica com pelo menos um módulo", "no room for a pergola on that wall: lower its tilt, or turn it to another wall": "não há lugar para uma latada nessa parede: baixe a inclinação ou vire-a para outra parede", "no room on the ground there: move it away from the building": "não há lugar no chão aí: afaste-a do edifício", "All PV fields": "Todos os campos FV", "All thermal fields": "Todos os campos térmicos", "Tilt from the horizontal": "Inclinação sobre a horizontal",
   "flat on the wall": "rente à parede", "Kind": "Tipo", "at": "a", "peak": "pico", "of useful heat": "de calor útil",
   "on the facade facing": "na fachada virada a", "on brackets at": "em consolas a", "racked on a metal frame at": "em estrutura metálica a",
   "no slope faces the main facade": "nenhuma vertente virada para a fachada principal", "on the flat roof": "na cobertura plana", "of the best here": "do melhor aqui",
