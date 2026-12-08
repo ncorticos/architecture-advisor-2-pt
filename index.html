@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AA2 PT—Bioclimatic Design</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect rx='112' fill='%23000'/%3E%3Cpath d='M98.0 360.0 V242.0 L160.0 150.0 L222.0 242.0 V360.0' fill='none' stroke='%230EA64E' stroke-width='30' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M88.0 242.0 H232.0' stroke='%230EA64E' stroke-width='30' stroke-linecap='round'/%3E%3Cpath d='M290.0 360.0 V242.0 L352.0 150.0 L414.0 242.0 V360.0' fill='none' stroke='%23E23A3A' stroke-width='30' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M280.0 242.0 H424.0' stroke='%23E23A3A' stroke-width='30' stroke-linecap='round'/%3E%3Ctext x='352' y='338' font-family='Inter, Arial, sans-serif' font-size='92' font-weight='800' fill='%232DD4BF' text-anchor='middle'%3E2%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%3Crect width=%22512%22 height=%22512%22 rx=%22112%22 fill=%22%231E2A38%22/%3E%3Cg transform=%22translate(256 262) scale(1.08) translate(-260 -277)%22%3E%3Crect x=%22210%22 y=%22190%22 width=%2226%22 height=%2270%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%22203%22 y=%22182%22 width=%2240%22 height=%2214%22 fill=%22%23FFFFFF%22/%3E%3Cpath d=%22M64 272 L160 214 L256 272 Z%22 fill=%22%23E0622A%22/%3E%3Crect x=%2276%22 y=%22272%22 width=%22168%22 height=%22140%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%2276%22 y=%22386%22 width=%22168%22 height=%2226%22 fill=%22%232563EB%22/%3E%3Crect x=%22100%22 y=%22302%22 width=%2230%22 height=%2230%22 fill=%22%232563EB%22/%3E%3Crect x=%22166%22 y=%22316%22 width=%2236%22 height=%2270%22 fill=%22%232563EB%22/%3E%3Cpath d=%22M268 300 L362 142 L456 300 Z%22 fill=%22%23E3B23C%22/%3E%3Crect x=%22284%22 y=%22300%22 width=%22156%22 height=%22112%22 fill=%22%23A8672E%22/%3E%3Crect x=%22284%22 y=%22326%22 width=%22156%22 height=%225%22 fill=%22%238A5222%22/%3E%3Crect x=%22284%22 y=%22354%22 width=%22156%22 height=%225%22 fill=%22%238A5222%22/%3E%3Crect x=%22284%22 y=%22382%22 width=%22156%22 height=%225%22 fill=%22%238A5222%22/%3E%3Crect x=%22298%22 y=%22318%22 width=%2230%22 height=%2230%22 fill=%22%23F4E4C1%22/%3E%3Crect x=%22368%22 y=%22334%22 width=%2238%22 height=%2278%22 fill=%22%235B3716%22/%3E%3C/g%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#ffffff">
@@ -44,6 +44,10 @@ header{
 }
 .hbar{display:flex; align-items:center; gap:18px; padding:10px 24px; max-width:1680px; margin:0 auto}
 .brand{display:flex; align-items:baseline; gap:9px; flex:0 0 auto}
+.brand .logo{align-self:center; display:flex; flex:0 0 auto}.brand .logo svg{display:block}
+#updBar{position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:200; display:flex; align-items:center; gap:12px; max-width:calc(100vw - 24px);
+  padding:10px 12px 10px 16px; border-radius:10px; background:#1E2A38; color:#fff; font-size:13.5px; box-shadow:0 8px 24px -8px rgba(0,0,0,.45)}
+#updBar[hidden]{display:none}#updBar .btn{background:#fff; color:#1E2A38; border-color:#fff}#updBar .x{background:none; border:none; color:#cbd5e1; cursor:pointer; font-size:16px; padding:0 4px}
 .brand b{font-size:15px; font-weight:650; letter-spacing:-0.015em}
 .brand span{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.09em}
 .langsel{display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:#fff; flex:0 0 auto}
@@ -440,6 +444,8 @@ body.in-study .foot-refs{display:none}
   gap:4px 16px; align-items:start}
 .s-site{grid-area:site}.s-norm{grid-area:norm}.s-sce{grid-area:sce; min-width:0; margin-top:12px}.s-side{grid-area:side}
 .s-site,.s-clim,.s-side{display:flex; flex-direction:column; gap:4px; min-width:0}
+/* the climograph is drawn on Site, where the climate is studied: not repeated here */
+.setup .s-clim{display:none !important}
 .setup .gh{font-size:10.5px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); margin:8px 0 1px}
 .setup .gh:first-child{margin-top:0}
 .sbox{display:flex; flex-direction:column; gap:12px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--wash); margin:0 0 6px}
@@ -716,7 +722,7 @@ details.more[open] > summary{color:var(--ink)}
 
 <header>
   <div class="hbar">
-    <div class="brand"><b>Architecture Advisor 2 PT</b><span data-t="brandsub">Bioclimatic Design</span></div>
+    <div class="brand"><span class="logo" aria-hidden="true"><svg width="22" height="22" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#1E2A38"/><g transform="translate(256 262) scale(1.08) translate(-260 -277)"><rect x="210" y="190" width="26" height="70" fill="#FFFFFF"/><rect x="203" y="182" width="40" height="14" fill="#FFFFFF"/><path d="M64 272 L160 214 L256 272 Z" fill="#E0622A"/><rect x="76" y="272" width="168" height="140" fill="#FFFFFF"/><rect x="76" y="386" width="168" height="26" fill="#2563EB"/><rect x="100" y="302" width="30" height="30" fill="#2563EB"/><rect x="166" y="316" width="36" height="70" fill="#2563EB"/><path d="M268 300 L362 142 L456 300 Z" fill="#E3B23C"/><rect x="284" y="300" width="156" height="112" fill="#A8672E"/><rect x="284" y="326" width="156" height="5" fill="#8A5222"/><rect x="284" y="354" width="156" height="5" fill="#8A5222"/><rect x="284" y="382" width="156" height="5" fill="#8A5222"/><rect x="298" y="318" width="30" height="30" fill="#F4E4C1"/><rect x="368" y="334" width="38" height="78" fill="#5B3716"/></g></svg></span><b>Architecture Advisor 2 PT</b><span data-t="brandsub">Bioclimatic Design</span></div>
     <div class="filechip sitechip" id="sitechip">
       <span class="loc" id="chipLoc"></span>
       <span class="meta" id="chipMeta"></span>
@@ -828,33 +834,6 @@ details.more[open] > summary{color:var(--ink)}
               <span class="fieldstatus" id="altStatus"></span>
             </div>
           </div>
-          <div class="gh" data-t="ghBuilding">The building</div>
-          <div class="sbox">
-            <div class="fld">
-              <label for="selUse" data-t="fldUse">Building use</label>
-              <select id="selUse">
-                <option value="hab" data-t="useHab">Dwelling</option>
-                <option value="cs" data-t="useCS">Commerce and services</option>
-              </select>
-              <span class="sub" data-t="fldUseSub">Decides how the plan is read: a dwelling is zoned by hour of occupation, a workplace by internal gain.</span>
-            </div>
-            <div class="fld">
-              <label data-t="fldOp">Type of intervention</label>
-              <div class="seg" id="segOp" role="group" aria-label="Type of intervention">
-                <button type="button" data-op="new" aria-pressed="true" data-t="opNew">New construction</button>
-                <button type="button" data-op="renovation" aria-pressed="false" data-t="opRenovation">Major renovation</button>
-              </div>
-              <span class="sub" data-t="fldOpSub">A new building can still choose its orientation and its form; a renovation has to take both as found.</span>
-            </div>
-            <div class="fld">
-              <label data-t="fldMethod">Study approach</label>
-              <div class="seg" id="segMethod" role="group" aria-label="Study approach">
-                <button type="button" data-method="olgyay" aria-pressed="true" data-t="mOlgyay">Olgyay — bioclimatic</button>
-                <button type="button" data-method="popular" aria-pressed="false" data-t="mPopular">Popular models</button>
-              </div>
-              <span class="sub" data-t="fldMethodSub">Olgyay reads the climate and derives the form from it. The popular models start from the house built at this place — by region, altitude and face — and check every tab against it.</span>
-            </div>
-          </div>
         </div>
 
         <div class="s-norm panel normals" id="normalsBlock">
@@ -917,6 +896,37 @@ details.more[open] > summary{color:var(--ink)}
         <div class="s-sce" id="sceBlock"></div>
 
         <div class="s-side">
+          <div class="gh" data-t="ghBuilding">The building</div>
+          <div class="sbox">
+            <div class="fld">
+              <label data-t="fldUse">Building use</label>
+              <select id="selUse" hidden>
+                <option value="hab" data-t="useHab">Dwelling</option>
+                <option value="cs" data-t="useCS">Commerce and services</option>
+              </select>
+              <div class="seg" id="segUse" role="group" aria-label="Building use">
+                <button type="button" data-use="hab" aria-pressed="true" data-t="useHab">Dwelling</button>
+                <button type="button" data-use="cs" aria-pressed="false" data-t="useCS">Commerce and services</button>
+              </div>
+              <span class="sub" data-t="fldUseSub">Decides how the plan is read: a dwelling is zoned by hour of occupation, a workplace by internal gain.</span>
+            </div>
+            <div class="fld">
+              <label data-t="fldOp">Type of intervention</label>
+              <div class="seg" id="segOp" role="group" aria-label="Type of intervention">
+                <button type="button" data-op="new" aria-pressed="true" data-t="opNew">New construction</button>
+                <button type="button" data-op="renovation" aria-pressed="false" data-t="opRenovation">Major renovation</button>
+              </div>
+              <span class="sub" data-t="fldOpSub">A new building can still choose its orientation and its form; a renovation has to take both as found.</span>
+            </div>
+            <div class="fld">
+              <label data-t="fldMethod">Study approach</label>
+              <div class="seg" id="segMethod" role="group" aria-label="Study approach">
+                <button type="button" data-method="olgyay" aria-pressed="true" data-t="mOlgyay">Olgyay — bioclimatic</button>
+                <button type="button" data-method="popular" aria-pressed="false" data-t="mPopular">Popular models</button>
+              </div>
+              <span class="sub" data-t="fldMethodSub">Olgyay reads the climate and derives the form from it. The popular models start from the house built at this place — by region, altitude and face — and check every tab against it.</span>
+            </div>
+          </div>
           <div class="gh" data-t="ghImport">Imported model</div>
           <div class="sbox">
             <div class="fld">
@@ -36858,6 +36868,54 @@ const HELP_KB = [
   /* a first-time nudge, once per browser */
   try { if (!localStorage.getItem('aaHelpSeen')) { setTimeout(() => { if (panel.hidden) { tip.hidden = false; setTimeout(() => { tip.hidden = true; }, 9000); } try { localStorage.setItem('aaHelpSeen', '1'); } catch (e) {} }, 2500); } } catch (e) {}
   window.AA_HELP = { open, close, ask, kb:HELP_KB, lab };
+})();
+</script>
+<script>
+/* Building use as two buttons, like the other choices on the entry page: they set the hidden select and
+   follow it whenever a study or the language sets it. */
+(() => {
+  const sel = document.getElementById('selUse'), seg = document.getElementById('segUse');
+  if (!sel || !seg) return;
+  const paint = () => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.use === sel.value)));
+  seg.addEventListener('click', e => { const b = e.target.closest('button[data-use]'); if (!b || sel.value === b.dataset.use) return;
+    sel.value = b.dataset.use; sel.dispatchEvent(new Event('input', { bubbles:true })); sel.dispatchEvent(new Event('change', { bubbles:true })); paint(); });
+  sel.addEventListener('change', paint); paint();
+  setInterval(() => { if (document.visibilityState === 'visible') paint(); }, 700);
+})();
+/* A newer version on the site: the page asks for its own file now and then — when it starts, every quarter of an
+   hour, and on coming back to the tab — and once it differs from the copy it started with, a bar says so and offers
+   to reload. Only on the published site: a file opened from the disk has nothing to compare. */
+(() => {
+  if (!/^https?:$/.test(location.protocol)) return;
+  const url = location.pathname.replace(/[^/]*$/, '') + 'index.html';
+  const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return s.length + ':' + h; };
+  const words = {
+    en:['A new version of the application is available.', 'Update now', 'Save your study first if you want to keep it.', 'Later'],
+    pt:['Há uma versão nova da aplicação.', 'Atualizar', 'Guarde o estudo antes, se o quiser manter.', 'Mais tarde'],
+    pl:['Dostępna jest nowa wersja aplikacji.', 'Zaktualizuj', 'Najpierw zapisz projekt, jeśli chcesz go zachować.', 'Później'] };
+  let base = null, shown = false, busy = false;
+  const show = () => {
+    if (shown) return; shown = true;
+    const w = words[typeof LANG === 'string' && words[LANG] ? LANG : 'en'];
+    const bar = document.createElement('div'); bar.id = 'updBar'; bar.setAttribute('role', 'status');
+    const tx = document.createElement('span'); tx.textContent = w[0]; tx.title = w[2];
+    const go = document.createElement('button'); go.type = 'button'; go.className = 'btn small'; go.textContent = w[1]; go.title = w[2];
+    go.onclick = () => { try { navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); } catch (e) {} setTimeout(() => location.reload(), 150); };
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '×'; x.title = w[3]; x.setAttribute('aria-label', w[3]);
+    x.onclick = () => { bar.hidden = true; shown = false; setTimeout(check, 30 * 60000); };
+    bar.append(tx, go, x); document.body.appendChild(bar);
+  };
+  const check = () => {
+    if (busy || shown || navigator.onLine === false) return; busy = true;
+    fetch(url + '?v=' + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.text() : null).then(t => {
+      if (!t || t.length < 1000) return; const h = hash(t);
+      if (base === null) base = h; else if (h !== base) show();
+    }).catch(() => {}).then(() => { busy = false; });
+  };
+  check();
+  setInterval(check, 15 * 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  window.addEventListener('online', check);
 })();
 </script>
 <script>
