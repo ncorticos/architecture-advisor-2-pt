@@ -6206,20 +6206,21 @@ function floorName(k) {
 /** An opening's name, the same on the model and in the side box: the side's
     letter and the window's number, with the storey after a dot above the
     ground floor (S1, S2, S1·1); C for the clerestory. */
-/** How a side of the house really faces, named the same way on every tab: its compass point on this site — the plan's
-    main facade turned to the study's orientation — and its part in the house: main, back or side. */
+/** How a side of the house really faces, named the same way on every tab: its compass point and bearing on this site —
+    the plan's main facade turned to the study's orientation — and its part in the house: main, back or gable end. */
 const SIDE_AZ = { S:0, N:180, E:270, W:90 };
 const studyRot = () => (MASS && isFinite(MASS.rot) ? MASS.rot : 180);
 const sideDirAt = (rot, f) => COMPASS8[Math.round((((rot + SIDE_AZ[f]) % 360) + 360) % 360 / 45) % 8];
 const sideDir = f => sideDirAt(studyRot(), f);
-const sideRole = f => VL({ S:{ en:'main', pt:'principal', pl:'frontowa' }, N:{ en:'back', pt:'tardoz', pl:'tylna' }, E:{ en:'side', pt:'lateral', pl:'boczna' }, W:{ en:'side', pt:'lateral', pl:'boczna' } }[f]);
-const sideLab = f => sideDir(f) + ' · ' + sideRole(f);
+const sideRole = f => VL({ S:{ en:'main', pt:'principal', pl:'frontowa' }, N:{ en:'back', pt:'tardoz', pl:'tylna' }, E:{ en:'gable end', pt:'empena', pl:'szczytowa' }, W:{ en:'gable end', pt:'empena', pl:'szczytowa' } }[f]);
+const sideAzAt = (rot, f) => Math.round((((rot + SIDE_AZ[f]) % 360) + 360) % 360) % 360;
+const sideLab = f => sideDir(f) + ' ' + sideAzAt(studyRot(), f) + '° · ' + sideRole(f);
 /** The model's own frame — its main facade to the south — on this site's compass: the main body's orientation, whichever
     body is being worked. */
 const modelRot = () => { try { const R = vernRead(), w = R && R.V ? (R.V.work || 0) : 0, k = R && R.V && R.V.bodyStudy;
   if (w > 0 && k && k[0] && k[0].MASS && isFinite(k[0].MASS.rot)) return k[0].MASS.rot; } catch (e) {} return studyRot(); };
 const modelDir = az => COMPASS8[Math.round((((az + modelRot() - 180) % 360) + 360) % 360 / 45) % 8];
-const modelSideLab = f => sideDirAt(modelRot(), f) + ' · ' + sideRole(f);
+const modelSideLab = f => sideDirAt(modelRot(), f) + ' ' + sideAzAt(modelRot(), f) + '° · ' + sideRole(f);
 /** A window's tag, named by the way its side really faces: «E1» on the main facade of a house turned to the east. */
 function openTag(f, ui, k) {
   const L = f === 'C' ? 'C' : SIDE_AZ[f] !== undefined ? sideDir(f) : f;
@@ -13281,6 +13282,31 @@ function buildOpenings(host) {
       buildUnitUI(); refreshOpenings();
       toast(t('Window') + ' ' + us.length + ' ' + t('added — drag it into place'));
     } });
+    /* the windows of one side and storey lined up: sills or heads on the picked window's (else the first), or equal wall
+       between corners and openings. Widths and heights stay as they are. */
+    const laidOut = () => faceUnits(curFace).map((u, i) => ({ u, i, d:EV(u).on ? dimsOf(u, i) : null })).filter(q => q.d);
+    const lineUp = head => {
+      const wins = laidOut().filter(q => !q.d.door);
+      if (wins.length < 2) { toast(t('Two windows or more are needed')); return; }
+      const ref = wins.find(q => q.i === OPEN[curFace].sel) || wins[0], top = ref.d.sill + ref.d.H;
+      wins.forEach(q => { if (q === ref) return; const W = WV(q.u), sill = clamp(head ? top - q.d.H : ref.d.sill, 0, Math.max(0, maxTop - zFloor - q.d.H));
+        W.sl = +(zFloor + sill).toFixed(2); W.up = 0; if (!isFinite(+W.ht)) W.ht = +q.d.H.toFixed(2); });
+      OPEN[curFace].laid = true; buildUnitUI(); refreshOpenings();
+    };
+    const spread = () => {
+      const all = laidOut().sort((p, q) => cornerOf(p.d) - cornerOf(q.d));
+      if (!all.length) return;
+      const len = all[0].d.len, gap = (len - all.reduce((a, q) => a + q.d.W, 0)) / (all.length + 1);
+      if (gap < 0) { toast(t('The openings are wider than the wall')); return; }
+      let x = gap;
+      all.forEach(q => { setPlace(q.u, edgeOf(q.d, x), q.d.W); x += q.d.W + gap; });
+      buildUnitUI(); refreshOpenings();
+    };
+    const tool = (key, text, title, run) => { const b = el('button', { class:'btn small', text:t(text), title:t(title), onclick:run }); b.dataset.k = key; return b; };
+    unitBox.appendChild(el('div', { class:'srcrow' }, [
+      tool('alsill', 'Align sills', 'Every window takes the sill of the picked one', () => lineUp(false)),
+      tool('alhead', 'Align heads', 'Every window takes the head of the picked one', () => lineUp(true)),
+      tool('spread', 'Space evenly', 'Equal wall between the corners and the openings', spread)]));
     const nU = faceUnits(curFace).length;
     if (nU < 1) minus.disabled = true;
     if (nU > 5) plus.disabled = true;
@@ -35559,6 +35585,14 @@ Object.assign(PT, {
   "of wall": "da parede",
   "One window fewer": "Menos uma janela",
   "One window more": "Mais uma janela",
+  "Two windows or more are needed": "São precisas duas janelas ou mais",
+  "The openings are wider than the wall": "Os vãos são mais largos do que a parede",
+  "Align sills": "Alinhar peitoris",
+  "Every window takes the sill of the picked one": "Todas as janelas tomam o peitoril da escolhida",
+  "Align heads": "Alinhar vergas",
+  "Every window takes the head of the picked one": "Todas as janelas tomam a verga da escolhida",
+  "Space evenly": "Repartir por igual",
+  "Equal wall between the corners and the openings": "Pano igual entre os cantos e os vãos",
   "door": "porta",
   "A glazed door instead of a window: drops its sill to the floor": "Uma porta envidraçada em vez de janela: desce o peitoril até ao chão",
   "A door beside, not instead: lone glass splits into window + door; otherwise this opening converts": "Uma porta ao lado, não em vez: o vidro isolado divide-se em janela + porta; nos outros casos esta abertura converte-se",
