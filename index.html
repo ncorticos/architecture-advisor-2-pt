@@ -1205,7 +1205,9 @@ function axfmt(v, step) {
   if (a >= 10000) return locNum((v / 1000).toFixed(a % 1000 ? 1 : 0)) + 'k';
   return locNum(v.toFixed(step === undefined ? 0 : decimalsFor(step)));
 }
+let VM_QUIET = false;
 function toast(msg) {
+  if (VM_QUIET) return;
   const n = $('#toast'); n.textContent = t(msg); n.classList.add('on');
   clearTimeout(toast._t); toast._t = setTimeout(() => n.classList.remove('on'), 2200);
 }
@@ -28202,6 +28204,30 @@ function vmIsoSVG(vm, w, opts) {
   const vb = [x0 - pad, y0 - pad, W + 2 * pad, H + 2 * pad].map(v => +v.toFixed(2)).join(' '), h = Math.round(w * (H + 2 * pad) / (W + 2 * pad));
   return '<svg xmlns="http://www.w3.org/2000/svg" class="vmiso" viewBox="' + vb + '" width="' + w + '" height="' + h + '">' + (opts.bg ? '<rect x="' + (x0 - pad) + '" y="' + (y0 - pad) + '" width="' + (W + 2 * pad) + '" height="' + (H + 2 * pad) + '" fill="' + opts.bg + '"/>' : '') + out.join('') + '</svg>';
 }
+
+/** Push and pull on the isometric: a round handle at the middle of each wall of a rectangular body that faces the eye,
+    and a square one on the eave over the wall that faces it most. data-pp = 'body:face' or 'body:top'. While a handle is
+    dragged (act) its value is written beside it. */
+function vmPPMarks(vm, act, label, only) {
+  const R = vmTurn(vm), O = R([0, 0, 0]), out = [];
+  const facing = (nx, ny) => { const q = R([nx, ny, 0]); return (q[0] - O[0]) * VM_VIEW[0] + (q[1] - O[1]) * VM_VIEW[1]; };
+  const dot = (p, id, sq) => { const P = vmIso(R(p)), on = act === id, r = on ? 0.34 : 0.27;
+    out.push(sq ? '<rect data-pp="' + id + '" x="' + (P[0] - r).toFixed(2) + '" y="' + (P[1] - r).toFixed(2) + '" width="' + (2 * r).toFixed(2) + '" height="' + (2 * r).toFixed(2) + '" rx="0.06"'
+                : '<circle data-pp="' + id + '" cx="' + P[0].toFixed(2) + '" cy="' + P[1].toFixed(2) + '" r="' + r + '"');
+    out[out.length - 1] += ' fill="' + (on ? '#0D9488' : '#fff') + '" stroke="#0D9488" stroke-width="0.07" style="cursor:' + (sq ? 'ns-resize' : 'move') + '"/>';
+    if (on && label) out.push('<text x="' + (P[0] + 0.5).toFixed(2) + '" y="' + (P[1] - 0.45).toFixed(2) + '" font-size="0.62" font-family="ui-sans-serif,system-ui,sans-serif" fill="#14171a" stroke="#fff" stroke-width="0.16" paint-order="stroke">' + label.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</text>'); };
+  vm.vols.forEach((v, i) => {
+    if (only !== undefined && i !== only) return;
+    const z0 = vmGz(vm, v) + (v.raise || 0), zm = z0 + Math.min(vmH(v) / 2, 1.6), zt = z0 + vmH(v);
+    const F = [['S', 0, -1, [v.x, v.y - v.D / 2]], ['N', 0, 1, [v.x, v.y + v.D / 2]], ['E', 1, 0, [v.x + v.L / 2, v.y]], ['W', -1, 0, [v.x - v.L / 2, v.y]]];
+    let top = null;
+    F.forEach(([f, nx, ny, c]) => { const k = facing(nx, ny); if (k <= 0.05) return;
+      if (!top || k > top.k) top = { k, c };
+      if (v.kind === 'rect') dot([c[0], c[1], zm], i + ':' + f, false); });
+    if (top) dot([top.c[0], top.c[1], zt], i + ':top', true);
+  });
+  return out.join('');
+}
 /** The isometric opened: true while the model is drawn cut at sill height on the floor picked for rooms. */
 let VM_CUT = false;
 /** The model cut 1.2 m over floor k and seen from above, as an SVG string: the walls in section, the floor,
@@ -29128,7 +29154,44 @@ function bodyBar(host) {
     + '.bodybar .bbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-right:4px}'
     + '.bbchip{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 6px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font:inherit;font-size:11px;color:var(--ink2)}'
     + '.bbchip svg{width:96px;height:auto}.bbchip.on{border-color:var(--c3);box-shadow:0 0 0 1px var(--c3);color:var(--ink)}' }));
+  /* this tab measured on every body: one row a body and the whole house weighed by floor area */
+  if (SCORES[STATE.tab] && ['site', 'roof', 'openings', 'ventilation'].includes(STATE.tab)) {
+    bar.appendChild(el('button', { type:'button', class:'btn small', style:'margin-left:auto', text:VMT('Measure all the bodies', 'Medir todos os corpos'), title:VMT('Run this tab on every body of the model, one by one, and weigh the results by floor area', 'Correr este separador em cada corpo do modelo, um a um, e ponderar os resultados pela área de pavimento'), onclick:ev => vmMeasureAll(ev.target) }));
+    const A = VM_ALL;
+    if (A && A.tab === STATE.tab && A.fp === vmAllFp(vm)) {
+      const keys = [...new Set([].concat(...A.rows.map(r => Object.keys(r.sc || {}))))].filter(k => A.rows.some(r => typeof (r.sc || {})[k] === 'number'));
+      const tot = A.rows.reduce((t, r) => t + r.area, 0), wm = k => { let a = 0, w = 0; A.rows.forEach(r => { const x = (r.sc || {})[k]; if (typeof x === 'number' && isFinite(x)) { a += x * r.area; w += r.area; } }); return w ? a / w : null; };
+      const f2 = x => x === null || x === undefined ? '—' : typeof x === 'number' ? fmt(x, Math.abs(x) < 10 && x % 1 ? 2 : 0) : String(x);
+      const rows = A.rows.map(r => [r.name, fmt(r.area, 0)].concat(keys.map(k => f2((r.sc || {})[k]))));
+      rows.push({ cells:['<b>' + VMT('The whole house (weighted by floor area)', 'A casa toda (ponderada pela área)') + '</b>', '<b>' + fmt(tot, 0) + '</b>'].concat(keys.map(k => '<b>' + f2(wm(k)) + '</b>')) });
+      const box = el('div', { style:'flex:1 1 100%' });
+      box.appendChild(dataTable([VMT('Body', 'Corpo'), VMT('Floor area, m²', 'Área de pavimento, m²')].concat(keys.map(k => t(k))), rows, [0]));
+      box.appendChild(el('p', { class:'hint', style:'margin:4px 0 0', text:VMT('This tab measured on every body of the model, each as the body worked on; the whole house weighs them by floor area.', 'Este separador medido em cada corpo do modelo, cada um como corpo a trabalhar; a casa toda pondera-os pela área de pavimento.') }));
+      bar.appendChild(box);
+    }
+  }
   const head = host.querySelector('.pagehead'); host.insertBefore(bar, head ? head.nextSibling : host.firstChild);
+}
+/** The last measuring of every body: the tab, the model as it was then, one row a body. */
+let VM_ALL = null;
+const vmAllFp = vm => JSON.stringify([vm.vols.map(v => [v.kind, v.L, v.D, v.fl, v.fh, v.x, v.y, v.raise || 0, v.roof && v.roof.type, v.roof && v.roof.th]), STATE.site && STATE.site.lat, STATE.site && STATE.site.lon]);
+/** Measure the tab on show on every body in turn, as the body worked on, and come back to the one the student had. */
+function vmMeasureAll(btn) {
+  const R = vernRead(); if (!R) return; const vm = R.V.vm; if (!vm || vm.vols.length < 2) return;
+  const tab = STATE.tab, wi0 = Math.min(R.V.work || 0, vm.vols.length - 1), rows = [];
+  if (btn) { btn.disabled = true; btn.textContent = VMT('Measuring every body…', 'A medir todos os corpos…'); }
+  const area = v => (v.kind === 'rect' ? v.L * v.D : Math.PI / 4 * v.L * v.D) * v.fl;
+  const read = i => { let sc = null; try { sc = SCORES[tab] ? SCORES[tab]() : null; } catch (e) { sc = null; }
+    const v = vernRead().V.vm.vols[i]; rows[i] = { name:VL(v.name), area:area(v), sc }; };
+  setTimeout(() => {
+    VM_QUIET = true;
+    try {
+      read(wi0);
+      for (let i = 0; i < vm.vols.length; i++) if (i !== wi0) { vmWorkOn(i); read(i); }
+    } finally { if (vernRead().V.work !== wi0) vmWorkOn(wi0); VM_QUIET = false; }
+    VM_ALL = { tab, rows, fp:vmAllFp(vernRead().V.vm) };
+    refreshAll();
+  }, 30);
 }
 
 /** Above each tab of the popular study: the yard wall round the house and the composition of the model's buildings,
@@ -29178,7 +29241,7 @@ function compBar(host) {
       if (t.dataset.court !== undefined) { const ci = +t.dataset.court, sx = ci === 1 || ci === 2 ? 1 : -1, sy = ci >= 2 ? 1 : -1;
         drag = { kind:'court', p, fx:c.x - sx * c.L / 2, fy:c.y - sy * c.D / 2, cx:c.x + sx * c.L / 2, cy:c.y + sy * c.D / 2 }; }
       else if (t.dataset.vol !== undefined) { const i = +t.dataset.vol, v = vm.vols[i]; if (v) drag = { kind:'vol', i, v, p, x0:v.x, y0:v.y }; }
-      if (drag) { svg.setPointerCapture(ev.pointerId); ev.preventDefault(); }
+      if (drag) { try { svg.setPointerCapture(ev.pointerId); } catch (e) {} ev.preventDefault(); }
     });
     svg.addEventListener('pointermove', ev => {
       if (!drag) return;
@@ -29502,7 +29565,7 @@ function buildModeller(host) {
     const fromTxt = () => { const k = Math.round(((135 + VM_AZ) % 360) / 45) % 8;
       return (LANG === 'pt' ? ['norte', 'nordeste', 'nascente', 'sudeste', 'sul', 'sudoeste', 'poente', 'noroeste'] : ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'])[k] + (VM_AZ % 45 ? ' (' + VM_AZ + '°)' : ''); };
     isoBox.innerHTML = '';
-    const ib = isoBox.appendChild(el('p', { class:'vmcap', html:VMT('Isometric — from the ', 'Isométrica — de ') + fromTxt() + (Math.abs(VM_EL - 35.26) > 0.5 ? VMT(', eye at ', ', olhar a ') + Math.round(VM_EL) + '°' : '') + ' · <small>' + VMT('drag: sideways turns, up/down tilts', 'arraste: para os lados roda, para cima/baixo inclina') + '</small> · ' }));
+    const ib = isoBox.appendChild(el('p', { class:'vmcap', html:VMT('Isometric — from the ', 'Isométrica — de ') + fromTxt() + (Math.abs(VM_EL - 35.26) > 0.5 ? VMT(', eye at ', ', olhar a ') + Math.round(VM_EL) + '°' : '') + ' · <small>' + (VM_CUT ? '' : VMT('drag a round handle to push or pull a wall of the body picked on the plans, the square one on the eave to add or take away storeys', 'arraste uma pega redonda para empurrar ou puxar uma parede do corpo escolhido nas plantas, a quadrada no beirado para pôr ou tirar pisos') + ' · ') + VMT('drag: sideways turns, up/down tilts', 'arraste: para os lados roda, para cima/baixo inclina') + '</small> · ' }));
     const turn = d => { VM_AZ = ((VM_AZ + d) % 360 + 360) % 360; drawViews(); };
     ib.appendChild(el('button', { type:'button', class:'btn small', text:'⟲', title:VMT('Turn the model', 'Rodar o modelo'), onclick:() => turn(-15) }));
     ib.appendChild(el('button', { type:'button', class:'btn small', text:'⟳', title:VMT('Turn the model', 'Rodar o modelo'), onclick:() => turn(15) }));
@@ -29515,7 +29578,8 @@ function buildModeller(host) {
     ib.appendChild(el('button', { type:'button', class:'btn small' + (VM_CUT ? ' solid' : ''), text:VM_CUT ? VMT('Close the cut', 'Fechar o corte') : VMT('Cut open — see the rooms', 'Abrir em corte — ver as divisões'),
       title:VMT('Cut the model 1.2 m over the floor picked for rooms (click a plan to pick another) and show the rooms and the bathroom fittings', 'Cortar o modelo a 1,2 m do piso escolhido para as divisões (clique numa planta para escolher outro) e mostrar as divisões e o equipamento das casas de banho'),
       onclick:() => { VM_CUT = !VM_CUT; drawViews(); } }));
-    const isoNow = () => VM_CUT ? vmCutSVG(vm(), R.V.rooms, 760, VM_ROOMFL) : vmIsoSVG(vm(), 760);
+    let ppAct = null, ppLab = '';
+    const isoNow = () => VM_CUT ? vmCutSVG(vm(), R.V.rooms, 760, VM_ROOMFL) : vmIsoSVG(vm(), 760).replace(/<\/svg>$/, vmPPMarks(vm(), ppAct, ppLab, Math.min(VM_SEL || 0, vm().vols.length - 1)) + '</svg>');
     if (VM_CUT) isoBox.appendChild(el('p', { class:'hint', style:'margin:2px 0', text:(VM_ROOMFL ? VMT('Floor ', 'Piso ') + VM_ROOMFL : VMT('Ground floor', 'Piso térreo')) + VMT(', cut 1.2 m above its floor: the walls in section (dark), the rooms and their partitions, the bathroom fittings. Roofs, upper floors, openings and elements are left off.', ', cortado a 1,2 m do pavimento: as paredes em corte (escuro), as divisões e as suas paredes, o equipamento das casas de banho. As coberturas, os pisos de cima, os vãos e os elementos ficam de fora.') }));
     isoBox.insertAdjacentHTML('beforeend', isoNow());
     /* each bathroom of that floor drawn close, its fittings at a size that reads */
@@ -29526,9 +29590,33 @@ function buildModeller(host) {
           f.appendChild(el('p', { class:'vmcap', style:'margin:0', text:VL(q.n) + ' — ' + VMT(K.en, K.pt).replace(/^[^(]*\(|\)$/g, '') + ' · ' + fmt(q.w, 2) + ' × ' + fmt(q.d, 2) + ' m' })); }); } }
     { const sv = isoBox.querySelector('svg.vmiso'); if (sv) { let x0 = null, a0 = 0; sv.style.cursor = 'grab'; sv.style.touchAction = 'none';
       let y0 = 0, e0 = VM_EL;
-      sv.addEventListener('pointerdown', ev => { x0 = ev.clientX; a0 = VM_AZ; y0 = ev.clientY; e0 = VM_EL; try { sv.setPointerCapture(ev.pointerId); } catch (e) {} });
+      let pp = null;
+      /* a pointer's place in the drawing's own units */
+      const svgPt = ev => { const m = sv.getScreenCTM(); if (!m) return [0, 0]; const q = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse()); return [q.x, q.y]; };
+      sv.addEventListener('pointerdown', ev => {
+        const id = ev.target && ev.target.dataset && ev.target.dataset.pp;
+        if (id) { const [vi, f] = id.split(':'), v = vm().vols[+vi]; if (!v) return;
+          const Rt = vmTurn(vm()), dir = f === 'top' ? [0, 0, 1] : { S:[0, -1, 0], N:[0, 1, 0], E:[1, 0, 0], W:[-1, 0, 0] }[f];
+          const a = vmIso(Rt([v.x, v.y, 0])), b = vmIso(Rt([v.x + dir[0], v.y + dir[1], dir[2]]));
+          pp = { id, v, f, s:[b[0] - a[0], b[1] - a[1]], p0:svgPt(ev), L0:v.L, D0:v.D, x0:v.x, y0:v.y, H0:v.fl * v.fh };
+          ppAct = id; VM_SEL = +vi; try { sv.setPointerCapture(ev.pointerId); } catch (e) {} ev.preventDefault(); ev.stopPropagation(); return; }
+        x0 = ev.clientX; a0 = VM_AZ; y0 = ev.clientY; e0 = VM_EL; try { sv.setPointerCapture(ev.pointerId); } catch (e) {} });
+      sv.addEventListener('pointermove', ev => { if (!pp) return;
+        const q = svgPt(ev), dx = q[0] - pp.p0[0], dy = q[1] - pp.p0[1], ss = pp.s[0] * pp.s[0] + pp.s[1] * pp.s[1];
+        const d = ss > 1e-6 ? (dx * pp.s[0] + dy * pp.s[1]) / ss : 0, v = pp.v;
+        if (pp.f === 'top') { const fl = clamp(Math.round((pp.H0 + d) / v.fh), 1, 6); if (fl === v.fl && ppLab) return;
+          v.fl = fl; ppLab = fl + ' ' + (fl === 1 ? VMT('storey', 'piso') : VMT('storeys', 'pisos'));
+        } else { const NS = pp.f === 'S' || pp.f === 'N', n0 = NS ? pp.D0 : pp.L0, n = clamp(Math.round((n0 + d) * 10) / 10, 2, 40), sg = pp.f === 'E' || pp.f === 'N' ? 1 : -1;
+          if (NS) { v.D = +n.toFixed(2); v.y = +(pp.y0 + sg * (n - n0) / 2).toFixed(3); } else { v.L = +n.toFixed(2); v.x = +(pp.x0 + sg * (n - n0) / 2).toFixed(3); }
+          ppLab = (NS ? VMT('Depth ', 'Profundidade ') : VMT('Length ', 'Comprimento ')) + fmt(n, 2) + ' m'; }
+        const nw = isoNow(), vb = (nw.match(/viewBox="([^"]+)"/) || [])[1];
+        if (vb) { const nn = vb.split(' ').map(Number), o = (sv.getAttribute('viewBox') || vb).split(' ').map(Number), X0 = Math.min(nn[0], o[0]), Y0 = Math.min(nn[1], o[1]), X1 = Math.max(nn[0] + nn[2], o[0] + o[2]), Y1 = Math.max(nn[1] + nn[3], o[1] + o[3]);
+          sv.setAttribute('viewBox', [X0, Y0, X1 - X0, Y1 - Y0].map(w => +w.toFixed(2)).join(' ')); sv.setAttribute('height', Math.round(760 * (Y1 - Y0) / (X1 - X0))); }
+        sv.innerHTML = nw.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, ''); }, true);
+      const ppEnd = () => { if (!pp) return; const lab = ppLab; pp = null; ppAct = null; ppLab = ''; if (lab) toast(lab); drawEditor(); drawViews(); };
+      sv.addEventListener('pointerup', ppEnd); sv.addEventListener('pointercancel', ppEnd);
       /* sideways turns the model, up and down raises or lowers the eye */
-      sv.addEventListener('pointermove', ev => { if (x0 === null) return; const a = Math.round(a0 + (ev.clientX - x0) * 0.5), e = Math.max(5, Math.min(90, Math.round(e0 + (ev.clientY - y0) * 0.4)));
+      sv.addEventListener('pointermove', ev => { if (x0 === null || pp) return; const a = Math.round(a0 + (ev.clientX - x0) * 0.5), e = Math.max(5, Math.min(90, Math.round(e0 + (ev.clientY - y0) * 0.4)));
         if (a !== VM_AZ || e !== Math.round(VM_EL)) { VM_AZ = ((a % 360) + 360) % 360; if (e !== Math.round(VM_EL)) { VM_EL = e; vmSetView(); }
         /* turned degree by degree; the frame only ever grows while dragging, so the model does not jump in size */
         const nw = isoNow(), vb = (nw.match(/viewBox="([^"]+)"/) || [])[1];
@@ -29539,7 +29627,7 @@ function buildModeller(host) {
     /* one plan per floor, side by side: each with its openings and its rooms; a click picks the floor new rooms go to */
     planBox.innerHTML = '';
     planBox.style.gridColumn = '1 / -1';
-    planBox.appendChild(el('p', { class:'vmcap', html:VMT('Plans — drag a body, a room or the chimney; click a plan to add rooms to that floor', 'Plantas — arraste um corpo, uma divisão ou a chaminé; clique numa planta para lhe juntar divisões') }));
+    planBox.appendChild(el('p', { class:'vmcap', html:VMT('Plans — drag a body, a room or the chimney; click a plan to add rooms to that floor', 'Plantas — arraste um corpo, uma divisão ou a chaminé; clique numa planta para lhe juntar divisões') + VMT(' — drag a wall to push or pull it', ' — arraste uma parede para a empurrar ou puxar') }));
     /* open a window or a door straight on a plan: arm it, then click a wall of that floor; drag an opening along its wall, double-click to remove it */
     const tools = planBox.appendChild(el('div', { class:'vmbtns' }));
     if (!vmPlanDrag.esc) { vmPlanDrag.esc = true; document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && VM_ARM) { VM_ARM = null; if (VM_REDRAW) VM_REDRAW(); } }); }
@@ -29684,8 +29772,12 @@ function buildModeller(host) {
         if (E && v) { const sp = elSpan(E, v); drag = { kind:'elw', E, v, p, end:+k, a:sp.a, b:sp.b }; } }
       else if (t.dataset.volsize !== undefined) { const [vi, ci] = t.dataset.volsize.split(':').map(Number), v = M.vols[vi], sx = ci === 1 || ci === 2 ? 1 : -1, sy = ci >= 2 ? 1 : -1;
         if (v) drag = { kind:'vsize', v, p, fx:v.x - sx * v.L / 2, fy:v.y - sy * v.D / 2, cx:v.x + sx * v.L / 2, cy:v.y + sy * v.D / 2 }; }
-      else if (t.dataset.vol !== undefined) { const i = +t.dataset.vol, v = M.vols[i]; VM_SEL = i; drag = { kind:'vol', v, p, x0:v.x, y0:v.y }; }
-      if (drag) { svg.setPointerCapture(ev.pointerId); ev.preventDefault(); }
+      else if (t.dataset.vol !== undefined) { const i = +t.dataset.vol, v = M.vols[i]; VM_SEL = i;
+        /* within 0.4 m of one of its walls (and clear of the corners) the wall itself is taken: it moves, the opposite one stays */
+        const [wx, wy] = toW(p), ex = v.kind === 'rect' ? [['E', Math.abs(wx - (v.x + v.L / 2)), Math.abs(wy - v.y) < v.D / 2 - 0.4], ['W', Math.abs(wx - (v.x - v.L / 2)), Math.abs(wy - v.y) < v.D / 2 - 0.4],
+          ['N', Math.abs(wy - (v.y + v.D / 2)), Math.abs(wx - v.x) < v.L / 2 - 0.4], ['S', Math.abs(wy - (v.y - v.D / 2)), Math.abs(wx - v.x) < v.L / 2 - 0.4]].filter(q => q[2] && q[1] < 0.4).sort((a, b) => a[1] - b[1]) : [];
+        drag = ex.length ? { kind:'vwall', v, f:ex[0][0], p, L0:v.L, D0:v.D, x0:v.x, y0:v.y } : { kind:'vol', v, p, x0:v.x, y0:v.y }; }
+      if (drag) { try { svg.setPointerCapture(ev.pointerId); } catch (e) {} ev.preventDefault(); }
     });
     svg.addEventListener('pointermove', ev => {
       if (!drag) return;
@@ -29695,6 +29787,10 @@ function buildModeller(host) {
       if (drag.kind === 'op') { const W = wallAt(p, drag.vi, drag.f); if (W) { const len = drag.f === 'S' || drag.f === 'N' ? drag.v.L : drag.v.D; drag.op.pos = +clamp(W.t, drag.op.w / 2 / len + 0.02, 1 - drag.op.w / 2 / len - 0.02).toFixed(3);
           (drag.st || []).forEach(q => { q.E.pos = +clamp((drag.op.pos * len - q.off) / len, 0, 1).toFixed(4); q.E.toDoor = false; }); } }
       else if (drag.kind === 'vol') { drag.v.x = drag.x0 + dx; drag.v.y = drag.y0 + dy; }
+      else if (drag.kind === 'vwall') { const v = drag.v, f = drag.f, NS = f === 'S' || f === 'N', sg = f === 'E' || f === 'N' ? 1 : -1, n0 = NS ? drag.D0 : drag.L0;
+        const n = clamp(Math.round((n0 + sg * (NS ? fdy : fdx)) * 20) / 20, 2, 40);
+        if (NS) { v.D = +n.toFixed(2); v.y = +(drag.y0 + sg * (n - n0) / 2).toFixed(3); } else { v.L = +n.toFixed(2); v.x = +(drag.x0 + sg * (n - n0) / 2).toFixed(3); }
+        toast((NS ? VMT('Depth ', 'Profundidade ') : VMT('Length ', 'Comprimento ')) + fmt(n, 2) + ' m'); }
       else if (drag.kind === 'chim') { /* the chimney goes where the student puts it: anywhere inside a body, onto another body as well */
         const [wx, wy] = toW(p), vols = vm().vols, inside = vols.findIndex(v => v.kind === 'rect' ? Math.abs(wx - v.x) <= v.L / 2 && Math.abs(wy - v.y) <= v.D / 2 : Math.hypot((wx - v.x) / (v.L / 2), (wy - v.y) / (v.D / 2)) <= 1);
         const vi = inside >= 0 ? inside : (drag.E.vol || 0), v = vols[vi]; drag.E.vol = vi;
