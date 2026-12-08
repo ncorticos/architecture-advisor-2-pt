@@ -1,0 +1,26 @@
+const L = require('./lib'), fs = require('fs');
+const rects = p => p.evaluate(() => eval(`(()=>{const o={};planModel(MASS).segs.forEach((sg,i)=>{if(sg.step)return;const f=sg.face||segFace(sg),w=segWindow(sg,MASS);
+  o[f+(wallOf(sg)+1)]=unitRects(sg,w,MASS,Infinity).filter(q=>q.k===0).map(q=>[+q.a.toFixed(2),+q.b.toFixed(2)])});return o})()`));
+(async () => { const [file, study, lang] = process.argv.slice(2), b = await L.launch(), p = await L.page(b, file), out = {};
+  await p.setInputFiles('#inpStudyFile', __dirname + '/studies/' + study); await p.waitForTimeout(2500);
+  if (lang) { await p.locator('button:visible', { hasText: new RegExp('^' + lang + '$') }).first().click(); await p.waitForTimeout(1200); }
+  await L.tab(p, 'openings');
+  await p.locator('#page-openings .seg button:visible', { hasText: new RegExp(process.env.FACE || '(main|principal|frontowa)') }).first().click(); await p.waitForTimeout(400);
+  out.before = await rects(p);
+  out.wallCtl = await p.locator('#page-openings [data-k=wall] button').allTextContents();
+  await p.locator('#page-openings [data-k=wall] button').nth(1).click(); await p.waitForTimeout(400);
+  out.rowsWall2 = await p.locator('#page-openings .urow:visible').count();
+  await p.locator('#page-openings button.btn.solid:visible', { hasText: /window|janela|okno/i }).first().click(); await p.waitForTimeout(500);
+  out.added = await rects(p);
+  await p.locator('#page-openings [data-k=spread]:visible').click(); await p.waitForTimeout(400);
+  out.spread = await rects(p);
+  const js = await p.evaluate(() => studyJSON()); fs.writeFileSync(require('os').tmpdir() + '/rt.json', js);
+  out.units = JSON.parse(js).open[process.env.FK || 'S'].units.map(u => u.wall);
+  const p2 = await L.page(b, file); await p2.setInputFiles('#inpStudyFile', require('os').tmpdir() + '/rt.json'); await p2.waitForTimeout(2500); await L.tab(p2, 'openings');
+  out.reopened = await rects(p2); out.reU = await p2.evaluate(() => eval("JSON.stringify(OPEN.S.units.map(u=>[u.wall,u.pos,u.frac]))")); out.saveU = JSON.parse(js).open[process.env.FK || 'S'].units.map(u=>[u.wall,u.pos,u.frac]); out.vern = await p2.evaluate(() => eval("STATE.site.method"));
+  await L.tab(p2, 'site'); await p2.locator('#page-site .seg button:visible', { hasText: '▭' }).first().click(); await p2.waitForTimeout(600);
+  await L.tab(p2, 'openings'); out.rect = await rects(p2); out.rectUnits = await p2.evaluate(() => eval('OPEN.S.units.length + " wall:" + OPEN.S.units.map(u=>u.wall)'));
+  await p.screenshot({ path:require('os').tmpdir() + '/wall-' + (lang || 'en') + '.png' });
+  out.errs = [...p.errs, ...p2.errs];
+  for (const [k, v] of Object.entries(out)) console.log(k, JSON.stringify(v));
+  await b.close(); })();

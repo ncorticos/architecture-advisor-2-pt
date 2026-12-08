@@ -1,0 +1,906 @@
+{
+  "app": "Architecture Advisor 2 PT",
+  "kind": "architecture-advisor-study",
+  "version": "2.0.0-alpha.1",
+  "exported": "2026-12-08T16:55:45.727Z",
+  "site": {
+    "place": "Sesimbra",
+    "nuts": "Península de Setúbal",
+    "lat": 38.444,
+    "lon": -9.1,
+    "alt": 51,
+    "use": "hab",
+    "operation": "new",
+    "method": "popular"
+  },
+  "clim": {
+    "t": [
+      10.6,
+      11.7,
+      14,
+      15.2,
+      17.6,
+      21,
+      23,
+      23.3,
+      21.6,
+      18.2,
+      14.3,
+      11.6
+    ],
+    "p": [
+      99.1,
+      79.3,
+      52.3,
+      66.4,
+      50,
+      16.2,
+      3.9,
+      4.7,
+      29.4,
+      98.2,
+      122.5,
+      123.5
+    ],
+    "source": "Blend of Setúbal 22 km · Lisboa/Geofísico 31 km · Lisboa/Gago Coutinho 36 km — IDW, IPMA 1981–2010",
+    "mode": "blend"
+  },
+  "env": {
+    "plot": null,
+    "doy": 172,
+    "h": 12,
+    "map": "sat",
+    "view": "SW",
+    "az": 225,
+    "wide": false,
+    "nb": true
+  },
+  "mass": {
+    "L": 12,
+    "D": 5,
+    "rot": 180,
+    "fl": 1,
+    "fh": 2.3,
+    "col": null,
+    "form": "L",
+    "wing": {
+      "w": 3.5,
+      "e": 3,
+      "side": 1,
+      "face": -1
+    },
+    "patio": {
+      "on": false,
+      "w": 4,
+      "d": 3,
+      "cx": 0,
+      "cy": 0
+    },
+    "balc": [],
+    "rstair": [],
+    "raise": {
+      "on": false,
+      "h": 0.9,
+      "kind": "plinth"
+    }
+  },
+  "roof": {
+    "n": 2,
+    "th": 20,
+    "col": null,
+    "divAxis": "long",
+    "divSel": -1,
+    "sol": {
+      "pv": {
+        "on": false,
+        "cols": 4,
+        "rows": 2,
+        "pmode": "lat",
+        "mount": "roof",
+        "kind": "mono",
+        "dev": 0,
+        "tilt": null,
+        "ftilt": 70,
+        "slope": null,
+        "dx": 0,
+        "dy": 0
+      },
+      "th": {
+        "on": false,
+        "cols": 2,
+        "rows": 1,
+        "pmode": "lat",
+        "mount": "roof",
+        "kind": "flat",
+        "dev": 0,
+        "tilt": null,
+        "ftilt": 70,
+        "slope": null,
+        "dx": 0,
+        "dy": 0
+      },
+      "sel": null
+    },
+    "roofSel": -1,
+    "divUser": false,
+    "zones": [
+      {
+        "f0": 0,
+        "f1": 1,
+        "n": 2,
+        "th": 20,
+        "rot": 0,
+        "bei": {
+          "on": true,
+          "ends": true,
+          "dS": 0.25,
+          "dN": 0.25,
+          "dE": 0.25,
+          "dW": 0.25
+        },
+        "chim": {
+          "on": true,
+          "fam": "alentejana",
+          "picked": true,
+          "x": 1.44,
+          "y": -1.25
+        }
+      }
+    ]
+  },
+  "open": {
+    "S": {
+      "wwr": 0.001,
+      "sillZ": 0.9,
+      "headZ": 2.1,
+      "units": [
+        {
+          "on": true,
+          "frac": 0.0001,
+          "pos": 0.5,
+          "off": 0,
+          "floors": [
+            {
+              "on": true,
+              "frac": 0.08152173913043478,
+              "pos": 0.5,
+              "off": 0,
+              "door": true,
+              "gel": false,
+              "ht": 1.94
+            }
+          ],
+          "door": true,
+          "up": 0,
+          "gel": false
+        }
+      ],
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "sel": -1,
+      "bandM": 7.82
+    },
+    "N": {
+      "wwr": 0.001,
+      "sillZ": 0.9,
+      "headZ": 1.8,
+      "units": [],
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "sel": -1,
+      "bandM": 11.04
+    },
+    "E": {
+      "wwr": 0.001,
+      "sillZ": 0.9,
+      "headZ": 1.8,
+      "units": [],
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "sel": -1,
+      "bandM": 7.36
+    },
+    "W": {
+      "wwr": 0.001,
+      "sillZ": 0.9,
+      "headZ": 1.8,
+      "units": [],
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "sel": -1,
+      "bandM": 4.6
+    },
+    "C": {
+      "wwr": 0.3,
+      "sillZ": 0.9,
+      "headZ": 2.1,
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "units": [
+        {
+          "on": true,
+          "frac": 1,
+          "off": 0,
+          "up": 0,
+          "gel": false,
+          "pos": 0.5
+        }
+      ],
+      "sel": -1
+    }
+  },
+  "sunsp": {
+    "on": false,
+    "face": "S",
+    "depth": 2.2,
+    "widthFrac": 0.6
+  },
+  "rwin": {
+    "size": "78x140",
+    "cw": 0.78,
+    "ch": 1.4,
+    "per": {},
+    "s": 0,
+    "n": 0,
+    "e": 0,
+    "w": 0,
+    "sF": 0.5,
+    "nF": 0.5,
+    "eF": 0.35,
+    "wF": 0.35,
+    "fX": 0
+  },
+  "turb": {
+    "on": false,
+    "diam": 2,
+    "hub": 9,
+    "x": 16,
+    "y": 10
+  },
+  "veg": [],
+  "walls": [],
+  "water": [],
+  "waterAir": null,
+  "stackDT": 3,
+  "render": {
+    "prompt": "whitewash walls, barrel tile roof, blue door"
+  },
+  "surf": {
+    "sel": {
+      "months": null,
+      "h": 12,
+      "mode": "hour",
+      "compare": false
+    },
+    "noise": {
+      "ctx": "suburban",
+      "zone": "mixed",
+      "src": [],
+      "status": "",
+      "fetched": ""
+    }
+  },
+  "vern": {
+    "sk": "38.4440,-9.1000",
+    "face": "auto",
+    "type": "pt-setubal",
+    "open": {},
+    "vm": {
+      "v": 1,
+      "type": "pt-setubal",
+      "vols": [
+        {
+          "id": "v13gy9",
+          "name": {
+            "en": "Main body",
+            "pt": "Corpo principal"
+          },
+          "kind": "rect",
+          "x": 0,
+          "y": 0,
+          "L": 12,
+          "D": 5,
+          "fl": 1,
+          "fh": 2.3,
+          "raise": 0,
+          "roof": {
+            "type": "gable",
+            "th": 20,
+            "bei": 0.25,
+            "mat": "tile",
+            "ridge": "auto",
+            "par": 0,
+            "cells": 2,
+            "beirado": 2,
+            "c": "#905539"
+          },
+          "wall": {
+            "mat": "whitewash",
+            "barra": "#3F6FA8",
+            "cunhais": true,
+            "frames": "cor",
+            "buttress": 0,
+            "c": "#EBE8E1",
+            "doorC": "#2F5A92"
+          },
+          "open": {
+            "S": [
+              {
+                "t": "d",
+                "pos": 0.5,
+                "w": 0.9,
+                "h": 1.94,
+                "fl": 0
+              }
+            ],
+            "E": [],
+            "N": [],
+            "W": []
+          }
+        }
+      ],
+      "els": [
+        {
+          "t": "chimney",
+          "vol": 0,
+          "kind": "ale",
+          "u": 0.62,
+          "v": 0.25,
+          "h": 1.5,
+          "wall": "whitewash"
+        }
+      ],
+      "court": {
+        "on": false,
+        "x": 0,
+        "y": -6,
+        "L": 16,
+        "D": 12,
+        "h": 2,
+        "gate": {
+          "face": "S",
+          "pos": 0.5,
+          "w": 3
+        }
+      },
+      "row": {
+        "n": 1
+      }
+    },
+    "rooms": [
+      {
+        "n": {
+          "en": "Bedroom",
+          "pt": "Quarto"
+        },
+        "x": -4,
+        "y": 0,
+        "w": 3.4,
+        "d": 4.1,
+        "fl": 0
+      },
+      {
+        "n": {
+          "en": "Casa de fora",
+          "pt": "Casa de fora"
+        },
+        "x": 0,
+        "y": 0,
+        "w": 3.4,
+        "d": 4.1,
+        "fl": 0
+      },
+      {
+        "n": {
+          "en": "Kitchen",
+          "pt": "Cozinha"
+        },
+        "x": 4,
+        "y": 0,
+        "w": 3.4,
+        "d": 4.1,
+        "fl": 0
+      }
+    ],
+    "roomsType": "pt-setubal",
+    "sync": {
+      "type": "pt-setubal",
+      "wi": 0,
+      "a": {
+        "dims": "[12,5,1,2.3,0]",
+        "roof": "[[\"gable\",20,0.25,\"auto\"]]",
+        "open": {
+          "S": "[[{\"t\":\"d\",\"pos\":0.5,\"w\":0.9,\"h\":1.94,\"fl\":0}]]",
+          "E": "[[]]",
+          "N": "[[]]",
+          "W": "[[]]"
+        },
+        "els": "[]",
+        "chim": "[[0.62,0.25,\"ale\"]]",
+        "mat": "[\"whitewash\",\"tile\",\"#3F6FA8\",\"cor\"]"
+      },
+      "b": {
+        "dims": "[12,5,1,2.3,0]",
+        "roof": "[[2,20,0]]",
+        "open": {
+          "S": "null",
+          "E": "null",
+          "N": "null",
+          "W": "null"
+        },
+        "balc": "[]",
+        "chim": "[[1.44,-1.25,\"alentejana\"]]",
+        "mat": "[\"whitewash\",\"canudo\"]"
+      }
+    },
+    "applied": true,
+    "bodyStudy": {},
+    "work": 0
+  },
+  "mesh": null,
+  "readout": {
+    "app": "Architecture Advisor 2 PT",
+    "version": "2.0.0-alpha.1",
+    "exported": "2026-12-08T16:55:45.729Z",
+    "site": {
+      "place": "Sesimbra",
+      "nuts": "Península de Setúbal",
+      "lat": 38.444,
+      "lon": -9.1,
+      "alt": 51,
+      "use": "hab",
+      "operation": "new",
+      "plot": null,
+      "koppen": "Csa",
+      "normalsSource": "Blend of Setúbal 22 km · Lisboa/Geofísico 31 km · Lisboa/Gago Coutinho 36 km — IDW, IPMA 1981–2010"
+    },
+    "decisions": {
+      "plan": {
+        "length": 12,
+        "depth": 5,
+        "mainFacadeAzimuth": 180,
+        "floors": 1,
+        "floorHeight": 2.3,
+        "form": "L",
+        "wing": {
+          "mode": "extended",
+          "w": 3.5,
+          "e": 3,
+          "side": 1,
+          "face": -1
+        },
+        "patio": null,
+        "balconies": [],
+        "planArea": 70.5,
+        "wallColour": null
+      },
+      "roof": {
+        "type": "gable",
+        "pitch": 20,
+        "divisionAxis": "long side",
+        "zones": [
+          {
+            "part": "A",
+            "type": "gable",
+            "pitch": 20,
+            "from": 0,
+            "to": 1
+          }
+        ],
+        "roofColour": null,
+        "parapets": [],
+        "beirados": [
+          {
+            "roof": 1,
+            "projectionS": 0.25,
+            "projectionN": 0.25,
+            "projectionE": 0.25,
+            "projectionW": 0.25,
+            "gables": true
+          }
+        ],
+        "chimneys": [
+          {
+            "roof": 1,
+            "family": "alentejana",
+            "origin": "The Alentejo",
+            "x": 1.44,
+            "y": -1.25,
+            "heightAboveRoof": null,
+            "widthEW": 0.5,
+            "widthSN": 0.5,
+            "sidePitch": null
+          }
+        ],
+        "solar": null
+      },
+      "openings": {
+        "S": {
+          "wwr": 0.001,
+          "sillZ": 0.9,
+          "headZ": 2.1,
+          "units": [
+            {
+              "on": true,
+              "frac": 0.0001,
+              "pos": 0.5,
+              "off": 0,
+              "floors": [
+                {
+                  "on": true,
+                  "frac": 0.08152173913043478,
+                  "pos": 0.5,
+                  "off": 0,
+                  "door": true,
+                  "gel": false,
+                  "ht": 1.94
+                }
+              ],
+              "door": true,
+              "up": 0,
+              "gel": false
+            }
+          ],
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "sel": -1,
+          "bandM": 7.82
+        },
+        "N": {
+          "wwr": 0.001,
+          "sillZ": 0.9,
+          "headZ": 1.8,
+          "units": [],
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "sel": -1,
+          "bandM": 11.04
+        },
+        "E": {
+          "wwr": 0.001,
+          "sillZ": 0.9,
+          "headZ": 1.8,
+          "units": [],
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "sel": -1,
+          "bandM": 7.36
+        },
+        "W": {
+          "wwr": 0.001,
+          "sillZ": 0.9,
+          "headZ": 1.8,
+          "units": [],
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "sel": -1,
+          "bandM": 4.6
+        },
+        "C": {
+          "wwr": 0.3,
+          "sillZ": 0.9,
+          "headZ": 2.1,
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "units": [
+            {
+              "on": true,
+              "frac": 1,
+              "off": 0,
+              "up": 0,
+              "gel": false,
+              "pos": 0.5
+            }
+          ],
+          "sel": -1
+        }
+      },
+      "sunspace": {
+        "on": false,
+        "face": "S",
+        "depth": 2.2,
+        "widthFrac": 0.6
+      },
+      "roofWindows": {
+        "size": "78x140",
+        "cw": 0.78,
+        "ch": 1.4,
+        "per": {},
+        "s": 0,
+        "n": 0,
+        "e": 0,
+        "w": 0,
+        "sF": 0.5,
+        "nF": 0.5,
+        "eF": 0.35,
+        "wF": 0.35,
+        "fX": 0
+      },
+      "render": {
+        "prompt": "whitewash walls, barrel tile roof, blue door",
+        "materials": null
+      },
+      "planting": [],
+      "detachedWalls": []
+    },
+    "scores": {
+      "openings": {
+        "Index /100": 29,
+        "WWR fit /100": 7,
+        "Shading fit /100 by facade": {
+          "S": 28,
+          "N": null,
+          "E": null,
+          "W": null
+        },
+        "Shape fit /100 by facade": {
+          "S": 51,
+          "N": 0,
+          "E": 0,
+          "W": 0
+        },
+        "Clerestory glass (m²)": 0,
+        "Clerestory WWR fit /100": null,
+        "Windows by facade": {
+          "S (faces S)": 2,
+          "N (faces N)": 0,
+          "E (faces E)": 0,
+          "W (faces W)": 0
+        }
+      },
+      "roof": {
+        "Index /100": 87,
+        "Roof": "gable",
+        "Pitch (°)": 20,
+        "Pitch, % of the best": 98,
+        "Best pitch (°)": 34,
+        "Roof area (m²)": 77.3,
+        "Ridge height (m)": 3.21,
+        "Roof albedo fit /100": null,
+        "Roof albedo": null
+      },
+      "site": "open this tab to score it",
+      "ventilation": "open this tab to score it",
+      "visualization": "open this tab to score it"
+    }
+  },
+  "construction": {
+    "app": "Construction Advisor PT",
+    "version": "2.42.0",
+    "savedAt": "2026-12-08T16:55:45.732Z",
+    "site": {
+      "conc": "Sesimbra",
+      "nuts": "Península de Setúbal",
+      "alt": 51,
+      "use": "hab",
+      "operation": "new"
+    },
+    "state": {
+      "FLR_STATE": {
+        "area": 70.5,
+        "perim": 40
+      },
+      "BUDGET_STATE": {
+        "roof": {
+          "area": 74.6,
+          "byOrientation": {
+            "N": 28.47,
+            "NE": 0,
+            "E": 13.78,
+            "SE": 0,
+            "S": 25.21,
+            "SW": 0,
+            "W": 7.13,
+            "NW": 0,
+            "F": 0
+          }
+        },
+        "ground": {
+          "area": 70.5
+        },
+        "wext": {
+          "area": 90.25,
+          "byOrientation": {
+            "N": 27.6,
+            "NE": 0,
+            "E": 18.4,
+            "SE": 0,
+            "S": 25.85,
+            "SW": 0,
+            "W": 18.4,
+            "NW": 0
+          }
+        },
+        "win": {
+          "area": 1.75,
+          "byOrientation": {
+            "N": 0,
+            "NE": 0,
+            "E": 0,
+            "SE": 0,
+            "S": 0,
+            "SW": 0,
+            "W": 0,
+            "NW": 0
+          },
+          "skylights": {
+            "area": 0,
+            "byOrientation": {
+              "N": 0,
+              "NE": 0,
+              "E": 0,
+              "SE": 0,
+              "S": 0,
+              "SW": 0,
+              "W": 0,
+              "NW": 0,
+              "F": 0
+            }
+          },
+          "doors": {
+            "area": 1.75,
+            "byOrientation": {
+              "N": 0,
+              "NE": 0,
+              "E": 0,
+              "SE": 0,
+              "S": 1.75,
+              "SW": 0,
+              "W": 0,
+              "NW": 0
+            }
+          }
+        }
+      }
+    },
+    "meta": {
+      "handoff": {
+        "kind": "architecture-advisor-handoff",
+        "handoffVersion": 2,
+        "from": {
+          "app": "Architecture Advisor 2 PT",
+          "version": "2.0.0-alpha.1"
+        },
+        "receiverPinned": "2.42.0"
+      },
+      "site": {
+        "lat": 38.444,
+        "lon": -9.1
+      },
+      "building": {
+        "stories": 1,
+        "floorHeight": 2.3,
+        "length": 12,
+        "depth": 5,
+        "form": "L",
+        "rotation": 180,
+        "patio": null,
+        "sunspace": null
+      },
+      "envelope": {
+        "perFacade": {
+          "S": {
+            "compass": "S",
+            "wall": 27.6,
+            "glass": 0,
+            "doors": 1.75,
+            "gel": 0,
+            "units": [
+              {
+                "area": 1.75,
+                "width": 0.9,
+                "door": true,
+                "gel": false
+              }
+            ]
+          },
+          "N": {
+            "compass": "N",
+            "wall": 27.6,
+            "glass": 0,
+            "doors": 0,
+            "gel": 0,
+            "units": []
+          },
+          "E": {
+            "compass": "E",
+            "wall": 18.4,
+            "glass": 0,
+            "doors": 0,
+            "gel": 0,
+            "units": []
+          },
+          "W": {
+            "compass": "W",
+            "wall": 18.4,
+            "glass": 0,
+            "doors": 0,
+            "gel": 0,
+            "units": []
+          }
+        },
+        "clerestory": {
+          "wall": 0,
+          "glass": 0,
+          "doors": 0,
+          "gel": 0
+        },
+        "roofWindows": {
+          "area": 0,
+          "size": "78x140"
+        },
+        "roof": {
+          "type": "gable",
+          "pitch": 20,
+          "slopeArea": 74.6
+        },
+        "floor": {
+          "footprintArea": 70.5,
+          "perimeter": 40
+        },
+        "brickVentilation": 0
+      },
+      "finishes": {
+        "wall": null,
+        "roof": null
+      },
+      "notes": [
+        "Areas split by true solar compass (8-wind) + horizontal (F): walls opaque net, glazing, glazed doors and skylights each carry their facing — different technologies apply per facing.",
+        "U-values, layer build-ups, interior assemblies, prices and glazing spec stay manual in the receiver — this app does not decide them.",
+        "Exterior paving is not modelled here; ground-slab area/perimeter carry the footprint instead.",
+        "Outline perimeter includes patio inner edges, as the app draws the outline; floor area is net of patio.",
+        "Brick ventilation has no receiver field and travels in meta only."
+      ]
+    }
+  }
+}
