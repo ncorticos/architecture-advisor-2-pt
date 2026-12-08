@@ -86,6 +86,15 @@ nav.tabs{border-bottom:1px solid var(--line); background:#fff}
 .tab:hover{color:var(--ink2)}
 .tab[aria-selected="true"]{color:var(--ink); border-bottom-color:var(--ink); font-weight:600}
 .tab .n{font-family:var(--mono); font-size:10px; color:var(--faint); margin-right:5px}
+/* the Estúdio's four steps, and the pages of the open one beside them */
+.steps{display:flex; gap:4px; align-items:center; flex:0 0 auto; padding-right:10px; margin-right:6px; border-right:1px solid var(--line)}
+.step{appearance:none; font:inherit; font-size:12.5px; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--ink2); border-radius:999px; padding:4px 12px 4px 5px; cursor:pointer; white-space:nowrap}
+.step .n{display:inline-block; width:18px; height:18px; line-height:18px; text-align:center; border-radius:50%; background:var(--line2); color:var(--ink2); font:600 11px var(--mono); margin-right:6px}
+.step:hover{border-color:var(--ink2)}
+.step[aria-pressed="true"]{background:var(--ink); color:#fff; border-color:var(--ink)}
+.step[aria-pressed="true"] .n{background:#fff; color:var(--ink)}
+.subtabs{display:flex; gap:2px; flex:0 0 auto}
+.tab.alias[aria-current="true"]{color:var(--ink); border-bottom-color:var(--ink); font-weight:600}
 /* save, export and continue: in the header, always in view */
 .hacts{display:none; gap:6px; align-items:center; flex:0 0 auto}
 body.in-study .hacts{display:flex}
@@ -24086,6 +24095,25 @@ const TAB_SHORT = { 'Draw the model':{ en:'Draw', pt:'Desenhar' }, 'Plan and mas
   'Openings and Shadowing':{ en:'Openings', pt:'Aberturas' }, 'Solar radiation':{ en:'Radiation', pt:'Radiação' }, 'Outdoor temperature':{ en:'Temperature', pt:'Temperatura' },
   'Daylight':{ en:'Daylight', pt:'Luz' }, 'Materials and image':{ en:'Materials', pt:'Materiais' } };
 const tabShort = tab => { const q = TAB_SHORT[tab.label]; return q ? (q[LANG] || q.en) : t(tab.label); };
+/** The Estúdio's four steps over the pages: Place, House, Draw, Analyse. Each page has one home step, where its own tab
+    (#tab-key) stands; Environmental and Ventilation also open from Analyse, as the Sun and Wind lenses. */
+const STEP_DEFS = [
+  { key:'place', label:{ en:'Place', pt:'Lugar' }, tip:{ en:'The place and its climate, the surroundings and the ground', pt:'O lugar e o seu clima, o entorno e o terreno' }, items:[{ page:'environment' }] },
+  { key:'house', label:{ en:'House', pt:'Casa' }, tip:{ en:'The house to start from: the archetype of the place, or Olgyay’s simple mass', pt:'A casa de partida: o arquétipo do lugar, ou a massa simples de Olgyay' },
+    items:[{ page:'archetype' }, { page:'site', olgyay:true }] },
+  { key:'draw', label:{ en:'Draw', pt:'Desenhar' }, tip:{ en:'Draw the house: the model, the plan, the roof, the openings, the outdoors and the materials', pt:'Desenhar a casa: o modelo, a planta, a cobertura, os vãos, o exterior e os materiais' },
+    items:[{ page:'modeller', label:{ en:'Model', pt:'Modelo' } }, { page:'site', popular:true }, { page:'roof' }, { page:'openings' }, { page:'ventilation', label:{ en:'Outdoors', pt:'Exterior' } }, { page:'visualization' }] },
+  { key:'analyse', label:{ en:'Analyse', pt:'Analisar' }, tip:{ en:'The analyses on the model: sun, wind, radiation, temperature, light and noise', pt:'As análises sobre o modelo: sol, vento, radiação, temperatura, luz e ruído' },
+    items:[{ page:'environment', alias:true, label:{ en:'Sun', pt:'Sol' } }, { page:'ventilation', alias:true, label:{ en:'Wind', pt:'Vento' } }, { page:'sunrad' }, { page:'outtemp' }, { page:'daylight' }, { page:'noise' }] }
+];
+const STEP_LAST = {};
+/** The steps of this tab set: the pages it has, in their homes; a page no step names goes to Draw, so none is lost. */
+function stepsFor(tabs) {
+  const has = k => tabs.some(x => x.key === k), pop = has('archetype');
+  const out = STEP_DEFS.map(st => Object.assign({}, st, { items:st.items.filter(it => has(it.page) && !(it.olgyay && pop) && !(it.popular && !pop)) }));
+  tabs.forEach(tb => { if (!out.some(st => st.items.some(it => it.page === tb.key && !it.alias))) out[2].items.push({ page:tb.key }); });
+  return out.filter(st => st.items.length);
+}
 /** The tab set of the study's method. */
 function tabsFor(S) {
   if (studyMethod(S) !== 'popular') return TABS_OLGYAY;
@@ -33747,13 +33775,25 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   document.title = siteTitle();
 
   const tl = $('#tablist'); tl.innerHTML = '';
-  TABS.forEach((tab, i) => {
-    const sect = el('section', { class:'page', id:'page-' + tab.key, role:'tabpanel' });
-    app.appendChild(sect);
-    tl.appendChild(el('button', { class:'tab', role:'tab', id:'tab-' + tab.key, 'aria-selected':'false',
-      html:'<span class="n">' + String(i + 1).padStart(2, '0') + '</span>' + tabShort(tab), title:tab.label,
-      onclick: () => activate(tab.key) }));
-  });
+  TABS.forEach(tab => app.appendChild(el('section', { class:'page', id:'page-' + tab.key, role:'tabpanel' })));
+  /* the Estúdio's four steps, and beside them the pages of the open one: a step opens the page last seen in it */
+  const steps = stepsFor(TABS);
+  const stepRow = tl.appendChild(el('div', { class:'steps', role:'group', 'aria-label':'Steps' }));
+  steps.forEach((st, i) => stepRow.appendChild(el('button', { class:'step', type:'button', 'data-step':st.key, 'aria-pressed':'false', title:VL(st.tip),
+    html:'<span class="n">' + (i + 1) + '</span>' + VL(st.label),
+    onclick:() => { const it = st.items.find(x => x.page === STEP_LAST[st.key]) || st.items[0]; activate(it.page, st.key); } })));
+  const subRow = tl.appendChild(el('div', { class:'subtabs' }));
+  steps.forEach(st => st.items.forEach(it => {
+    const tab = TABS.find(x => x.key === it.page);
+    subRow.appendChild(el('button', Object.assign({ class:'tab' + (it.alias ? ' alias' : ''), role:'tab', type:'button', 'data-step':st.key, 'data-page':it.page, title:tab.label,
+      html:it.label ? VL(it.label) : tabShort(tab), onclick:() => activate(it.page, st.key) }, it.alias ? { 'aria-current':'false' } : { id:'tab-' + it.page, 'aria-selected':'false' })));
+  }));
+  /* the open step shows its pages; the page open is marked in it */
+  const paintSteps = () => {
+    stepRow.querySelectorAll('.step').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.step === STATE.step)));
+    subRow.querySelectorAll('.tab').forEach(b => { b.hidden = b.dataset.step !== STATE.step;
+      if (b.classList.contains('alias')) b.setAttribute('aria-current', String(!b.hidden && b.dataset.page === STATE.tab)); });
+  };
   /* save, export and continue sit in the header, always in view: the tab bar keeps only the tabs */
   const ha = $('#hacts'); ha.innerHTML = '';
   ha.appendChild(el('button', { class:'btn', id:'btnUndo', type:'button', text:'↶', title:'Undo (Ctrl+Z)', 'aria-label':'Undo', onclick:() => undoGo(-1) }));
@@ -33765,7 +33805,12 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   activate(TABS.some(x => x.key === keepTab) ? keepTab : TABS[0].key);
   if (keepScroll) { window.scrollTo(0, scrollY0); requestAnimationFrame(() => window.scrollTo(0, scrollY0)); setTimeout(() => window.scrollTo(0, scrollY0), 200); }
 
-  function activate(key) {
+  function activate(key, stepKey) {
+    /* the step: the one asked for, else the open one if it holds this page, else the page's home */
+    const holds = sk => !!sk && steps.some(st => st.key === sk && st.items.some(it => it.page === key));
+    STATE.step = holds(stepKey) ? stepKey : holds(STATE.step) ? STATE.step
+      : (steps.find(st => st.items.some(it => it.page === key && !it.alias)) || steps.find(st => st.items.some(it => it.page === key)) || steps[0]).key;
+    STEP_LAST[STATE.step] = key;
     /* every tab opens on the model the student just left: what changed crosses over, and the pages are drawn again on it */
     if (STATE.tab !== key) { let moved = false; try { moved = studySync(); } catch (err) { console.error(err); }
       if (moved) { mountApp(STATE.site, null, key, true); return; } }
@@ -33796,6 +33841,7 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
         catch (err) { console.error(err); }
       }
     });
+    paintSteps();
     requestAnimationFrame(() => { redrawVisiblePanels(); stickStages(); });
     setTimeout(() => { redrawVisiblePanels(); stickStages(); }, 150);
     window.scrollTo(0, 0);
@@ -35791,7 +35837,7 @@ Object.assign(PT, {
   "no room for the tank above the collectors: move the kit down the roof or toward its middle": "não há lugar para o depósito acima dos colectores: desça o kit na cobertura ou aproxime-o do meio"
 });
 Object.assign(PT, {
-  "Undo (Ctrl+Z)": "Anular (Ctrl+Z)",
+  "Undo (Ctrl+Z)": "Anular (Ctrl+Z)", "Steps": "Passos",
   "The index of this tab — its parts are listed under the model. Each part scores 100 at its best value, 80 at the good one and 50 at the bad one: teaching cuts of this application. A part under 50 is red whatever the total.": "O índice deste separador — as suas parcelas estão listadas por baixo do modelo. Cada parcela vale 100 no seu melhor valor, 80 no valor bom e 50 no valor mau: cortes didácticos desta aplicação. Uma parcela abaixo de 50 fica a vermelho, seja qual for o total.",
   "One part can be scored now.": "Por agora só uma parcela tem pontuação.", "The mean of {} parts, equal weights.": "Média de {} parcelas, com pesos iguais.", "The weighted mean of {} parts.": "Média ponderada de {} parcelas.",
   "Mouse": "Rato", "Trackpad": "Trackpad",
