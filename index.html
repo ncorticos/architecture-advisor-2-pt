@@ -6239,7 +6239,7 @@ function faceUnits(f) {
   const o = OPEN && OPEN[f];
   if (!o) return [{ on:true, frac:1 }];
   if (!Array.isArray(o.units)) o.units = [{ on:true, frac:1, off:0 }];
-  o.units = o.units.filter(w => w && isFinite(+w.frac) && +w.frac > 0).slice(0, 6);
+  o.units = o.units.filter(w => w && isFinite(+w.frac) && +w.frac > 0).slice(0, 24);   // six to a wall, four walls
   /* an emptied side stays empty: no glass, honest zeros everywhere */
   o.units.forEach(w => { w.on = w.on !== false; w.frac = +w.frac; w.off = isFinite(+w.off) ? Math.max(-30, Math.min(30, +w.off)) : 0; w.up = isFinite(+w.up) ? Math.max(-30, Math.min(30, +w.up)) : 0; w.gel = !!w.gel && !w.door; w.ht = isFinite(+w.ht) && +w.ht >= 0.1 ? +w.ht : undefined; w.sl = isFinite(+w.sl) ? Math.max(-3, Math.min(30, +w.sl)) : undefined; });
   /* independence, backfilled once: units saved before anchors existed keep
@@ -6312,7 +6312,7 @@ function devSelUI(f) {
 /** The selected window's glass interval on one wall, or null where it has
     no switched-on glass there. */
 function selSpanB(f, sg, bw0, bw1, ui, k) {
-  const sp = glassSpans(f, bw0, bw1, sg.len, isFinite(+k) ? +k : 0).filter(s => s.ui === ui && s.on && s.b - s.a > 0.05);
+  const sp = glassSpans(f, bw0, bw1, sg, isFinite(+k) ? +k : 0).filter(s => s.ui === ui && s.on && s.b - s.a > 0.05);
   return sp.length ? [Math.min(...sp.map(s => s.a)), Math.max(...sp.map(s => s.b))] : null;
 }
 /** Pad a glass interval with the chosen extra width on each viewer end —
@@ -6357,7 +6357,7 @@ function eaveEdge(Mm, H0, bei, sg, a, b) {
 function devSpanH(f, sg, bw0, bw1) {
   const o = OPEN[f] || {};
   let spans = [];
-  for (let k = 0; k < nFloorsU(); k++) spans = spans.concat(glassSpans(f, bw0, bw1, sg.len, k).filter(sp => sp.on && sp.b - sp.a > 0.05));
+  for (let k = 0; k < nFloorsU(); k++) spans = spans.concat(glassSpans(f, bw0, bw1, sg, k).filter(sp => sp.on && sp.b - sp.a > 0.05));
   const gA = spans.length ? Math.min(...spans.map(s => s.a)) : bw0;
   const gB = spans.length ? Math.max(...spans.map(s => s.b)) : bw1;
   const tx = (sg.b[0] - sg.a[0]) / sg.len, ty = (sg.b[1] - sg.a[1]) / sg.len;
@@ -6382,7 +6382,77 @@ function faceFins(f) {
   o.finU = o.finU.map(t => isFinite(+t) ? Math.max(-0.5, Math.min(1.5, +t)) : 0);
   return o.finU;
 }
+/** The walls of one side, left to right seen from outside. A side of more than one wall (an L, a patio) gives each
+    opening one of them (u.wall, its index here); a side of one wall needs none. */
+function sideWalls(f) {
+  if (!MASS || !(f in SIDE_AZ)) return [];
+  const pl = planModel(MASS);
+  if (pl._walls && pl._walls[f]) return pl._walls[f];
+  const ws = pl.segs.filter(q => !q.step && (q.face || segFace(q)) === f);
+  const r = ws.length ? [-ws[0].n[1], ws[0].n[0]] : [1, 0], at = q => r[0] * (q.a[0] + q.b[0]) / 2 + r[1] * (q.a[1] + q.b[1]) / 2;
+  ws.sort((p, q) => at(p) - at(q));
+  (pl._walls = pl._walls || {})[f] = ws;
+  return ws;
+}
+/** Which wall of its side a wall is — the one its middle lies on; -1 on a side of one wall. */
+function wallOf(sg) {
+  if (!sg || typeof sg !== 'object' || sg.step || !sg.a || !sg.b) return -1;
+  const ws = sideWalls(sg.face || segFace(sg));
+  if (ws.length < 2) return -1;
+  const i = ws.indexOf(sg);
+  if (i >= 0) return i;
+  const mx = (sg.a[0] + sg.b[0]) / 2, my = (sg.a[1] + sg.b[1]) / 2;
+  let best = 0, bd = Infinity;
+  ws.forEach((q, j) => { const dx = q.b[0] - q.a[0], dy = q.b[1] - q.a[1], L2 = dx * dx + dy * dy || 1;
+    const t = clamp(((mx - q.a[0]) * dx + (my - q.a[1]) * dy) / L2, 0, 1), d = Math.hypot(q.a[0] + t * dx - mx, q.a[1] + t * dy - my);
+    if (d < bd) { bd = d; best = j; } });
+  return best;
+}
+/** Whether an opening stands on this wall: its own wall, or every wall of its side for one that has none yet. */
+const unitOnWall = (u, wi) => wi < 0 || !u || !isFinite(+u.wall) || +u.wall === wi;
+/** The wall of a side under work: the one picked, else the longest. */
+function wallSel(f) {
+  const ws = sideWalls(f), o = OPEN && OPEN[f];
+  if (ws.length < 2) return -1;
+  if (o && o.wsel >= 0 && o.wsel < ws.length) return Math.floor(o.wsel);
+  return ws.reduce((b, q, j) => q.len > ws[b].len + 1e-6 ? j : b, 0);
+}
+/** Openings saved before each had its wall were laid on every wall of their side: each becomes one opening per wall
+    it stood on, so nothing moves and each can then be worked alone. A side back to one wall loses the tags, and the
+    copies that now stand on each other. */
+function wallsFix() {
+  if (!MASS || !OPEN) return;
+  ['S', 'N', 'E', 'W'].forEach(f => {
+    const o = OPEN[f];
+    if (!o || !Array.isArray(o.units) || !o.units.length) return;
+    faceUnits(f);   // each opening's own place filled in first, so a copy keeps it
+    const ws = sideWalls(f), n = ws.length, twin = us => { const seen = new Set();
+      return us.filter(u => { const k = JSON.stringify(u); if (seen.has(k)) return false; seen.add(k); return true; }); };
+    if (n < 2) {
+      if (!o.units.some(u => u.wall !== undefined)) return;
+      const keep = isFinite(+o.wlong) ? +o.wlong : 0;
+      if (o.units.some(u => +u.wall === keep)) o.units = o.units.filter(u => u.wall === undefined || +u.wall === keep);
+      o.units.forEach(u => { delete u.wall; });
+      const kept = twin(o.units);
+      if (kept.length !== o.units.length) o.sel = -1;
+      o.units = kept; delete o.wsel; delete o.wlong;
+      return;
+    }
+    o.wlong = ws.reduce((b, q, j) => q.len > ws[b].len + 1e-6 ? j : b, 0);
+    if (o.units.every(u => isFinite(+u.wall) && +u.wall >= 0 && +u.wall < n)) return;
+    const glazed = ws.map((sg, j) => j).filter(j => segWindow(ws[j], MASS)), ref = wallSel(f), out = [];
+    o.units.forEach(u => {
+      if (isFinite(+u.wall)) { u.wall = Math.min(n - 1, Math.max(0, Math.round(+u.wall))); out.push(u); return; }
+      (glazed.length ? glazed : [ref]).forEach((j, c) => { const v = c ? JSON.parse(JSON.stringify(u)) : u; v.wall = j; out.push(v); });
+    });
+    const kept = twin(out.map((u, i) => [u, i]).sort((p, q) => p[0].wall - q[0].wall || p[1] - q[1]).map(p => p[0]));
+    o.units = kept; o.sel = -1;
+  });
+}
 function glassSpans(f, u0, u1, segLen, k) {
+  /* a wall passed in place of its length: only the openings that stand on it */
+  const wsg = segLen && typeof segLen === 'object' ? segLen : null, wi = wsg ? wallOf(wsg) : -1;
+  if (wsg) segLen = wsg.len;
   const us = faceUnits(f), out = [], bandW = Math.max(0, u1 - u0);
   const hi = segLen === undefined ? u1 : Math.max(u1, segLen);
   const kk = isFinite(+k) ? Math.max(0, Math.floor(+k)) : 0;
@@ -6390,7 +6460,7 @@ function glassSpans(f, u0, u1, segLen, k) {
     const e = unitFloor(w, kk);
     const wd = Math.max(0, e.frac) * bandW, c = u0 + (isFinite(e.pos) ? e.pos : 0.5) * bandW + e.off;
     const a = Math.min(Math.max(c - wd / 2, 0), Math.max(0, hi - wd));
-    out.push({ a, b:Math.min(hi, a + wd), on:e.on, ui:i, k:kk });
+    out.push({ a, b:Math.min(hi, a + wd), on:e.on && unitOnWall(w, wi), ui:i, k:kk });
   });
   return out;
 }
@@ -6447,6 +6517,7 @@ function openBandToMetres(o, f, w, len) {
 }
 function openMetres() {
   if (!MASS || !OPEN) return;
+  wallsFix();
   const pl = planModel(MASS), n = Math.max(1, Math.round(MASS.fl || 1));
   ['S', 'N', 'E', 'W'].forEach(f => { const o = OPEN[f]; if (!o) return;
     const segs = pl.segs.filter(sg => !sg.step && segFace(sg) === f); if (!segs.length) return;
@@ -6468,7 +6539,7 @@ function unitRects(sg, w, G, H0) {
   const f = w.f, us = faceUnits(f), u0 = w.uc - w.w / 2, u1 = w.uc + w.w / 2, out = [];
   w.rows.forEach((r, k) => {
     const kk = f === 'C' ? 0 : k, head = f === 'C' ? r.head : Math.min(r.head, H0);
-    glassSpans(f, u0, u1, sg.len, kk).forEach(sp => {
+    glassSpans(f, u0, u1, sg, kk).forEach(sp => {
       const u = us[sp.ui]; if (!sp.on || !u || sp.b - sp.a < 0.05) return;
       const eu = unitFloor(u, kk);
       const vv = f === 'C' ? spanVC(u, r.sill, r.head, w.base, w.ceil) : eu.door ? doorSpanV(u, head, kk, G.fh) : unitSpanV(u, r.sill, head, kk, G.fh);
@@ -9887,7 +9958,7 @@ function buildSite(host) {
       /* each window, door and varandim on its own, sized and placed as on Openings — not one band per wall */
       const drawWindow = (sg, w, hid) => w.rows.forEach((r, k) => {
         const u0 = w.uc - w.w / 2, u1 = w.uc + w.w / 2, us = faceUnits(w.f);
-        glassSpans(w.f, u0, u1, sg.len, k).forEach(sp => {
+        glassSpans(w.f, u0, u1, sg, k).forEach(sp => {
           const u = us[sp.ui], e = unitFloor(u, k);
           if (!sp.on || !u || sp.b - sp.a < 0.05) return;
           const vv = e.door ? doorSpanV(u, r.head, k, G.fh) : unitSpanV(u, r.sill, r.head, k, G.fh), a0 = sp.a, a1 = sp.b;
@@ -10141,7 +10212,7 @@ function buildSite(host) {
         const sg = pool.reduce((p, q) => q.len > p.len ? q : p);
         const ws = wins.filter(o => o.w.f === f);
         const nFl = ws.length ? ws[0].w.n : 1, perFl = nFl > 1 ? ' ' + t('per floor') : '';
-        const nOpen = ws.reduce((acc, o) => acc + o.w.rows.reduce((a2, r, k) => a2 + glassSpans(f, o.w.uc - o.w.w / 2, o.w.uc + o.w.w / 2, o.sg.len, k).filter(sp => sp.on && sp.b - sp.a >= 0.05).length, 0), 0);
+        const nOpen = ws.reduce((acc, o) => acc + o.w.rows.reduce((a2, r, k) => a2 + glassSpans(f, o.w.uc - o.w.w / 2, o.w.uc + o.w.w / 2, o.sg, k).filter(sp => sp.on && sp.b - sp.a >= 0.05).length, 0), 0);
         const what = !ws.length || !nOpen ? t('no window') : nOpen + ' ' + (nOpen > 1 ? t('openings') : t('opening')) + (nFl > 1 ? ' · ' + nFl + ' ' + t('floors') : '');
         const txt = faceDir(f) + ' · ' + what + (ws.length ? ' · ' + fmt(OPEN[f].wwr * 100, 0) + ' %' : '');
         const font = F(10, '600'), col = ws.length ? BLUE : CH.muted;
@@ -12991,6 +13062,8 @@ function buildOpenings(host) {
   /** The wall that carries a side's handles: its longest, the outermost if
       two are as long. */
   const refWall = f => {
+    const sw = sideWalls(f);
+    if (sw.length > 1) return sw[wallSel(f)];   // a side of several walls: the one picked
     const reach = sg => sg.n[0] * (sg.a[0] + sg.b[0]) / 2 + sg.n[1] * (sg.a[1] + sg.b[1]) / 2;
     return Mod().pl.segs.filter(q => segFace(q) === f).reduce((p, q) => !p || q.len > p.len + 1e-6 || (Math.abs(q.len - p.len) <= 1e-6 && reach(q) > reach(p)) ? q : p, null);
   };
@@ -13100,6 +13173,18 @@ function buildOpenings(host) {
     v => { OPEN[curFace].finSide = v; OPEN[curFace].finU = null; refreshOpenings(); });
   rail.appendChild(el('div', { class:'gh', text:'Facade' }));
   rail.appendChild(el('div', { class:'rgroup' }, [cFace]));
+  /* a side of several walls: which one is worked — its openings listed below, its handles on the model */
+  const wallBox = rail.appendChild(el('div'));
+  const buildWallUI = () => {
+    wallBox.innerHTML = '';
+    const ws = sideWalls(curFace);
+    if (ws.length < 2) return;
+    const c = segCtl(t('Wall on this side'), ws.map((sg, j) => ({ value:j, label:(j + 1) + ' · ' + fmt(sg.len, 1) + ' m' })), wallSel(curFace), v => {
+      OPEN[curFace].wsel = +v; OPEN[curFace].sel = -1; buildUnitUI(); refreshOpenings(); });
+    c.dataset.k = 'wall';
+    wallBox.appendChild(c);
+    wallBox.appendChild(el('div', { class:'hint', text:t('Walls of this side, left to right seen from outside: each opening belongs to one') }));
+  };
   rail.appendChild(el('div', { class:'gh', text:'Window' }));
   rail.appendChild(controls([cWWR, cSill, cHead]));
   rail.appendChild(el('div', { class:'gh', text:'Windows' }));
@@ -13108,6 +13193,10 @@ function buildOpenings(host) {
       of the side's glass, and its own numbers — each playable alone. */
   function buildUnitUI() {
     unitBox.innerHTML = '';
+    buildWallUI();
+    /* the openings of the wall under work, on a side of several walls */
+    const onSel = u => unitOnWall(u, wallSel(curFace));
+    const tagWall = u => { if (sideWalls(curFace).length > 1) u.wall = wallSel(curFace); return u; };
     /* each floor composes its own windows: pick the floor, then work a row */
     const nFl = Math.max(1, Math.round(G.fl || 1)), FL = openSelK(curFace);
     const EV = u => nFl > 1 ? unitFloor(u, FL) : u;
@@ -13125,17 +13214,17 @@ function buildOpenings(host) {
     const rows = [];
     const updateTexts = () => {
       const us = faceUnits(curFace);
-      if (rows.length !== us.length) { buildUnitUI(); return; }
+      if (rows.length !== us.filter(onSel).length) { buildUnitUI(); return; }
       const fn = facadeNumbers(curFace);
-      const on = us.filter(u => EV(u).on).length;
-      built.textContent = t('Built') + ' ' + fmt(fn.eff * 100, 0) + '% ' + t('of wall') + ' · ' + on + '/' + us.length;
+      const on = us.filter(u => onSel(u) && EV(u).on).length;
+      built.textContent = t('Built') + ' ' + fmt(fn.eff * 100, 0) + '% ' + t('of wall') + ' · ' + on + '/' + us.filter(onSel).length;
       const H = winsOf(curFace).length ? winsOf(curFace)[0].w.rows[0].head : 0;
       const depth = (curFace === 'S' || curFace === 'N') ? G.D : G.L;
       const ws0 = winsOf(curFace), r0 = ws0.length ? ws0[0].w.rows[0] : null;
       const rF = ws0.length && ws0[0].w.rows[Math.min(FL, ws0[0].w.rows.length - 1)];
       const sill0 = rF ? rF.sill : 0, head0 = rF ? Math.min(rF.head, h0()) : 0;
-      rows.forEach((r, i) => {
-        const q = fn.per[i], eu = EV(us[i]);
+      rows.forEach(r => {
+        const i = r.i, q = fn.per[i], eu = EV(us[i]);
         /* the row names one floor, so it reads that floor's own opening — a door below and a window above are not averaged */
         const qw = isFinite(q.fw[FL]) ? q.fw[FL] : q.w, qa = isFinite(q.fa[FL]) ? q.fa[FL] : q.area;
         /* the sill from the floor of its storey, as the typed box reads it — one reference for every height */
@@ -13159,7 +13248,7 @@ function buildOpenings(host) {
       const B = bandNow();
       if (!B) return null;
       const e = unitFloor(u, FL), top = Math.min(B.r.head, h0());
-      const sp = glassSpans(curFace, B.w.uc - B.w.w / 2, B.w.uc + B.w.w / 2, B.sg.len, FL).filter(q => q.ui === i && q.b - q.a > 0.05)[0];
+      const sp = glassSpans(curFace, B.w.uc - B.w.w / 2, B.w.uc + B.w.w / 2, B.sg, FL).filter(q => q.ui === i && q.b - q.a > 0.05)[0];
       const vv = e.door ? doorSpanV(u, top, FL, G.fh) : unitSpanV(u, B.r.sill, top, FL, G.fh);
       return { W:sp ? sp.b - sp.a : e.frac * B.w.w, H:vv[1] - vv[0], sill:vv[0] - zFloor, band:B.w.w, door:!!e.door, z0:vv[0], a:sp ? sp.a : 0, len:B.sg.len, left:uStartsRight(B.sg) };
     };
@@ -13192,6 +13281,7 @@ function buildOpenings(host) {
       return el('div', { class:'udims' }, kids);
     };
     faceUnits(curFace).forEach((u, i) => {
+      if (!onSel(u)) return;
       const chk = checkCtl(openTag(curFace, i, FL) + (nFl > 1 ? ' · ' + floorName(FL) : ''), EV(u).on, v => { WV(u).on = v; updateTexts(); refreshOpenings(); });
       const gel = el('button', { class:'btn small' + (EV(u).gel ? ' solid' : ''), text:t('brick ventilation'), title:t('A breeze-block panel instead of glass: ventilated, no view'),
         'aria-pressed':String(!!EV(u).gel), onclick:() => { WV(u).gel = !WV(u).gel; if (EV(u).gel) WV(u).door = false; buildUnitUI(); refreshOpenings(); } });
@@ -13202,7 +13292,7 @@ function buildOpenings(host) {
             /* sole glass: keep the window, stand a door beside it */
             const sg = refWall(curFace), w = sg && segWindow(sg, G), bandW = w ? w.w : 0;
             const eu = EV(u), W = eu.frac * bandW, Dw = Math.min(W, 1.2);
-            const sp = w ? glassSpans(curFace, w.uc - w.w / 2, w.uc + w.w / 2, sg.len, FL)[i] : null;
+            const sp = w ? glassSpans(curFace, w.uc - w.w / 2, w.uc + w.w / 2, sg, FL)[i] : null;
             if (bandW > 0 && sp && W > Dw + 0.3) {
               /* glassSpans re-seated the array above: work the live one */
               const live = faceUnits(curFace), at = live.indexOf(u);
@@ -13215,7 +13305,7 @@ function buildOpenings(host) {
               Wu.frac = w0 / bandW;
               Wu.pos = clamp((a0 + w0 / 2 - b0) / bandW, 0, 1);
               Wu.off = 0;
-              live.splice(at + 1, 0, { on:true, frac:Dw / bandW, pos:clamp((a0 + w0 + Dw / 2 - b0) / bandW, 0, 1), off:0, door:true, up:0 });
+              live.splice(at + 1, 0, tagWall({ on:true, frac:Dw / bandW, pos:clamp((a0 + w0 + Dw / 2 - b0) / bandW, 0, 1), off:0, door:true, up:0 }));
               if (nFl > 1) { const nu = live[at + 1]; for (let kf = 0; kf < nFl; kf++) if (kf !== FL) unitFloorW(nu, kf).on = false; }
               OPEN[curFace].sel = at + 1;
               OPEN[curFace].laid = true;
@@ -13229,7 +13319,7 @@ function buildOpenings(host) {
           buildUnitUI(); refreshOpenings();
         } });
       /* a lone window resizes too: shrinking it frees wall to compose with */
-      const r = { m:el('div', { class:'hint' }) };
+      const r = { m:el('div', { class:'hint' }), i };
       const mvL = el('button', { class:'btn small', text:'\u2039', title:t('Move window to the previous face'), 'aria-label':t('Move window to the previous face'), onclick:() => stepFace(i, -1) });
       const mvR = el('button', { class:'btn small', text:'\u203A', title:t('Move window to the next face'), 'aria-label':t('Move window to the next face'), onclick:() => stepFace(i, 1) });
       const own = (EV(u).ht !== undefined || EV(u).sl !== undefined) ? el('button', { class:'btn small', text:'\u27F2', title:t('Back to the side\u2019s sill and head'), 'aria-label':t('Back to the side\u2019s sill and head'), onclick:() => { if (u.floors && u.floors[FL]) { delete u.floors[FL].ht; delete u.floors[FL].sl; } u.ht = undefined; u.sl = undefined; buildUnitUI(); refreshOpenings(); } }) : null;
@@ -13242,15 +13332,15 @@ function buildOpenings(host) {
       if (dm) unitBox.appendChild(dm);
     });
     const minus = el('button', { class:'btn small', text:'\u2212 window', title:t('One window fewer'), 'aria-label':t('One window fewer'), onclick:() => {
-      const us = faceUnits(curFace);
-      if (!us.length) return;
-      us.pop();
+      const us = faceUnits(curFace), j = us.map(onSel).lastIndexOf(true);
+      if (j < 0) return;
+      us.splice(j, 1); OPEN[curFace].sel = -1;
       OPEN[curFace].laid = true;
       buildUnitUI(); refreshOpenings();
     } });
     const plus = el('button', { class:'btn small solid', text:'+ window', title:t('One window more'), 'aria-label':t('One window more'), onclick:() => {
       let us = faceUnits(curFace);
-      if (us.length > 5) { toast(t('No room for more windows on this side')); return; }
+      if (us.filter(onSel).length > 5) { toast(t('No room for more windows on this side')); return; }
       const sgg = refWall(curFace), bnd = sgg && segWindow(sgg, G);
       if (sgg && !bnd) { OPEN[curFace].wwr = 0.15; toast(t('Glass started at 15% to receive it')); }
       const band0 = sgg && segWindow(sgg, G);
@@ -13262,7 +13352,7 @@ function buildOpenings(host) {
       let npos = 0.5;
       if (band0 && bandW0 > 0) {
         const bb0 = band0.uc - band0.w / 2;
-        const occ = glassSpans(curFace, bb0, bb0 + band0.w, sgg.len, FL)
+        const occ = glassSpans(curFace, bb0, bb0 + band0.w, sgg, FL)
           .filter(s => { const e = unitFloor(us[s.ui], FL); return e.on; })
           .map(s => [clamp((s.a - bb0) / bandW0, 0, 1), clamp((s.b - bb0) / bandW0, 0, 1)])
           .sort((p, q) => p[0] - q[0]);
@@ -13277,8 +13367,8 @@ function buildOpenings(host) {
         }
       }
       us = faceUnits(curFace);   // re-fetch: never push to a stale list
-      if (us.length > 5) { toast(t('No room for more windows on this side')); return; }
-      us.push({ on:true, frac:want, pos:npos, off:0, up:0 });
+      if (us.filter(onSel).length > 5) { toast(t('No room for more windows on this side')); return; }
+      us.push(tagWall({ on:true, frac:want, pos:npos, off:0, up:0 }));
       OPEN[curFace].sel = us.length - 1;
       OPEN[curFace].laid = true;
       buildUnitUI(); refreshOpenings();
@@ -13286,7 +13376,7 @@ function buildOpenings(host) {
     } });
     /* the windows of one side and storey lined up: sills or heads on the picked window's (else the first), or equal wall
        between corners and openings. Widths and heights stay as they are. */
-    const laidOut = () => faceUnits(curFace).map((u, i) => ({ u, i, d:EV(u).on ? dimsOf(u, i) : null })).filter(q => q.d);
+    const laidOut = () => faceUnits(curFace).map((u, i) => ({ u, i, d:EV(u).on && onSel(u) ? dimsOf(u, i) : null })).filter(q => q.d);
     const lineUp = head => {
       const wins = laidOut().filter(q => !q.d.door);
       if (wins.length < 2) { toast(t('Two windows or more are needed')); return; }
@@ -13309,7 +13399,7 @@ function buildOpenings(host) {
       tool('alsill', 'Align sills', 'Every window takes the sill of the picked one', () => lineUp(false)),
       tool('alhead', 'Align heads', 'Every window takes the head of the picked one', () => lineUp(true)),
       tool('spread', 'Space evenly', 'Equal wall between the corners and the openings', spread)]));
-    const nU = faceUnits(curFace).length;
+    const nU = faceUnits(curFace).filter(onSel).length;
     if (nU < 1) minus.disabled = true;
     if (nU > 5) plus.disabled = true;
     /* at the head of the list, not under it: adding a window is the first thing done here */
@@ -13354,7 +13444,7 @@ function buildOpenings(host) {
     const clerDims = (u, i) => {
       if (!cw0 || !u.on) return null;
       const w = cw0.w, r = w.rows[0], H = Math.max(0.3, w.ceil - w.base);
-      const sp = glassSpans('C', w.uc - w.w / 2, w.uc + w.w / 2, cw0.sg.len, 0).filter(q => q.ui === i && q.b - q.a > 0.05)[0];
+      const sp = glassSpans('C', w.uc - w.w / 2, w.uc + w.w / 2, cw0.sg, 0).filter(q => q.ui === i && q.b - q.a > 0.05)[0];
       const vv = spanVC(u, r.sill, r.head, w.base, w.ceil), W = sp ? sp.b - sp.a : u.frac * w.w, Hh = vv[1] - vv[0], sill = vv[0] - w.base;
       const L = cw0.sg.len;
       const kids = [
@@ -13532,7 +13622,7 @@ function buildOpenings(host) {
     const bw0 = w.uc - w.w / 2, bw1 = w.uc + w.w / 2;
     const selUiW = devSelUI(w.f), selKW = selUiW >= 0 ? openSelK(w.f) : -1;
     const allSpans = [];
-    for (let sk = 0; sk < w.rows.length; sk++) glassSpans(w.f, bw0, bw1, sg.len, sk).filter(sp => sp.on && sp.b - sp.a > 0.05).forEach(sp => allSpans.push(sp));
+    for (let sk = 0; sk < w.rows.length; sk++) glassSpans(w.f, bw0, bw1, sg, sk).filter(sp => sp.on && sp.b - sp.a > 0.05).forEach(sp => allSpans.push(sp));
     const selB = selUiW >= 0 ? selSpanB(w.f, sg, bw0, bw1, selUiW, selKW) : null;
     const useSelW = selUiW >= 0 && selB;
     const dSpan = useSelW ? allSpans.filter(sp => sp.ui === selUiW) : allSpans;
@@ -13569,7 +13659,7 @@ function buildOpenings(host) {
         pts:[onWall(sg, uF, dv0), off(onWall(sg, uF, dv0), o.finD), off(onWall(sg, uF, dv1), o.finD), onWall(sg, uF, dv1)] });
         if (k === 0) fins.push({ u:uF, v:(dv0 + dv1) / 2 });
       });
-      glassSpans(w.f, rect.u0, rect.u1, sg.len, k).forEach(sp => {
+      glassSpans(w.f, rect.u0, rect.u1, sg, k).forEach(sp => {
         if (!sp.on || sp.b - sp.a < 0.05) return;
         const uu = uus && uus[sp.ui], eu = unitFloor(uu, k);
         const uv = w.ceil !== undefined ? spanVC(uu, rect.v0, rect.v1, w.base, w.ceil) : ((uu && eu.door) ? doorSpanV(uu, rect.v1, k, G.fh) : unitSpanV(uu, rect.v0, rect.v1, k, G.fh));
@@ -13584,8 +13674,8 @@ function buildOpenings(host) {
     return { devs, glass, sel, fins, lat, tags };
   };
   /** Windows on one side, as built: switched-on units, one per wall per storey. */
-  const winCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) => a + x.w.rows.reduce((b, r, k) => b + us.filter(u => { const e = unitFloor(u, k); return e.on && !e.gel; }).length, 0), 0); };
-const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) => a + x.w.rows.reduce((b, r, k) => b + us.filter(u => { const e = unitFloor(u, k); return e.on && e.gel; }).length, 0), 0); };
+  const winCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) => a + x.w.rows.reduce((b, r, k) => b + us.filter(u => { const e = unitFloor(u, k); return e.on && !e.gel && unitOnWall(u, wallOf(x.sg)); }).length, 0), 0); };
+const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) => a + x.w.rows.reduce((b, r, k) => b + us.filter(u => { const e = unitFloor(u, k); return e.on && e.gel && unitOnWall(u, wallOf(x.sg)); }).length, 0), 0); };
   /** Built glass per facade and per unit (doors drop to the floor): the one
       place the totals come from — badges, labels, CSV and export agree. */
   function facadeNumbers(f) {
@@ -13595,11 +13685,11 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     let builtUnion = 0;
     ws.forEach(x => {
       const u0 = x.w.uc - x.w.w / 2, u1 = x.w.uc + x.w.w / 2, nF = x.w.rows.length;
-      for (let sk = 0; sk < nF; sk++) glassSpans(f, u0, u1, x.sg.len, sk).forEach(sp => { const d = Math.max(0, sp.b - sp.a);
+      for (let sk = 0; sk < nF; sk++) glassSpans(f, u0, u1, x.sg, sk).forEach(sp => { const d = Math.max(0, sp.b - sp.a);
         per[sp.ui].w += d / Math.max(1, ws.length * nF); if (sp.on) per[sp.ui].fw[sk] = (per[sp.ui].fw[sk] || 0) + d / Math.max(1, ws.length); });
       x.w.rows.forEach((r, k) => {
         const hTop = x.w.ceil !== undefined ? Math.min(r.head, x.w.ceil) : Math.min(r.head, h0()), ivs = [];
-        glassSpans(f, u0, u1, x.sg.len, k).forEach(sp => {
+        glassSpans(f, u0, u1, x.sg, k).forEach(sp => {
           const u = us[sp.ui];
           if (!sp.on) return;
           const vvH = x.w.ceil !== undefined ? spanVC(u, r.sill, hTop, x.w.base, x.w.ceil) : (unitDoor(u, k) ? doorSpanV(u, hTop, k, G.fh) : unitSpanV(u, r.sill, hTop, k, G.fh)); const h = vvH[1] - vvH[0];
@@ -13764,7 +13854,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     const rects = [];
     winsOf(f).forEach(x => x.w.rows.forEach((r, k) => {
       const head = Math.min(r.head, h0()), u0 = x.w.uc - x.w.w / 2, u1 = x.w.uc + x.w.w / 2;
-      glassSpans(f, u0, u1, x.sg.len, k).filter(sp => sp.on && sp.b - sp.a > 0.05).forEach(sp => {
+      glassSpans(f, u0, u1, x.sg, k).filter(sp => sp.on && sp.b - sp.a > 0.05).forEach(sp => {
         const u = us[sp.ui]; if (!u) return;
         const eu = unitFloor(u, k); if (eu.gel) return;
         const vv = eu.door ? doorSpanV(u, head, k, G.fh) : unitSpanV(u, r.sill, head, k, G.fh), w = sp.b - sp.a, h = vv[1] - vv[0];
@@ -13787,7 +13877,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     const rects = [];
     winsOf(f).forEach(x => x.w.rows.forEach((r, k) => {
       const head = Math.min(r.head, h0()), u0 = x.w.uc - x.w.w / 2, u1 = x.w.uc + x.w.w / 2;
-      glassSpans(f, u0, u1, x.sg.len, k).filter(sp => sp.on && sp.b - sp.a > 0.05).forEach(sp => {
+      glassSpans(f, u0, u1, x.sg, k).filter(sp => sp.on && sp.b - sp.a > 0.05).forEach(sp => {
         const u = us[sp.ui];
         if (!u || !sp.on) return;
         const eu = unitFloor(u, k);
@@ -13846,7 +13936,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     for (const x of ws) {
       const u0 = x.w.uc - x.w.w / 2, u1 = x.w.uc + x.w.w / 2;
       for (let k = 0; k < x.w.rows.length; k++) {
-        const sps = glassSpans(f, u0, u1, x.sg.len, k).filter(sp => sp.on && sp.b - sp.a > 0.05);
+        const sps = glassSpans(f, u0, u1, x.sg, k).filter(sp => sp.on && sp.b - sp.a > 0.05);
         for (const sp of sps) if (eaveDepth(MmE, MmE.H0, bei, x.sg, sp.a, sp.b) > 0.05) return true;
       }
     }
@@ -14156,7 +14246,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
         const wsel = OPEN[curFace].sel, wsk = openSelK(curFace), wus = faceUnits(curFace);
         rh.w.rows.forEach((rwx, kwx) => {
           const wbv0 = rwx.sill, wbv1 = Math.min(rwx.head, h0());
-          glassSpans(curFace, rh.w.uc - rh.w.w / 2, rh.w.uc + rh.w.w / 2, rh.sg.len, kwx).forEach(sp => {
+          glassSpans(curFace, rh.w.uc - rh.w.w / 2, rh.w.uc + rh.w.w / 2, rh.sg, kwx).forEach(sp => {
             if (!sp.on || sp.b - sp.a < 0.05) return;
             const wu = wus[sp.ui], wv = unitDoor(wu, kwx) ? doorSpanV(wu, wbv1, kwx, G.fh) : unitSpanV(wu, wbv0, wbv1, kwx, G.fh);
             const mid = (sp.a + sp.b) / 2, isSel = sp.ui === wsel && kwx === wsk;
@@ -14253,7 +14343,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     const wv1 = Math.min(w.rows[rk].head, h0());
     let uEnd = w.uc + w.w / 2, vT = wv1, vS = w.rows[rk].sill;
     if (fi >= 0 && us[fi] && unitFloor(us[fi], kk).on) {
-      const sp = glassSpans(curFace, w.uc - w.w / 2, w.uc + w.w / 2, sg.len, kk).filter(s => s.ui === fi)[0];
+      const sp = glassSpans(curFace, w.uc - w.w / 2, w.uc + w.w / 2, sg, kk).filter(s => s.ui === fi)[0];
       if (sp && sp.b - sp.a > 0.05) {
         uEnd = sp.b;
         if (unitDoor(us[fi], kk)) { vS = 0.05; vT = doorSpanV(us[fi], wv1, kk, G.fh)[1]; }
@@ -14282,16 +14372,16 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
   /** Carry one placed window onto another facade, keeping its width: the
       source keeps the rest, the target gains it centred — or dropped at
       the metre along its glass the pointer was left on. */
-  function moveUnitToFace(f1, ui, f2, atU, kk) {
-    const src = faceUnits(f1), u = src[ui], kf = isFinite(+kk) ? +kk : openSelK(f1);
-    if (!u || f1 === f2) return false;
+  function moveUnitToFace(f1, ui, f2, atU, kk, toSeg) {
+    const src = faceUnits(f1), u = src[ui], kf = isFinite(+kk) ? +kk : openSelK(f1), same = f1 === f2;
+    if (!u || (same && !toSeg)) return false;
     const sSeg = refWall(f1), sW = sSeg && segWindow(sSeg, G);
     let wd = 1.2;
     if (sW) {
-      const sp = glassSpans(f1, sW.uc - sW.w / 2, sW.uc + sW.w / 2, sSeg.len, kf)[ui];
+      const sp = glassSpans(f1, sW.uc - sW.w / 2, sW.uc + sW.w / 2, sSeg, kf)[ui];
       if (sp) wd = Math.max(0.3, sp.b - sp.a);
     }
-    const tSeg = refWall(f2);
+    const tSeg = toSeg || refWall(f2), tj = wallOf(tSeg);
     let tW = tSeg && segWindow(tSeg, G);
     if (tSeg && !tW && OPEN[f2].wwr <= 0) {
       OPEN[f2].wwr = 0.15;
@@ -14300,12 +14390,12 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     }
     if (!tW || !tSeg) { toast(t('That wall cannot take a window')); return false; }
     const dst = faceUnits(f2);
-    if (dst.length > 5) { toast(t('No room for more windows on this side')); return false; }
-    if (!OPEN[f2].laid) dst.length = 0;
+    if (dst.filter(q => q !== u && unitOnWall(q, tj) && (tj < 0 || isFinite(+q.wall))).length > 5) { toast(t('No room for more windows on this side')); return false; }
+    if (!same && !OPEN[f2].laid) dst.length = 0;
     /* glassSpans above re-seated the array through faceUnits: splice the live one */
     const live = faceUnits(f1), at = live.indexOf(u);
     if (at < 0) return false;
-    live.splice(at, 1);
+    if (!same) live.splice(at, 1);
     /* independent anchors: width kept in metres, centre dropped where the
        pointer left it — or kept at its own relative spot when stepped
        across with the arrows; stale per-floor geometry is dropped so no
@@ -14317,9 +14407,11 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       : clamp((atU - tb0) / Math.max(0.3, tW.w), 0, 1);
     u.off = 0;
     if (Array.isArray(u.floors)) u.floors.forEach(F => { if (F && typeof F === 'object') { delete F.frac; delete F.pos; delete F.off; } });
-    dst.push(u);
+    if (tj >= 0) { u.wall = tj; OPEN[f2].wsel = tj; } else delete u.wall;
+    if (!same) dst.push(u);
     OPEN[f2].laid = true; OPEN[f1].laid = true;
-    OPEN[f2].sel = dst.length - 1; OPEN[f1].sel = -1;
+    if (!same) OPEN[f1].sel = -1;
+    OPEN[f2].sel = faceUnits(f2).indexOf(u);
     curFace = f2; turnTo(f2); syncFaceCtls(); buildUnitUI(); refreshOpenings();
     toast(t('Window') + ' ' + dst.length + ' ' + t('moved to') + ' ' + sideLab(f2));
     return true;
@@ -14333,14 +14425,17 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
   function dropUnitOnFace(d) {
     const r = ocv.getBoundingClientRect(), FR = openFrame(openPanel.W, openPanel.H), H0 = h0();
     const px = d.px - r.left, py = d.py - r.top;
+    const over = sg => { const inv = segSeen(sg) && invOnWall(FR, px, py, sg); return inv && inv.u >= -0.5 && inv.u <= sg.len + 0.5 && inv.z >= -0.5 && inv.z <= H0 + 0.5 ? inv : null; };
+    /* released over its own wall: it stays where it slid */
+    if (d.wall && d.wall.sg && over(d.wall.sg)) return;
+    const own = d.wall && d.wall.sg ? wallOf(d.wall.sg) : -1;
     for (const f2 of FACES) {
-      if (f2 === curFace) continue;
       const segs = Mod().pl.segs.filter(sg => segFace(sg) === f2);
       for (const sg of segs) {
-        if (!segSeen(sg)) continue;
-        const inv = invOnWall(FR, px, py, sg);
-        if (inv && inv.u >= -0.5 && inv.u <= sg.len + 0.5 && inv.z >= -0.5 && inv.z <= H0 + 0.5) {
-          moveUnitToFace(curFace, d.ui, f2, inv.u, isFinite(+d.k) ? +d.k : openSelK(curFace));
+        if (f2 === curFace && (own < 0 || wallOf(sg) === own)) continue;
+        const inv = over(sg);
+        if (inv) {
+          moveUnitToFace(curFace, d.ui, f2, inv.u, isFinite(+d.k) ? +d.k : openSelK(curFace), sg);
           return;
         }
       }
@@ -14366,7 +14461,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
         return unitDoor(u, k) ? doorSpanV(u, rt1, k, G.fh) : unitSpanV(u, w2.rows[k].sill, rt1, k, G.fh);
       };
       for (let kk = wh.w.rows.length - 1; kk >= 0; kk--) {
-        const spans = glassSpans(curFace, wh.w.uc - wh.w.w / 2, wh.w.uc + wh.w.w / 2, wh.sg.len, kk);
+        const spans = glassSpans(curFace, wh.w.uc - wh.w.w / 2, wh.w.uc + wh.w.w / 2, wh.sg, kk);
         for (let i = spans.length - 1; i >= 0; i--) {
           const sp = spans[i];
           if (!sp.on || sp.b - sp.a < 0.05) continue;
@@ -14382,7 +14477,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
         if (!inv2) continue;
         let hit = -1, hitK = 0;
         for (let k = 0; k < w2.rows.length && hit < 0; k++) {
-          const sp2 = glassSpans(curFace, w2.uc - w2.w / 2, w2.uc + w2.w / 2, sg2.len, k);
+          const sp2 = glassSpans(curFace, w2.uc - w2.w / 2, w2.uc + w2.w / 2, sg2, k);
           for (let i = 0; i < sp2.length; i++) {
             const sp = sp2[i];
             if (!sp.on || inv2.u < sp.a || inv2.u > sp.b) continue;
@@ -14397,7 +14492,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       for (let ci = cws.length - 1; ci >= 0; ci--) {
         const cx = cws[ci], cw2 = cx.w, inv3 = invOnWall(FR, px, py, cx.sg);
         if (!inv3 || !segSeen(cx.sg)) continue;
-        const csp = glassSpans('C', cw2.uc - cw2.w / 2, cw2.uc + cw2.w / 2, cx.sg.len, 0);
+        const csp = glassSpans('C', cw2.uc - cw2.w / 2, cw2.uc + cw2.w / 2, cx.sg, 0);
         for (let i = csp.length - 1; i >= 0; i--) {
           const sp = csp[i];
           if (!sp.on || sp.b - sp.a < 0.05 || inv3.u < sp.a - 0.1 || inv3.u > sp.b + 0.1) continue;
@@ -14432,7 +14527,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       }
       if (selU && selE.on && kind === 'sill') {
         /* a selected window's bottom corner sets its length alone, on its own floor */
-        const sp0 = glassSpans(curFace, wh.w.uc - wh.w.w / 2, wh.w.uc + wh.w.w / 2, len, selK).filter(s => s.ui === o.sel && s.on && s.b - s.a > 0.05)[0];
+        const sp0 = glassSpans(curFace, wh.w.uc - wh.w.w / 2, wh.w.uc + wh.w.w / 2, wh.sg, selK).filter(s => s.ui === o.sel && s.on && s.b - s.a > 0.05)[0];
         const a0 = sp0 ? sp0.a : wh.w.uc - wh.w.w / 2;
         unitFloorW(selU, selK).frac = (clamp(inv.u, a0 + 0.3, len) - a0) / Math.max(0.3, wh.w.w);
         OPEN[curFace].laid = true;
@@ -14523,6 +14618,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       const ui = +m[2], kk = m[3] === undefined ? openSelK(curFace) : Math.min(Math.max(0, +m[3]), nFloorsU() - 1);
       if (!us[ui]) return;
       OPEN[curFace].sel = ui; OPEN[curFace].selK = kk;
+      if (isFinite(+us[ui].wall)) OPEN[curFace].wsel = +us[ui].wall;
       toast(t('Window') + ' ' + (ui + 1) + ' · ' + floorName(kk) + ' ' + t('selected — drag it around the wall'));
       buildUnitUI(); refreshOpenings();
       const r2 = ocv.getBoundingClientRect(), wh2 = winHandles(), psg = pickSg || (wh2 && wh2.sg);
@@ -14586,13 +14682,14 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       return;
     }
     const r = ocv.getBoundingClientRect(), FR = openFrame(openPanel.W, openPanel.H);
-    if (us.length > 5) { toast(t('No room for more windows on this side')); return; }
     let psg = null, pinv = null, pw = null;
     for (const wn2 of winsOf(curFace)) {
       const iv = invOnWall(FR, ev.clientX - r.left, ev.clientY - r.top, wn2.sg);
       if (iv && iv.u >= -0.5 && iv.u <= wn2.sg.len + 0.5) { psg = wn2.sg; pinv = iv; pw = wn2.w; break; }
     }
     if (!psg || !pw) return;
+    const pj = wallOf(psg);
+    if (us.filter(u => unitOnWall(u, pj)).length > 5) { toast(t('No room for more windows on this side')); return; }
     const inv = pinv;
     if (!inv) return;
     const w = pw;
@@ -14600,7 +14697,8 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     const nf = clamp(1.2 / Math.max(0.6, w.w), 0.05, 0.5);
     /* planted exactly where clicked: its own anchor on the band, so no
        other window moves to receive it */
-    us.push({ on:true, frac:nf, pos:clamp((inv.u - (w.uc - w.w / 2)) / Math.max(0.3, w.w), 0, 1), off:0, up:0 });
+    us.push(Object.assign({ on:true, frac:nf, pos:clamp((inv.u - (w.uc - w.w / 2)) / Math.max(0.3, w.w), 0, 1), off:0, up:0 }, pj >= 0 ? { wall:pj } : {}));
+    if (pj >= 0) OPEN[curFace].wsel = pj;
     const ni = us.length - 1;
     OPEN[curFace].sel = ni;
     OPEN[curFace].selK = Math.max(0, Math.min(nFloorsU() - 1, Math.floor(inv.z / G.fh)));
@@ -17293,7 +17391,7 @@ function buildVentilation(host) {
         /* the popular study draws its windows one by one, each at its own size and height, as on Openings — not as one band */
         if (typeof isPopular === 'function' && isPopular()) {
           const us = faceUnits(w.f);
-          glassSpans(w.f, u0, u1, sg.len, kv).forEach(sp => { const u = us[sp.ui]; if (!sp.on || !u || sp.b - sp.a < 0.05) return;
+          glassSpans(w.f, u0, u1, sg, kv).forEach(sp => { const u = us[sp.ui]; if (!sp.on || !u || sp.b - sp.a < 0.05) return;
             const eu = unitFloor(u, kv), vv = eu.door ? doorSpanV(u, v1, kv, G.fh) : unitSpanV(u, v0, v1, kv, G.fh), z1 = Math.min(vv[1], H0);
             if (z1 - vv[0] >= 0.1) glass.push(quad(sp.a, sp.b, vv[0], z1)); });
         } else glass.push(quad(u0, u1, v0, v1));
@@ -20095,7 +20193,7 @@ style === 'sketch' ? '#EFEBE0'
       const rect = (a, b, v0, v1, d) => [off(onWall(sg, a, v0), d), off(onWall(sg, b, v0), d), off(onWall(sg, b, v1), d), off(onWall(sg, a, v1), d)];
       w.rows.forEach((r, k) => {
         const head = Math.min(r.head, H0);
-        glassSpans(f, u0, u1, sg.len, k).forEach(sp => {
+        glassSpans(f, u0, u1, sg, k).forEach(sp => {
           const u = us[sp.ui], eu = unitFloor(u, k);
           if (!sp.on || !u || sp.b - sp.a < 0.05) return;
           const vv = eu.door ? doorSpanV(u, head, k, G.fh) : unitSpanV(u, r.sill, head, k, G.fh);
@@ -20142,7 +20240,7 @@ style === 'sketch' ? '#EFEBE0'
       const tu = [(sg.b[0] - sg.a[0]) / sg.len, (sg.b[1] - sg.a[1]) / sg.len];
       const rect = (a, b, v0, v1, d) => [off(onWall(sg, a, v0), d), off(onWall(sg, b, v0), d), off(onWall(sg, b, v1), d), off(onWall(sg, a, v1), d)];
       w.rows.forEach(r => {
-        glassSpans('C', u0, u1, sg.len, 0).forEach(sp => {
+        glassSpans('C', u0, u1, sg, 0).forEach(sp => {
           const u = us[sp.ui], eu = unitFloor(u, 0);
           if (!sp.on || !u || sp.b - sp.a < 0.05) return;
           const vv = spanVC(u, r.sill, r.head, w.base, w.ceil);
@@ -31685,7 +31783,7 @@ function exportModel() {
     if (rows.length) {
       const u0 = wn.uc - wn.w / 2, u1 = wn.uc + wn.w / 2;
       rows.forEach(([v0, v1], k) => {
-        const units = glassSpans(f, u0, u1, sg.len, k);
+        const units = glassSpans(f, u0, u1, sg, k);
         let pieces = [[u0, u1]];
         mouths.filter(m => m[2] <= v0 + 1e-6 && m[3] >= v1 - 1e-6).forEach(m => {
           pieces = pieces.reduce((acc, [a, b]) => acc.concat([[a, Math.min(b, m[0])], [Math.max(a, m[1]), b]].filter(q => q[1] - q[0] > 0.05)), []);
@@ -31712,11 +31810,11 @@ function exportModel() {
         });
         /* the fins stand where the student put them along the device span —
            never inside a loggia mouth open on this row */
-        if (OPEN[f].finN > 0 && OPEN[f].finD > 0 && (devSelUI(f) < 0 || glassSpans(f, u0, u1, sg.len, openSelK(f)).some(sp => sp.ui === devSelUI(f) && sp.on && sp.b - sp.a > 0.05))) {
+        if (OPEN[f].finN > 0 && OPEN[f].finD > 0 && (devSelUI(f) < 0 || glassSpans(f, u0, u1, sg, openSelK(f)).some(sp => sp.ui === devSelUI(f) && sp.on && sp.b - sp.a > 0.05))) {
           const scE = devSelUI(f) >= 0 ? selSpanB(f, sg, u0, u1, devSelUI(f), openSelK(f)) : null;
           const fx = scE ? devSpanPad(f, sg, scE[0], scE[1]) : devSpanH(f, sg, u0, u1);
           let fv0 = v0, fv1 = v1;
-          glassSpans(f, u0, u1, sg.len).filter(sp => sp.on && sp.b - sp.a > 0.05).forEach(sp => {
+          glassSpans(f, u0, u1, sg).filter(sp => sp.on && sp.b - sp.a > 0.05).forEach(sp => {
             const uu = OPEN[f].units[sp.ui];
             const vv = (uu && uu.door) ? doorSpanV(uu, v1, k, G.fh) : unitSpanV(uu, v0, v1, k, G.fh);
             fv0 = Math.min(fv0, vv[0]); fv1 = Math.max(fv1, vv[1]);
@@ -31761,7 +31859,7 @@ function exportModel() {
       const holes = [];
       if (w) {
         const u0 = w.uc - w.w / 2, u1 = w.uc + w.w / 2, r = w.rows[0], us = faceUnits('C');
-        glassSpans('C', u0, u1, psg.len, 0).forEach(sp => {
+        glassSpans('C', u0, u1, psg, 0).forEach(sp => {
           if (!sp.on) return;
           const u = us[sp.ui], eu = unitFloor(u, 0);
           const c0 = Math.max(u0, sp.a), c1 = Math.min(u1, sp.b);
@@ -32455,7 +32553,7 @@ function collectConstructionHandoff() {
       const u0 = x.w.uc - x.w.w / 2, u1 = x.w.uc + x.w.w / 2;
       x.w.rows.forEach((r, k) => {
         const hTop = Math.min(r.head, H0);
-        glassSpans(f, u0, u1, x.sg.len, k).forEach(sp => {
+        glassSpans(f, u0, u1, x.sg, k).forEach(sp => {
           const u = us[sp.ui];
           if (!sp.on || !u) return;
           const e = unitFloor(u, k);
@@ -32483,7 +32581,7 @@ function collectConstructionHandoff() {
       cWall += wHere; cWallO[comp] += wHere;
       const u0 = x.w.uc - x.w.w / 2, u1 = x.w.uc + x.w.w / 2;
       x.w.rows.forEach(r => {
-        glassSpans('C', u0, u1, x.sg.len, 0).forEach(sp => {
+        glassSpans('C', u0, u1, x.sg, 0).forEach(sp => {
           const u = us[sp.ui];
           if (!sp.on || !u) return;
           const e = unitFloor(u, 0);
@@ -32779,10 +32877,12 @@ function applyStudy(o) {
     if (isFinite(+s.finN)) d.finN = clamp(Math.round(+s.finN), 0, 6);
     if (Array.isArray(s.finU)) d.finU = s.finU.filter(v => isFinite(+v)).slice(0, 6).map(v => Math.max(-0.5, Math.min(1.5, +v)));
     if (['left', 'right', 'both'].indexOf(s.finSide) >= 0) d.finSide = s.finSide;
+    ['wsel', 'wlong'].forEach(k => { if (isFinite(+s[k]) && +s[k] >= 0) d[k] = Math.round(+s[k]); });
     if (Array.isArray(s.units) && s.units.length) {
-      const vu = s.units.filter(w => w && isFinite(+w.frac) && +w.frac > 0).slice(0, 6)
+      const vu = s.units.filter(w => w && isFinite(+w.frac) && +w.frac > 0).slice(0, 24)
         .map(w => {
           const o = { on:w.on !== false, frac:+w.frac, pos:isFinite(+w.pos) ? +w.pos : undefined, door:!!w.door, gel:!!w.gel, off:isFinite(+w.off) ? Math.max(-30, Math.min(30, +w.off)) : 0, up:isFinite(+w.up) ? Math.max(-30, Math.min(30, +w.up)) : 0, ht:isFinite(+w.ht) && +w.ht >= 0.1 ? +w.ht : undefined, sl:isFinite(+w.sl) ? Math.max(-3, Math.min(30, +w.sl)) : undefined };
+          if (isFinite(+w.wall) && +w.wall >= 0) o.wall = Math.round(+w.wall);
           if (Array.isArray(w.floors)) {
             const fl = w.floors.slice(0, 3).map(F => {
               if (!F || typeof F !== 'object') return undefined;
@@ -35592,6 +35692,8 @@ Object.assign(PT, {
   "Two windows or more are needed": "São precisas duas janelas ou mais",
   "The openings are wider than the wall": "Os vãos são mais largos do que a parede",
   "Align sills": "Alinhar peitoris",
+  "Wall on this side": "Parede",
+  "Walls of this side, left to right seen from outside: each opening belongs to one": "Paredes desta fachada, da esquerda para a direita vistas de fora: cada vão pertence a uma",
   "Every window takes the sill of the picked one": "Todas as janelas tomam o peitoril da escolhida",
   "Align heads": "Alinhar vergas",
   "Every window takes the head of the picked one": "Todas as janelas tomam a verga da escolhida",

@@ -1,0 +1,774 @@
+{
+  "app": "Architecture Advisor 2 PT",
+  "kind": "architecture-advisor-study",
+  "version": "2.0.0-alpha.1",
+  "exported": "2026-12-08T16:55:29.779Z",
+  "site": {
+    "place": null,
+    "nuts": "Grande Lisboa",
+    "lat": 38.72,
+    "lon": -9.14,
+    "alt": 77,
+    "use": "hab",
+    "operation": "new",
+    "method": "olgyay"
+  },
+  "clim": {
+    "t": [
+      11.5,
+      12.6,
+      14.9,
+      15.9,
+      18,
+      21.2,
+      23.1,
+      23.5,
+      22.1,
+      18.8,
+      15,
+      12.3
+    ],
+    "p": [
+      99.2,
+      84.3,
+      52.1,
+      68,
+      52.6,
+      15.6,
+      3.9,
+      6.1,
+      32.6,
+      97.7,
+      127.5,
+      126.2
+    ],
+    "source": "IPMA, Lisboa/Geofísico, 1981–2010",
+    "mode": "station"
+  },
+  "env": {
+    "plot": null,
+    "doy": 172,
+    "h": 12,
+    "map": "sat",
+    "view": "SW",
+    "az": 225,
+    "wide": false,
+    "nb": true
+  },
+  "mass": {
+    "L": 12,
+    "D": 8,
+    "rot": 180,
+    "fl": 2,
+    "fh": 3,
+    "col": null,
+    "form": "L",
+    "wing": {
+      "w": 4,
+      "e": 6,
+      "side": 1,
+      "face": 1
+    },
+    "patio": {
+      "on": false,
+      "w": 4,
+      "d": 3,
+      "cx": 0,
+      "cy": 0
+    },
+    "balc": [],
+    "rstair": []
+  },
+  "roof": {
+    "n": 2,
+    "th": 39,
+    "col": null,
+    "divAxis": "long",
+    "divSel": -1,
+    "sol": {
+      "pv": {
+        "on": false,
+        "cols": 4,
+        "rows": 2,
+        "pmode": "lat",
+        "mount": "roof",
+        "kind": "mono",
+        "dev": 0,
+        "tilt": null,
+        "ftilt": 70,
+        "slope": null,
+        "dx": 0,
+        "dy": 0
+      },
+      "th": {
+        "on": false,
+        "cols": 2,
+        "rows": 1,
+        "pmode": "lat",
+        "mount": "roof",
+        "kind": "flat",
+        "dev": 0,
+        "tilt": null,
+        "ftilt": 70,
+        "slope": null,
+        "dx": 0,
+        "dy": 0
+      },
+      "sel": null
+    },
+    "zones": [
+      {
+        "f0": 0,
+        "f1": 1,
+        "n": 2,
+        "th": 39,
+        "rot": 0
+      }
+    ],
+    "roofSel": -1
+  },
+  "open": {
+    "S": {
+      "wwr": 0.3,
+      "sillZ": 0.9,
+      "headZ": 2.1,
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "units": [
+        {
+          "on": true,
+          "frac": 0.8152173913043478,
+          "off": 0,
+          "up": 0,
+          "gel": false,
+          "pos": 0.5
+        }
+      ],
+      "sel": -1,
+      "bandM": 11.04
+    },
+    "N": {
+      "wwr": 0.05000000000000002,
+      "sillZ": 0.9,
+      "headZ": 2.1,
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "units": [
+        {
+          "on": true,
+          "frac": 0.13586956521739132,
+          "off": 0,
+          "up": 0,
+          "gel": false,
+          "pos": 0.5
+        }
+      ],
+      "sel": -1,
+      "bandM": 11.04
+    },
+    "E": {
+      "wwr": 0.08571428571428569,
+      "sillZ": 0.9,
+      "headZ": 2.1,
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "units": [
+        {
+          "on": true,
+          "frac": 0.4076086956521738,
+          "off": 0,
+          "up": 0,
+          "gel": false,
+          "pos": 0.5
+        }
+      ],
+      "sel": -1,
+      "bandM": 7.36
+    },
+    "W": {
+      "wwr": 0.14999999999999994,
+      "sillZ": 0.9,
+      "headZ": 2.1,
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "units": [
+        {
+          "on": true,
+          "frac": 0.4076086956521738,
+          "off": 0,
+          "up": 0,
+          "gel": false,
+          "pos": 0.5
+        }
+      ],
+      "sel": -1,
+      "bandM": 7.36
+    },
+    "C": {
+      "wwr": 0.3,
+      "sillZ": 0.9,
+      "headZ": 2.1,
+      "ovD": 0,
+      "ovN": 1,
+      "ovL": 0,
+      "ovR": 0,
+      "finD": 0,
+      "finN": 0,
+      "finSide": "both",
+      "units": [
+        {
+          "on": true,
+          "frac": 1,
+          "off": 0,
+          "up": 0,
+          "gel": false,
+          "pos": 0.5
+        }
+      ],
+      "sel": -1
+    }
+  },
+  "sunsp": {
+    "on": false,
+    "face": "S",
+    "depth": 2.2,
+    "widthFrac": 0.6
+  },
+  "rwin": {
+    "size": "78x140",
+    "cw": 0.78,
+    "ch": 1.4,
+    "per": {},
+    "s": 0,
+    "n": 0,
+    "e": 0,
+    "w": 0,
+    "sF": 0.5,
+    "nF": 0.5,
+    "eF": 0.35,
+    "wF": 0.35,
+    "fX": 0
+  },
+  "turb": {
+    "on": false,
+    "diam": 2,
+    "hub": 9,
+    "x": 16,
+    "y": 10
+  },
+  "veg": [],
+  "walls": [],
+  "water": [],
+  "waterAir": null,
+  "stackDT": 3,
+  "render": {
+    "prompt": ""
+  },
+  "surf": {
+    "sel": {
+      "months": null,
+      "h": 12,
+      "mode": "hour",
+      "compare": false
+    },
+    "noise": {
+      "ctx": "suburban",
+      "zone": "mixed",
+      "src": [],
+      "status": "",
+      "fetched": ""
+    }
+  },
+  "vern": {
+    "sk": "38.7200,-9.1400",
+    "face": "auto",
+    "type": null,
+    "open": {}
+  },
+  "mesh": null,
+  "readout": {
+    "app": "Architecture Advisor 2 PT",
+    "version": "2.0.0-alpha.1",
+    "exported": "2026-12-08T16:55:29.783Z",
+    "site": {
+      "place": null,
+      "nuts": "Grande Lisboa",
+      "lat": 38.72,
+      "lon": -9.14,
+      "alt": 77,
+      "use": "hab",
+      "operation": "new",
+      "plot": null,
+      "koppen": "Csa",
+      "normalsSource": "IPMA, Lisboa/Geofísico, 1981–2010"
+    },
+    "decisions": {
+      "plan": {
+        "length": 12,
+        "depth": 8,
+        "mainFacadeAzimuth": 180,
+        "floors": 2,
+        "floorHeight": 3,
+        "form": "L",
+        "wing": {
+          "mode": "extended",
+          "w": 4,
+          "e": 6,
+          "side": 1,
+          "face": 1
+        },
+        "patio": null,
+        "balconies": [],
+        "planArea": 120,
+        "wallColour": null
+      },
+      "roof": {
+        "type": "gable",
+        "pitch": 39,
+        "divisionAxis": "long side",
+        "zones": [
+          {
+            "part": "A",
+            "type": "gable",
+            "pitch": 39,
+            "from": 0,
+            "to": 1
+          }
+        ],
+        "roofColour": null,
+        "parapets": [],
+        "beirados": [],
+        "chimneys": [],
+        "solar": null
+      },
+      "openings": {
+        "S": {
+          "wwr": 0.3,
+          "sillZ": 0.9,
+          "headZ": 2.1,
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "units": [
+            {
+              "on": true,
+              "frac": 0.8152173913043478,
+              "off": 0,
+              "up": 0,
+              "gel": false,
+              "pos": 0.5
+            }
+          ],
+          "sel": -1,
+          "bandM": 11.04
+        },
+        "N": {
+          "wwr": 0.05000000000000002,
+          "sillZ": 0.9,
+          "headZ": 2.1,
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "units": [
+            {
+              "on": true,
+              "frac": 0.13586956521739132,
+              "off": 0,
+              "up": 0,
+              "gel": false,
+              "pos": 0.5
+            }
+          ],
+          "sel": -1,
+          "bandM": 11.04
+        },
+        "E": {
+          "wwr": 0.08571428571428569,
+          "sillZ": 0.9,
+          "headZ": 2.1,
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "units": [
+            {
+              "on": true,
+              "frac": 0.4076086956521738,
+              "off": 0,
+              "up": 0,
+              "gel": false,
+              "pos": 0.5
+            }
+          ],
+          "sel": -1,
+          "bandM": 7.36
+        },
+        "W": {
+          "wwr": 0.14999999999999994,
+          "sillZ": 0.9,
+          "headZ": 2.1,
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "units": [
+            {
+              "on": true,
+              "frac": 0.4076086956521738,
+              "off": 0,
+              "up": 0,
+              "gel": false,
+              "pos": 0.5
+            }
+          ],
+          "sel": -1,
+          "bandM": 7.36
+        },
+        "C": {
+          "wwr": 0.3,
+          "sillZ": 0.9,
+          "headZ": 2.1,
+          "ovD": 0,
+          "ovN": 1,
+          "ovL": 0,
+          "ovR": 0,
+          "finD": 0,
+          "finN": 0,
+          "finSide": "both",
+          "units": [
+            {
+              "on": true,
+              "frac": 1,
+              "off": 0,
+              "up": 0,
+              "gel": false,
+              "pos": 0.5
+            }
+          ],
+          "sel": -1
+        }
+      },
+      "sunspace": {
+        "on": false,
+        "face": "S",
+        "depth": 2.2,
+        "widthFrac": 0.6
+      },
+      "roofWindows": {
+        "size": "78x140",
+        "cw": 0.78,
+        "ch": 1.4,
+        "per": {},
+        "s": 0,
+        "n": 0,
+        "e": 0,
+        "w": 0,
+        "sF": 0.5,
+        "nF": 0.5,
+        "eF": 0.35,
+        "wF": 0.35,
+        "fX": 0
+      },
+      "render": {
+        "prompt": "",
+        "materials": null
+      },
+      "planting": [],
+      "detachedWalls": []
+    },
+    "scores": {
+      "site": {
+        "Index /100": 81,
+        "Olgyay fit /100": 79,
+        "Form factor": 0.69,
+        "Albedo fit /100": null,
+        "Wall albedo": null,
+        "Window fit /100": 75,
+        "Plan form": "L",
+        "Own shade, winter %": 8,
+        "Own shade, summer %": 4
+      },
+      "openings": {
+        "Index /100": 66,
+        "WWR fit /100": 94,
+        "Shading fit /100 by facade": {
+          "S": 20,
+          "N": 100,
+          "E": 20,
+          "W": 20
+        },
+        "Shape fit /100 by facade": {
+          "S": 76,
+          "N": 42,
+          "E": 68,
+          "W": 68
+        },
+        "Clerestory glass (m²)": 0,
+        "Clerestory WWR fit /100": null,
+        "Windows by facade": {
+          "S (faces S)": 2,
+          "N (faces N)": 4,
+          "E (faces E)": 2,
+          "W (faces W)": 4
+        }
+      },
+      "roof": {
+        "Index /100": 100,
+        "Roof": "gable",
+        "Pitch (°)": 39,
+        "Pitch, % of the best": 100,
+        "Best pitch (°)": 34,
+        "Roof area (m²)": 154.4,
+        "Ridge height (m)": 9.24,
+        "Roof albedo fit /100": null,
+        "Roof albedo": null
+      },
+      "ventilation": "open this tab to score it",
+      "visualization": "open this tab to score it"
+    }
+  },
+  "construction": {
+    "app": "Construction Advisor PT",
+    "version": "2.42.0",
+    "savedAt": "2026-12-08T16:55:29.786Z",
+    "site": {
+      "conc": "Grande Lisboa",
+      "nuts": "Grande Lisboa",
+      "alt": 77,
+      "use": "hab",
+      "operation": "new"
+    },
+    "state": {
+      "FLR_STATE": {
+        "area": 120,
+        "perim": 52
+      },
+      "BUDGET_STATE": {
+        "roof": {
+          "area": 154.4,
+          "byOrientation": {
+            "N": 46.32,
+            "NE": 0,
+            "E": 38.6,
+            "SE": 0,
+            "S": 51.47,
+            "SW": 0,
+            "W": 18.01,
+            "NW": 0,
+            "F": 0
+          }
+        },
+        "ground": {
+          "area": 120
+        },
+        "wext": {
+          "area": 267,
+          "byOrientation": {
+            "N": 68.4,
+            "NE": 0,
+            "E": 76.8,
+            "SE": 0,
+            "S": 50.4,
+            "SW": 0,
+            "W": 71.4,
+            "NW": 0
+          }
+        },
+        "win": {
+          "area": 45,
+          "byOrientation": {
+            "N": 3.6,
+            "NE": 0,
+            "E": 7.2,
+            "SE": 0,
+            "S": 21.6,
+            "SW": 0,
+            "W": 12.6,
+            "NW": 0
+          },
+          "skylights": {
+            "area": 0,
+            "byOrientation": {
+              "N": 0,
+              "NE": 0,
+              "E": 0,
+              "SE": 0,
+              "S": 0,
+              "SW": 0,
+              "W": 0,
+              "NW": 0,
+              "F": 0
+            }
+          },
+          "doors": {
+            "area": 0,
+            "byOrientation": {
+              "N": 0,
+              "NE": 0,
+              "E": 0,
+              "SE": 0,
+              "S": 0,
+              "SW": 0,
+              "W": 0,
+              "NW": 0
+            }
+          }
+        }
+      }
+    },
+    "meta": {
+      "handoff": {
+        "kind": "architecture-advisor-handoff",
+        "handoffVersion": 2,
+        "from": {
+          "app": "Architecture Advisor 2 PT",
+          "version": "2.0.0-alpha.1"
+        },
+        "receiverPinned": "2.42.0"
+      },
+      "site": {
+        "lat": 38.72,
+        "lon": -9.14
+      },
+      "building": {
+        "stories": 2,
+        "floorHeight": 3,
+        "length": 12,
+        "depth": 8,
+        "form": "L",
+        "rotation": 180,
+        "patio": null,
+        "sunspace": null
+      },
+      "envelope": {
+        "perFacade": {
+          "S": {
+            "compass": "S",
+            "wall": 72,
+            "glass": 21.6,
+            "doors": 0,
+            "gel": 0,
+            "units": [
+              {
+                "area": 21.6,
+                "width": 18,
+                "door": false,
+                "gel": false
+              }
+            ]
+          },
+          "N": {
+            "compass": "N",
+            "wall": 72,
+            "glass": 3.6,
+            "doors": 0,
+            "gel": 0,
+            "units": [
+              {
+                "area": 3.6,
+                "width": 3,
+                "door": false,
+                "gel": false
+              }
+            ]
+          },
+          "E": {
+            "compass": "E",
+            "wall": 84,
+            "glass": 7.2,
+            "doors": 0,
+            "gel": 0,
+            "units": [
+              {
+                "area": 7.2,
+                "width": 6,
+                "door": false,
+                "gel": false
+              }
+            ]
+          },
+          "W": {
+            "compass": "W",
+            "wall": 84,
+            "glass": 12.6,
+            "doors": 0,
+            "gel": 0,
+            "units": [
+              {
+                "area": 12.6,
+                "width": 10.5,
+                "door": false,
+                "gel": false
+              }
+            ]
+          }
+        },
+        "clerestory": {
+          "wall": 0,
+          "glass": 0,
+          "doors": 0,
+          "gel": 0
+        },
+        "roofWindows": {
+          "area": 0,
+          "size": "78x140"
+        },
+        "roof": {
+          "type": "gable",
+          "pitch": 39,
+          "slopeArea": 154.4
+        },
+        "floor": {
+          "footprintArea": 120,
+          "perimeter": 52
+        },
+        "brickVentilation": 0
+      },
+      "finishes": {
+        "wall": null,
+        "roof": null
+      },
+      "notes": [
+        "Areas split by true solar compass (8-wind) + horizontal (F): walls opaque net, glazing, glazed doors and skylights each carry their facing — different technologies apply per facing.",
+        "U-values, layer build-ups, interior assemblies, prices and glazing spec stay manual in the receiver — this app does not decide them.",
+        "Exterior paving is not modelled here; ground-slab area/perimeter carry the footprint instead.",
+        "Outline perimeter includes patio inner edges, as the app draws the outline; floor area is net of patio.",
+        "Brick ventilation has no receiver field and travels in meta only."
+      ]
+    }
+  }
+}
