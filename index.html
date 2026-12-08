@@ -7535,6 +7535,7 @@ function studioPick(cv, clientX, clientY) {
   const rec = NAV_FR && NAV_FR.get(cv); if (!rec || !rec.fs.length) return null;
   const r = cv.getBoundingClientRect(), px = clientX - r.left, py = clientY - r.top;
   const F = rec.fs[rec.w ? clamp(Math.floor(px / rec.w), 0, rec.fs.length - 1) : 0];
+  if (F.held) return null;   // a model held for comparison is a copy: nothing in it to edit
   let A = F.A || F.ax; if (!A) return null;
   if (F.D) A = Object.assign({}, A, { P:{ D:F.D, d0:F.d0, pu:CAM_K * F.pu, pv:CAM_K * F.pv } });   // Materials keeps its own perspective
   const proj = (x, y, z) => { const q = camUV(A, x, y, z); return [F.cx + q[0] * F.s, F.cy - q[1] * F.s]; };
@@ -7638,7 +7639,7 @@ const MEAS = { cv:null, pend:null, down:false, items:[], setAll:null, typed:'', 
 const MEAS_L = { box:{ en:"Measurements", pt:"Medidas" }, tip:{ en:"Measurements: after dragging a handle, type the value and Enter — two values (x; y) with a semicolon (or a comma). Esc clears. A click opens a field.", pt:"Medidas: depois de arrastar uma pega, escreva o valor e Enter — dois valores (x; y) com ponto e vírgula. Esc apaga. Um clique abre um campo." }, min:{ en:"min.", pt:"mín." }, max:{ en:"max.", pt:"máx." }, house:{ en:"on the house — not moved", pt:"sobre a casa — não mudou" }, held:{ en:"held 25 m off the house", pt:"retida a 25 m da casa" },
   height:{ en:"Height", pt:"Altura" }, length:{ en:"Length", pt:"Comprimento" } };
 const KEYS_L = { btn:{ en:"Keyboard shortcuts (?)", pt:"Atalhos do teclado (?)" }, title:{ en:"Shortcuts", pt:"Atalhos" }, close:{ en:"Close", pt:"Fechar" },
-  rows:[{ k:{ en:"Click", pt:"Clique" }, en:"picks the part; on another page, the chip opens the page that edits it", pt:"escolhe a parte; noutra página, o chip leva à página que a edita" }, { k:{ en:"Drag", pt:"Arrastar" }, en:"turn the view · Shift + drag: pan · wheel: zoom", pt:"rodar a vista · Shift + arrastar: deslocar · roda: aproximar" }, { k:{ en:"← → ↑ ↓", pt:"← → ↑ ↓" }, en:"turn and tilt the view, with the cursor over it", pt:"rodar e inclinar a vista, com o cursor sobre ela" }, { k:{ en:"+ −", pt:"+ −" }, en:"zoom in and out · Shift+Z: reset the framing", pt:"aproximar e afastar · Shift+Z: repor o enquadramento" }, { k:{ en:"T · P", pt:"T · P" }, en:"top view · perspective or axonometry", pt:"vista de topo · perspetiva ou axonometria" }, { k:{ en:"0–9 Enter", pt:"0–9 Enter" }, en:"after dragging a handle: the exact value (x; y for a place)", pt:"depois de arrastar uma pega: o valor exato (x; y para um lugar)" }, { k:{ en:"Esc", pt:"Esc" }, en:"drop the tool, the choice or the typed value", pt:"largar a ferramenta, a escolha ou o valor escrito" }, { k:{ en:"Delete", pt:"Delete" }, en:"delete the item chosen on Outdoors", pt:"apagar o elemento escolhido no Exterior" }, { k:{ en:"Ctrl+Z · Ctrl+Y", pt:"Ctrl+Z · Ctrl+Y" }, en:"undo · redo", pt:"anular · refazer" }, { k:{ en:"?", pt:"?" }, en:"show or hide these shortcuts", pt:"mostrar ou esconder estes atalhos" }] };
+  rows:[{ k:{ en:"Click", pt:"Clique" }, en:"picks the part; on another page, the chip opens the page that edits it", pt:"escolhe a parte; noutra página, o chip leva à página que a edita" }, { k:{ en:"Drag", pt:"Arrastar" }, en:"turn the view · Shift + drag: pan · wheel: zoom", pt:"rodar a vista · Shift + arrastar: deslocar · roda: aproximar" }, { k:{ en:"← → ↑ ↓", pt:"← → ↑ ↓" }, en:"turn and tilt the view, with the cursor over it", pt:"rodar e inclinar a vista, com o cursor sobre ela" }, { k:{ en:"+ −", pt:"+ −" }, en:"zoom in and out · Shift+Z: reset the framing", pt:"aproximar e afastar · Shift+Z: repor o enquadramento" }, { k:{ en:"0–9 Enter", pt:"0–9 Enter" }, en:"after dragging a handle: the exact value (x; y for a place)", pt:"depois de arrastar uma pega: o valor exato (x; y para um lugar)" }, { k:{ en:"Esc", pt:"Esc" }, en:"drop the tool, the choice or the typed value", pt:"largar a ferramenta, a escolha ou o valor escrito" }, { k:{ en:"Delete", pt:"Delete" }, en:"delete the item chosen on Outdoors", pt:"apagar o elemento escolhido no Exterior" }, { k:{ en:"Ctrl+Z · Ctrl+Y", pt:"Ctrl+Z · Ctrl+Y" }, en:"undo · redo", pt:"anular · refazer" }, { k:{ en:"?", pt:"?" }, en:"show or hide these shortcuts", pt:"mostrar ou esconder estes atalhos" }] };
 /** A slider set from the model — and, while a view's handle is in hand, the measure in the box. */
 function syncCtl(c, v, f) {
   const old = +c.range.value; c.range.value = v; c.out.textContent = f(v);
@@ -7732,7 +7733,7 @@ function keysCard(show) {
   document.body.appendChild(card);
 }
 /* the keys: the box first, while it holds a measure; then the views' own, on a page with a view, as SketchUp has them
-   where it has them (Shift+Z for the whole model) and plain letters where it has none */
+   where it has them (Shift+Z for the whole model); its tool letters (M, P, Q, T) stay free for the tools to come */
 document.addEventListener('keydown', ev => {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const tg = ev.target, k = ev.key;
@@ -7759,10 +7760,7 @@ document.addEventListener('keydown', ev => {
   if (arrows[k]) { if (NAV.hover === cv && !ev.shiftKey && press(arrows[k])) ev.preventDefault(); return; }
   if (k === '+' || k === '=') { modelZoom('view', 1.25); ev.preventDefault(); return; }
   if (k === '-' || k === '_') { modelZoom('view', 1 / 1.25); ev.preventDefault(); return; }
-  const K = k.length === 1 ? k.toLowerCase() : '';
-  if (K === 't' && !ev.shiftKey) { if (press('Straight down, as a plan')) ev.preventDefault(); }
-  else if (K === 'p' && !ev.shiftKey) { if (press('Perspective (off: axonometry)')) ev.preventDefault(); }
-  else if (K === 'z' && ev.shiftKey) { if (press('Reset the model size and centre it')) ev.preventDefault(); }
+  if ((k === 'Z' || k === 'z') && ev.shiftKey) { if (press('Reset the model size and centre it')) ev.preventDefault(); }
 });
 /** An oblique view keeps its height; a plan or an elevation goes back to
     the corner view's when a turn to a side is asked for. */
@@ -30519,6 +30517,56 @@ function supFaces(w) {
    The default levels, the hourly emission profiles, the screening and the wind-noise relation are
    this application's teaching values and are labelled as such. */
 let SF_GEO = null;
+/* ---------- A and B: the design beside another in the lenses ----------
+   A lens stands two models side by side: the design now, and a model held for comparison — a copy of what the lenses
+   read (the plan, the roof, the openings, the sunspace, the roof windows, the turbine, the garden and the drawing of a
+   popular model), taken when a study opens or when the student holds it. A column draws its model by lending the copy
+   to the same functions for the length of its own work, and gives the design back; nothing of the design is changed. */
+const CMP = { held:null, at:'', timer:0 };
+/** The held model's name: held at the study's start, or at the hour the student held it. */
+const cmpName = () => CMP.at ? VL(CMP_L.at) + ' ' + CMP.at : VL(CMP_L.start);
+const CMP_L = { models:{ en:"Models", pt:"Modelos" }, now:{ en:"now", pt:"atual" }, held:{ en:"held", pt:"fixado" }, hold:{ en:"Hold the model now as A", pt:"Fixar o modelo atual como A" }, pair:{ en:"A held | B now", pt:"A fixado | B atual" }, start:{ en:"start of the study", pt:"início do estudo" }, at:{ en:"at", pt:"às" }, none:{ en:"no model held yet", pt:"nenhum modelo fixado ainda" }, tipHold:{ en:"Keeps a copy of the model as it is, to compare with what comes after; B follows the model now", pt:"Guarda uma cópia do modelo como está, para a comparar com o que vier depois; B segue o modelo atual" }, hint:{ en:"Hold the model as A before trying an idea: B follows the model now, with the same months and the same colour scale. An opened study is held as it was when opened.", pt:"Fixe o modelo como A antes de experimentar uma ideia: B segue o modelo atual, com os mesmos meses e a mesma escala de cor. Um estudo aberto fica fixado como estava ao abrir." } };
+/** A copy of what the lenses read, as the study stands. */
+function cmpSnap() {
+  return JSON.parse(JSON.stringify({ MASS, ROOF, OPEN, SUNSP, RWIN, TURB, veg:SCENE.veg, walls:SCENE.walls, water:SCENE.water, vern:STATE.vern || null }));
+}
+/** fn run on a held model in place of the design; the design is back however fn ends. */
+function withModel(snap, fn) {
+  if (!snap) return fn();
+  const was = { MASS, ROOF, OPEN, SUNSP, RWIN, TURB, veg:SCENE.veg, walls:SCENE.walls, water:SCENE.water, vern:STATE.vern };
+  MASS = snap.MASS; ROOF = snap.ROOF; OPEN = snap.OPEN; SUNSP = snap.SUNSP; RWIN = snap.RWIN; TURB = snap.TURB;
+  SCENE.veg = snap.veg; SCENE.walls = snap.walls; SCENE.water = snap.water; STATE.vern = snap.vern;
+  try { return fn(); }
+  finally { MASS = was.MASS; ROOF = was.ROOF; OPEN = was.OPEN; SUNSP = was.SUNSP; RWIN = was.RWIN; TURB = was.TURB;
+    SCENE.veg = was.veg; SCENE.walls = was.walls; SCENE.water = was.water; STATE.vern = was.vern; }
+}
+/** The lenses' geometry of a model (null: the design now): its faces and their cells, and with the surroundings its scene
+    — the ground, the neighbours and the prisms that shade them. The last three models are kept, the least used dropped. */
+const SF_GEOS = new Map();
+function sfGeo(snap, surr, RgMin) {
+  return withModel(snap, () => {
+    const gKey = JSON.stringify([MASS, ROOF, OPEN, SCENE.walls, SCENE.veg, vmCompanion().key]);
+    let G = SF_GEOS.get(gKey);
+    if (G) SF_GEOS.delete(gKey);
+    else { const F1 = sfFaces(); G = { key:gKey, F0:F1, cells:new Map(F1.faces.map(f => [f, sfCells(f, 0.5)])), env:null,
+      reach:F1.faces.reduce((a, f) => Math.max(a, ...f.pts.map(q => Math.hypot(q[0], q[1]))), 4) }; }
+    SF_GEOS.set(gKey, G); while (SF_GEOS.size > 3) SF_GEOS.delete(SF_GEOS.keys().next().value);
+    const faces = G.F0.faces;
+    G.Rg = Math.max(RgMin || 0, surr ? clamp(G.reach * 2, 16, 60) : G.reach * 1.7);
+    const eKey = [G.Rg.toFixed(1), NB.list.length, NB.status, ENV.nb, JSON.stringify(ENV.plot || null), (sfTerrain() || {}).pending, !!(sfTerrain() || {}).g, !!((typeof KEEP !== 'undefined' && KEEP.vent && KEEP.vent.terrainGrid) || EXPORT_TERRAIN), gKey.length].join('|');
+    if (surr && (!G.env || G.env.key !== eKey)) { const E0 = sfScene(G.F0, G.Rg); E0.nbFaces.forEach(f => G.cells.set(f, sfCells(f, 1.5))); G.env = Object.assign(E0, { key:eKey });
+      faces.forEach(f => (G.cells.get(f) || []).forEach(c => { delete c._sf; delete c._ng; delete c._vk; })); }
+    if (!surr) faces.forEach(f => (G.cells.get(f) || []).forEach(c => { if (c._surr !== false) { delete c._sf; delete c._ng; delete c._vk; c._surr = false; } }));
+    else faces.forEach(f => (G.cells.get(f) || []).forEach(c => { if (c._surr === false) { delete c._sf; delete c._ng; delete c._vk; c._surr = true; } }));
+    return G;
+  });
+}
+/** fn(G) with the scene of a lens column's model in place (SF_ENV), and the design's back after. */
+function sfWith(set, fn) {
+  const surr = SF.sel.surr !== false, G = sfGeo(set && set.snap || null, surr), keep = SF_ENV;
+  SF_ENV = surr ? G.env : null;
+  try { return fn(G); } finally { SF_ENV = keep; }
+}
 const SF_MDOY = [17, 47, 75, 105, 135, 162, 198, 228, 258, 288, 318, 344];
 const SF = {
   sel:{ months:null, h:12, mode:'hour', compare:false },
@@ -31027,28 +31075,29 @@ const SF_TAB = {
 
 /** The model drawn in false colour, once or twice side by side (winter | summer). */
 function sfRender(ctx, W, H, kind, sets, cam) {
-  const T = SF_TAB[kind], mode = SF.sel.mode, h = Math.floor(SF.sel.h) % 24;
-  const gKey = JSON.stringify([MASS, ROOF, OPEN, SCENE.walls, SCENE.veg, vmCompanion().key]);
-  if (!SF_GEO || SF_GEO.key !== gKey) { const F1 = sfFaces(); SF_GEO = { key:gKey, F0:F1, cells:new Map(F1.faces.map(f => [f, sfCells(f, 0.5)])), env:null }; }
-  const F0 = SF_GEO.F0, faces = F0.faces;
+  const T = SF_TAB[kind], mode = SF.sel.mode, h = Math.floor(SF.sel.h) % 24, surr = SF.sel.surr !== false;
+  /* each column's model: the design now, or the model held for comparison (see CMP) */
+  let geoNow = sfGeo(null, surr), geos = sets.map(set => set.snap ? sfGeo(set.snap, surr) : geoNow);
+  /* the two models' scenes over the same ground: the wider reach for both */
+  const RgAll = Math.max(...geos.map(G => G.Rg));
+  if (geos.some(G => G.Rg < RgAll - 1e-6)) { geoNow = sfGeo(null, surr, RgAll); geos = sets.map(set => set.snap ? sfGeo(set.snap, surr, RgAll) : geoNow); }
+  SF_GEO = geoNow;
+  const F0 = geoNow.F0, faces = F0.faces;
   let rng = mode === 'day' ? T.rangeD : T.rangeH; const legendH = 46;
   /* the Estúdio's camera stands in the plan of the house (see CAMS); the faces here are in the compass frame (sfFaces):
      the same turn as the plan's, so every view shows the same side of the house */
-  const A = camAxes({ az:cam.az - (MASS.rot - 180), el:cam.el }, 8), reach = faces.reduce((a, f) => Math.max(a, ...f.pts.map(q => Math.hypot(q[0], q[1]))), 4), surr = SF.sel.surr !== false;
-  const Rg = surr ? clamp(reach * 2, 16, 60) : reach * 1.7;
-  const eKey = [Rg.toFixed(1), NB.list.length, NB.status, ENV.nb, JSON.stringify(ENV.plot || null), (sfTerrain() || {}).pending, !!(sfTerrain() || {}).g, !!((typeof KEEP !== 'undefined' && KEEP.vent && KEEP.vent.terrainGrid) || EXPORT_TERRAIN), gKey.length].join('|');
-  if (surr && (!SF_GEO.env || SF_GEO.env.key !== eKey)) { const E0 = sfScene(F0, Rg); E0.nbFaces.forEach(f => SF_GEO.cells.set(f, sfCells(f, 1.5))); SF_GEO.env = Object.assign(E0, { key:eKey });
-    faces.forEach(f => (SF_GEO.cells.get(f) || []).forEach(c => { delete c._sf; delete c._ng; delete c._vk; })); }
-  SF_ENV = surr ? SF_GEO.env : null;
-  if (!surr) faces.forEach(f => (SF_GEO.cells.get(f) || []).forEach(c => { if (c._surr !== false) { delete c._sf; delete c._ng; delete c._vk; c._surr = false; } }));
-  else faces.forEach(f => (SF_GEO.cells.get(f) || []).forEach(c => { if (c._surr === false) { delete c._sf; delete c._ng; delete c._vk; c._surr = true; } }));
-  const vKey = [kind, SF.sel.months.join(','), SF.sel.monthsB.join(','), h, mode, SF.sel.src || 'era5', JSON.stringify(SF.noise.src), SF.noise.ctx, SF.noise.wind, SF_ENV ? SF_ENV.key : '-'].join('|');
+  const A = camAxes({ az:cam.az - (MASS.rot - 180), el:cam.el }, 8), reach = geoNow.reach, Rg = geoNow.Rg;
+  SF_ENV = surr ? geoNow.env : null;
+  /* the values kept on the cells, per column and per model's scene */
+  const vBase = [kind, SF.sel.months.join(','), SF.sel.monthsB.join(','), h, mode, SF.sel.src || 'era5', JSON.stringify(SF.noise.src), SF.noise.ctx, SF.noise.wind].join('|');
+  const vKeyOf = G => vBase + '|' + (surr && G.env ? G.env.key : '-');
   /* the scale fitted to the values seen, so the rainbow spans what is actually there; or the tab's fixed scale */
   if (SF.sel.fit !== false) {
     let lo = Infinity, hi = -Infinity;
-    sets.forEach((set, ci) => { const k = vKey + '|' + ci;
-      [].concat(...faces.map(f => SF_GEO.cells.get(f) || [f]), SF_ENV ? SF_ENV.cells : [], ...(SF_ENV ? SF_ENV.nbFaces.map(f => SF_GEO.cells.get(f) || [f]) : []))
+    sets.forEach((set, ci) => { const G = geos[ci], k = vKeyOf(G) + '|' + ci; SF_ENV = surr ? G.env : null;
+      [].concat(...G.F0.faces.map(f => G.cells.get(f) || [f]), SF_ENV ? SF_ENV.cells : [], ...(SF_ENV ? SF_ENV.nbFaces.map(f => G.cells.get(f) || [f]) : []))
         .forEach(c => { const v = sfVal(T, c, set.months, h, mode, k); if (isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }); });
+    SF_ENV = surr ? geoNow.env : null;
     if (isFinite(lo) && hi > lo + 1e-6) { const raw = (hi - lo) / 10, e = Math.pow(10, Math.floor(Math.log10(raw))), stp = [1, 2, 2.5, 5, 10].map(m => m * e).find(m => m >= raw) || raw;
       rng = [Math.floor(lo / stp) * stp, Math.ceil(hi / stp) * stp]; }
     else if (isFinite(lo)) rng = [lo - 1, lo + 1];
@@ -31061,8 +31110,10 @@ function sfRender(ctx, W, H, kind, sets, cam) {
      76 px the legend adds below the model */
   const VF = viewFit(cw, H - 76, A, MASS, ROOF), sc = VF.s0 * zoomOf('view');
   camPersp(A, VF.R, 0, 0, VF.ridge / 2);
-  const sfCols = navFrame('view', sets.map((set, ci) => ({ cx:ci * cw + VF.cx, cy:VF.bottom + CAM_K * sc * VF.vMin, s:sc, A, world:true })), cw);
+  const sfCols = navFrame('view', sets.map((set, ci) => ({ cx:ci * cw + VF.cx, cy:VF.bottom + CAM_K * sc * VF.vMin, s:sc, A, world:true, held:!!set.snap })), cw);
   sets.forEach((set, ci) => {
+    /* the column's own model: its faces, cells and scene */
+    const G = geos[ci], faces = G.F0.faces, vKey = vKeyOf(G); SF_ENV = surr ? G.env : null;
     const ox = sfCols[ci].cx, oy = sfCols[ci].cy;
     const pt = (x, y, z) => { const q = camUV(A, x, y, z); return [ox + q[0] * sc, oy - q[1] * sc]; };
     /* the ground and its compass */
@@ -31120,7 +31171,7 @@ function sfRender(ctx, W, H, kind, sets, cam) {
       const ghost = !f.bld && SF_ENV && camDepth(A, ...SF_ENV.nbs[f.nb].pts.reduce((a2, q) => [a2[0] + q[0] / SF_ENV.nbs[f.nb].pts.length, a2[1] + q[1] / SF_ENV.nbs[f.nb].pts.length], [0, 0]), 0) < camDepth(A, 0, 0, 0) - 2;
       ctx.globalAlpha = ghost ? 0.32 : 1;
       /* the face's own fine cells, each in its colour; the face's value is their area-weighted mean */
-      const cl = SF_GEO.cells.get(f) || [];
+      const cl = G.cells.get(f) || [];
       let v = 0, aw = 0;
       cl.forEach(c => { const cv = sfVal(T, c, set.months, h, mode, vKey + '|' + ci); if (isFinite(cv)) { v += cv * c.area; aw += c.area; }
         ctx.beginPath(); c.pts.forEach((q, i) => { const p2 = pt(q[0], q[1], q[2]); i ? ctx.lineTo(p2[0], p2[1]) : ctx.moveTo(p2[0], p2[1]); }); ctx.closePath();
@@ -31140,6 +31191,7 @@ function sfRender(ctx, W, H, kind, sets, cam) {
     label(ctx, set.name, ci * cw + 12, 18, CH.ink, F(12, '700'), 'left', 'middle');
     label(ctx, set.months.map(m => MON3[m]).join(' ') + (mode === 'day' ? ' · ' + t('whole day') : ' · ' + String(h).padStart(2, '0') + ':30 ' + t('solar time')), ci * cw + 12, H - legendH - 8, CH.muted, F(10.5), 'left', 'middle');
   });
+  SF_ENV = surr ? geoNow.env : null;
   /* the legend */
   const lx = 16, ly = H - legendH + 10, lw = W - 32;
   for (let i = 0; i < 240; i++) { ctx.fillStyle = sfColour(kind, i / 239); ctx.fillRect(lx + lw * i / 240, ly, lw / 240 + 1, 10); }
@@ -31169,7 +31221,12 @@ function buildSurfaces(host, kind) {
   let panel = null;
   if (!Array.isArray(SF.sel.monthsB) || !SF.sel.monthsB.length) SF.sel.monthsB = SEAS.summer.slice();
   const setName = ms => { const k = ms.slice().sort((a, b) => a - b).join(','); return k === SEAS.winter.slice().sort((a, b) => a - b).join(',') ? t('Winter') : k === SEAS.summer.slice().sort((a, b) => a - b).join(',') ? t('Summer') : ms.length === 12 ? t('Year') : ms.map(m => MON3[m]).join(' '); };
-  const sets = () => SF.sel.compare ? [{ name:'A · ' + setName(SF.sel.months), months:SF.sel.months }, { name:'B · ' + setName(SF.sel.monthsB), months:SF.sel.monthsB }] : [{ name:t(T.title), months:SF.sel.months }];
+  /* each column its months and its model: the design now, or the one held (see CMP) */
+  SF.sel.modelA = SF.sel.modelA || 'now'; SF.sel.modelB = SF.sel.modelB || 'now';
+  const heldOf = k => SF.sel[k] === 'held' && CMP.held ? CMP.held : null;
+  const modelName = k => heldOf(k) ? VL(CMP_L.held) + ' (' + cmpName() + ')' : VL(CMP_L.now);
+  const sets = () => SF.sel.compare ? [{ name:'A · ' + modelName('modelA') + ' · ' + setName(SF.sel.months), months:SF.sel.months, snap:heldOf('modelA') },
+    { name:'B · ' + modelName('modelB') + ' · ' + setName(SF.sel.monthsB), months:SF.sel.monthsB, snap:heldOf('modelB') }] : [{ name:t(T.title), months:SF.sel.months }];
   let surrTxt = () => {};
   const redraw = () => { if (panel) panel.draw(); readings(); surrTxt(); };
   /* re-read when the site's ERA5 figures arrive */
@@ -31192,8 +31249,21 @@ function buildSurfaces(host, kind) {
   const pA = picker('months', t('Months')), pB = picker('monthsB', t('Months') + ' — B');
   rail.appendChild(pA.box);
   const cmp = rail.appendChild(checkCtl(t('Two models side by side (A | B)'), SF.sel.compare, v => { SF.sel.compare = v; paint(); redraw(); }));
+  /* the models of the two columns: the design now, or the one held — held when the study opened, or by the student */
+  const mBox = rail.appendChild(el('div'));
+  mBox.appendChild(el('div', { class:'gh', text:VL(CMP_L.models) }));
+  const mSeg = k => segCtl(k === 'modelA' ? 'A' : 'B', [{ value:'now', label:VL(CMP_L.now) }, { value:'held', label:VL(CMP_L.held) }], SF.sel[k], v => { SF.sel[k] = v; paint(); redraw(); });
+  const sA = mBox.appendChild(mSeg('modelA')), sB = mBox.appendChild(mSeg('modelB'));
+  const heldLine = mBox.appendChild(el('p', { class:'hint', style:'margin:2px 0 4px' }));
+  mBox.appendChild(el('button', { class:'btn small', type:'button', style:'margin:2px 6px 4px 0', text:VL(CMP_L.hold), title:VL(CMP_L.tipHold), onclick:() => {
+    CMP.held = cmpSnap(); CMP.at = new Date().toTimeString().slice(0, 5);
+    SF.sel.modelA = 'held'; SF.sel.modelB = 'now'; SF.sel.compare = true; SF.sel.monthsB = SF.sel.months.slice(); paint(); redraw(); } }));
+  mBox.appendChild(el('button', { class:'btn small', type:'button', style:'margin:2px 0 4px', text:VL(CMP_L.pair), onclick:() => {
+    if (!CMP.held) { CMP.held = cmpSnap(); CMP.at = new Date().toTimeString().slice(0, 5); }
+    SF.sel.modelA = 'held'; SF.sel.modelB = 'now'; SF.sel.compare = true; SF.sel.monthsB = SF.sel.months.slice(); paint(); redraw(); } }));
+  mBox.appendChild(el('p', { class:'hint', text:VL(CMP_L.hint) }));
   rail.appendChild(pB.box);
-  rail.appendChild(el('button', { class:'btn small', type:'button', style:'margin:4px 0 8px', text:t('A winter | B summer'), onclick:() => { SF.sel.months = SEAS.winter.slice(); SF.sel.monthsB = SEAS.summer.slice(); SF.sel.compare = true; paint(); redraw(); } }));
+  rail.appendChild(el('button', { class:'btn small', type:'button', style:'margin:4px 0 8px', text:t('A winter | B summer'), onclick:() => { SF.sel.months = SEAS.winter.slice(); SF.sel.monthsB = SEAS.summer.slice(); SF.sel.modelA = SF.sel.modelB = 'now'; SF.sel.compare = true; paint(); redraw(); } }));
   rail.appendChild(checkCtl(t('Surroundings: neighbouring buildings and the ground'), SF.sel.surr !== false, v => { SF.sel.surr = v; redraw(); }));
   const surrLine = rail.appendChild(el('p', { class:'hint', style:'margin:2px 0 6px' }));
   surrTxt = () => { const tr = sfTerrain(), nbN = SF_ENV ? SF_ENV.nbs.length : 0;
@@ -31210,7 +31280,12 @@ function buildSurfaces(host, kind) {
   const hCtl = rail.appendChild(rangeCtl(t('Solar time'), 0, 23, 1, SF.sel.h, v => { SF.sel.h = v; sunClock(NaN, v); if (SF.sel.mode !== 'hour') { SF.sel.mode = 'hour'; modeSeg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === 0))); } redraw(); }, sfHour));
   host._sun = () => { const hh = clamp(Math.floor(ENV.h), 0, 23); if (hh !== SF.sel.h) { SF.sel.h = hh; hCtl.range.value = hh; hCtl.out.textContent = sfHour(hh); redraw(); } };
   function paint() { pA.paint(); pB.paint(); pA.head.textContent = t('Months') + (SF.sel.compare ? ' — A' : ''); pB.box.style.display = SF.sel.compare ? '' : 'none';
-    const c = cmp.querySelector('input'); if (c) c.checked = SF.sel.compare; }
+    const c = cmp.querySelector('input'); if (c) c.checked = SF.sel.compare;
+    /* the models: shown with the two columns; «held» only when a model is held */
+    mBox.style.display = SF.sel.compare ? '' : 'none';
+    [[sA, 'modelA'], [sB, 'modelB']].forEach(([sg, k]) => sg.querySelectorAll('button').forEach((b, i) => { const v = i ? 'held' : 'now';
+      b.disabled = v === 'held' && !CMP.held; b.setAttribute('aria-pressed', String((heldOf(k) ? 'held' : 'now') === v)); }));
+    heldLine.textContent = CMP.held ? VL(CMP_L.held) + ': ' + cmpName() : VL(CMP_L.none); }
   paint();
 
   /* left: where the figures come from, each with its own check */
@@ -31292,17 +31367,23 @@ function buildSurfaces(host, kind) {
 
   /* right: the readings */
   const out = props.appendChild(el('div', { style:'overflow-x:auto;max-width:100%' }));
-  function rows(months) {
-    const F0 = sfFaces(), h = Math.floor(SF.sel.h) % 24;
-    return F0.faces.filter(f => f.area > 0.5).map(f => {
+  /** The faces of a column's model, with their values (the scene of that model in place: see sfWith). */
+  function rows(set) {
+    return sfWith(set, G => rowsOf(G.F0, set.months));
+  }
+  function rowsOf(F0, months) {
+    const h = Math.floor(SF.sel.h) % 24;
+    /* the house's own walls and roof planes: the canopies, balconies, plants and walls of the garden are shaded in the
+       view but are not the surfaces the table names */
+    return F0.faces.filter(f => f.area > 0.5 && (f.kind === 'wall' || f.kind === 'roof')).map(f => {
       const name = f.kind === 'wall' ? VMT('Wall', 'Parede') + ' ' + sfDirName(f.az) : VMT('Roof', 'Cobertura') + ' ' + sfDirName(f.az) + (f.az === null ? '' : ' ' + fmt(f.tilt, 0) + '°');
       return { f, name, vH:T.val(f, months, h, 'hour'), vD:T.val(f, months, h, 'day') }; });
   }
   function readings() {
     out.innerHTML = '';
     const sets0 = sets(), mode = SF.sel.mode;
-    sets0.forEach(set => {
-      const R = rows(set.months);
+    sets0.forEach(set => sfWith(set, G => {
+      const R = rowsOf(G.F0, set.months);
       out.appendChild(el('div', { class:'gh', text:SF.sel.compare ? set.name + (/^[AB] · [A-Z][a-z]{2}( |$)/.test(set.name) ? '' : ' · ' + set.months.map(m => MON3[m]).join(' ')) : set.name + ' · ' + set.months.map(m => MON3[m]).join(' ') }));
       let head, body;
       if (kind === 'rad') {
@@ -31333,7 +31414,7 @@ function buildSurfaces(host, kind) {
         if (nw) r2.push([t('Neighbours'), fmt(nw[0], dg), fmt(nw[1], dg), fmt(nw[2], dg)]);
         if (r2.length) { const t2 = out.appendChild(dataTable([t('Surroundings'), 'min', t('mean'), 'max'], r2, [0])); t2.style.fontSize = '11px'; }
       }
-    });
+    }));
     out.appendChild(el('p', { class:'hint', text:{ rad:t('W/m² at the hour · kWh/m² a day · glass kWh: on the windows over the months chosen.'), temp:t('Sol-air °C at the hour · the day’s peak · Δ air: above the air at the hour.'),
       light:t('klx at the hour · klx·h a day · hours a day over 10 klx.'), noise:t('dB(A) · RGR: L_den and L_n against the zone chosen.') }[kind] }));
     const d0 = sfDay(SF.sel.months[0]);
@@ -31343,7 +31424,7 @@ function buildSurfaces(host, kind) {
   }
   function csvOut() {
     const R = [['Tab', 'Months', 'Mode', 'Solar hour', 'Surface', 'Area (m²)', 'Tilt (°)', 'Azimuth (°)', 'Value', 'Unit']];
-    sets().forEach(set => rows(set.months).forEach(r => R.push([T.title, set.months.map(m => MON3[m]).join(' '), SF.sel.mode, SF.sel.h, r.name, r.f.area.toFixed(2), r.f.tilt.toFixed(0), r.f.az === null ? '' : r.f.az.toFixed(0),
+    sets().forEach(set => rows(set).forEach(r => R.push([T.title + (set.snap ? ' · ' + VL(CMP_L.held) : ''), set.months.map(m => MON3[m]).join(' '), SF.sel.mode, SF.sel.h, r.name, r.f.area.toFixed(2), r.f.tilt.toFixed(0), r.f.az === null ? '' : r.f.az.toFixed(0),
       (SF.sel.mode === 'day' ? r.vD : r.vH).toFixed(2), SF.sel.mode === 'day' ? T.unitD : T.unitH])));
     return R;
   }
@@ -34078,7 +34159,9 @@ function initSetup() {
 
 /* --- the application ------------------------------------------------------- */
 function mountApp(site, clim, keepTab, keepModel, keepScroll) {
-  if (!keepModel && !UNDO.busy) { UNDO.stack = []; UNDO.ix = -1; clearTimeout(UNDO.timer);
+  if (!keepModel && !UNDO.busy) { CMP.held = null; CMP.at = ''; clearTimeout(CMP.timer);
+    CMP.timer = setTimeout(() => { if (!CMP.held && MASS) { CMP.held = cmpSnap(); CMP.at = ''; } }, 1600);
+    UNDO.stack = []; UNDO.ix = -1; clearTimeout(UNDO.timer);
     /* the first photograph once the study has settled: an archetype applies itself just after the page is built */
     UNDO.timer = setTimeout(undoTake, 1500); }
   if (keepModel) KEEPERS.forEach(f => { try { f(); } catch (e) { console.error(e); } });
