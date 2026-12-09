@@ -17693,7 +17693,7 @@ function buildVentilation(host) {
        the walls' above. */
     NBV.forEach(nb => {
       const cs = nb.poly.map(q => [q[0] - nb.cx, q[1] - nb.cy]);
-      boxes.push({ r:nb.bb, cx:nb.cx, cy:nb.cy, h:nb.top,
+      boxes.push({ r:nb.bb, cx:nb.cx, cy:nb.cy, h:nb.top, nb:!nb.model,
         au:Math.max(...cs.map(q => Math.abs(q[0] * tx + q[1] * ty)), 0.5),
         bw:Math.max(...cs.map(q => Math.abs(-q[0] * ty + q[1] * tx)), 0.5) });
     });
@@ -17745,7 +17745,10 @@ function buildVentilation(host) {
       const u = x * tx + y * ty, w = -x * ty + y * tx;
       maxAu = Math.max(maxAu, Math.abs(u) + pad); maxBw = Math.max(maxBw, Math.abs(w) + pad);
     };
-    boxes.forEach(b => [[b.r[0], b.r[1]], [b.r[2], b.r[3]]].forEach(q => reach(q[0], q[1], 0)));
+    /* the tracers start upwind of the model, not of the mapped city: a
+       neighbour 120 m off would start them 135 m out, where the town turns
+       them aside long before they reach the house */
+    boxes.forEach(b => { if (!b.nb) [[b.r[0], b.r[1]], [b.r[2], b.r[3]]].forEach(q => reach(q[0], q[1], 0)); });
     VEGETATION.forEach(v => { const sp = specOf(v.type); if (sp) reach(v.x, v.y, 3 * Math.max(0.4, canopyOf(v) * (sp.spr != null ? sp.spr : 0.5)) + 4); });
     const field = (x, y, z) => {
       if (z == null) z = midH;
