@@ -2,7 +2,7 @@
    the newest version is served, so an update reaches students at once; the last
    copy kept answers only when offline. Only this app's own files are kept, under
    caches named for it, so the other apps on the same site are left alone. */
-const PREFIX = 'aa2-pt-', CACHE = PREFIX + 'v1';
+const PREFIX = 'aa2-pt-', CACHE = PREFIX + 'v2';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'manifest.webmanifest'])).catch(() => {})); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

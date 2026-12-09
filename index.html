@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AA2 PT—Bioclimatic Design</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22%3E%3Crect width=%22512%22 height=%22512%22 rx=%22112%22 fill=%22%231E2A38%22/%3E%3Cg transform=%22translate(256 262) scale(1.08) translate(-260 -277)%22%3E%3Crect x=%22210%22 y=%22190%22 width=%2226%22 height=%2270%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%22203%22 y=%22182%22 width=%2240%22 height=%2214%22 fill=%22%23FFFFFF%22/%3E%3Cpath d=%22M64 272 L160 214 L256 272 Z%22 fill=%22%23E0622A%22/%3E%3Crect x=%2276%22 y=%22272%22 width=%22168%22 height=%22140%22 fill=%22%23FFFFFF%22/%3E%3Crect x=%2276%22 y=%22386%22 width=%22168%22 height=%2226%22 fill=%22%232563EB%22/%3E%3Crect x=%22100%22 y=%22302%22 width=%2230%22 height=%2230%22 fill=%22%232563EB%22/%3E%3Crect x=%22166%22 y=%22316%22 width=%2236%22 height=%2270%22 fill=%22%232563EB%22/%3E%3Cpath d=%22M268 300 L362 142 L456 300 Z%22 fill=%22%23E3B23C%22/%3E%3Crect x=%22284%22 y=%22300%22 width=%22156%22 height=%22112%22 fill=%22%23A8672E%22/%3E%3Crect x=%22284%22 y=%22326%22 width=%22156%22 height=%225%22 fill=%22%238A5222%22/%3E%3Crect x=%22284%22 y=%22354%22 width=%22156%22 height=%225%22 fill=%22%238A5222%22/%3E%3Crect x=%22284%22 y=%22382%22 width=%22156%22 height=%225%22 fill=%22%238A5222%22/%3E%3Crect x=%22298%22 y=%22318%22 width=%2230%22 height=%2230%22 fill=%22%23F4E4C1%22/%3E%3Crect x=%22368%22 y=%22334%22 width=%2238%22 height=%2278%22 fill=%22%235B3716%22/%3E%3C/g%3E%3C/svg%3E">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest?v=2">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="AA2 PT">
@@ -45,7 +45,7 @@ header{
 .hbar{display:flex; align-items:center; gap:18px; padding:10px 24px; max-width:1680px; margin:0 auto}
 .brand{display:flex; align-items:baseline; gap:9px; flex:0 0 auto}
 .brand .logo{align-self:center; display:flex; flex:0 0 auto}.brand .logo svg{display:block}
-#updBar{position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:200; display:flex; align-items:center; gap:12px; max-width:calc(100vw - 24px);
+#updBar{position:fixed; left:50%; top:10px; transform:translateX(-50%); z-index:200; display:flex; align-items:center; gap:12px; max-width:calc(100vw - 24px);
   padding:10px 12px 10px 16px; border-radius:10px; background:#1E2A38; color:#fff; font-size:13.5px; box-shadow:0 8px 24px -8px rgba(0,0,0,.45)}
 #updBar[hidden]{display:none}#updBar .btn{background:#fff; color:#1E2A38; border-color:#fff}#updBar .x{background:none; border:none; color:#cbd5e1; cursor:pointer; font-size:16px; padding:0 4px}
 .brand b{font-size:15px; font-weight:650; letter-spacing:-0.015em}
@@ -92,8 +92,8 @@ nav.tabs{border-bottom:1px solid var(--line); background:#fff}
 .tab .n{font-family:var(--mono); font-size:10px; color:var(--faint); margin-right:5px}
 /* the Estúdio's four steps, and the pages of the open one beside them */
 .steps{display:flex; gap:4px; align-items:center; flex:0 0 auto; padding-right:10px; margin-right:6px; border-right:1px solid var(--line)}
-.step{appearance:none; font:inherit; font-size:12.5px; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--ink2); border-radius:999px; padding:4px 12px 4px 5px; cursor:pointer; white-space:nowrap}
-.step .n{display:inline-block; width:18px; height:18px; line-height:18px; text-align:center; border-radius:50%; background:var(--line2); color:var(--ink2); font:600 11px var(--mono); margin-right:6px}
+.step{appearance:none; font:inherit; font-size:12.5px; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--ink2); border-radius:999px; padding:4px 12px 4px 5px; cursor:pointer; white-space:nowrap; display:inline-flex; align-items:center}
+.step .n{display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:18px; height:18px; line-height:1; padding:0; box-sizing:border-box; border-radius:50%; background:var(--line2); color:var(--ink2); font:600 11px/1 var(--sans, system-ui), system-ui, sans-serif; font-variant-numeric:tabular-nums; margin-right:6px}
 .step:hover{border-color:var(--ink2)}
 .step[aria-pressed="true"]{background:var(--ink); color:#fff; border-color:var(--ink)}
 .step[aria-pressed="true"] .n{background:#fff; color:var(--ink)}
@@ -37723,7 +37723,18 @@ const HELP_KB = [
     const bar = document.createElement('div'); bar.id = 'updBar'; bar.setAttribute('role', 'status');
     const tx = document.createElement('span'); tx.textContent = w[0]; tx.title = w[2];
     const go = document.createElement('button'); go.type = 'button'; go.className = 'btn small'; go.textContent = w[1]; go.title = w[2];
-    go.onclick = () => { try { navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); } catch (e) {} setTimeout(() => location.reload(), 150); };
+    /* the update: the service worker renewed, the app's kept copies dropped, and the manifest and its icons asked for
+       afresh, so the installed app's symbol follows the new version too */
+    go.onclick = async () => { go.disabled = true;
+      const fresh = u => fetch(u, { cache:'reload' }).catch(() => {});
+      try {
+        const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.update().catch(() => {});
+        if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.filter(k => /^aa2-p[tl]-/.test(k)).map(k => caches.delete(k))); }
+        const mf = document.querySelector('link[rel="manifest"]'), ap = document.querySelector('link[rel="apple-touch-icon"]');
+        const icons = ['icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
+        await Promise.race([Promise.all([fresh('manifest.webmanifest')].concat(icons.map(u => fresh(u)), icons.map(u => fresh(u + '?v=2')), mf ? [fresh(mf.href)] : [], ap ? [fresh(ap.href)] : [])), new Promise(r => setTimeout(r, 2500))]);
+      } catch (e) {}
+      location.reload(); };
     const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '×'; x.title = w[3]; x.setAttribute('aria-label', w[3]);
     x.onclick = () => { bar.hidden = true; shown = false; setTimeout(check, 30 * 60000); };
     bar.append(tx, go, x); document.body.appendChild(bar);
