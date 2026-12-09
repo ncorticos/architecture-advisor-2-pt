@@ -938,7 +938,7 @@ details.more[open] > summary{color:var(--ink)}
           <div class="sbox">
             <div class="fld">
               <label for="inpModelFile" data-t="fldImportFile">Model file</label>
-              <input type="file" id="inpModelFile" accept=".obj,.dxf,.ifc">
+              <input type="file" id="inpModelFile" accept=".obj,.dxf,.ifc,.gltf,.glb">
               <span class="sub" data-t="fldImportSub">A model drawn in another app, in a format this application also exports: .obj, .dxf or .ifc. The file is read in this browser and never uploaded. Its overall size reshapes the plan below, and its surfaces show as a ghost in the 3D views; the plan itself stays rectangular.</span>
             </div>
             <div class="fld">
@@ -955,6 +955,10 @@ details.more[open] > summary{color:var(--ink)}
                 <button type="button" data-up="Y" aria-pressed="true">Y</button>
                 <button type="button" data-up="Z" aria-pressed="false">Z</button>
               </div>
+            </div>
+            <div class="fld">
+              <label class="chk"><input type="checkbox" id="chkImportReal" checked> <span data-t="fldImportReal">Analyse its own faces</span></label>
+              <span class="sub" data-t="fldImportRealSub">Sun, radiation, shade, temperature, light and noise read on the imported model's own planes — each wall and roof plane as drawn, shading the others — instead of the plan it reshapes. .gltf and .glb (SketchUp, Blender) are read too.</span>
             </div>
             <span class="fieldstatus" id="importStatus"></span>
             <div class="srcrow">
@@ -6900,7 +6904,7 @@ const KEEP = {}, KEEPERS = [];
    tabs compute on; its surfaces show as a translucent ghost in the 3D
    views. The plan itself stays rectangular — an imported free form is a
    massing reference, not a new plan engine. */
-const IMPORT = { name:null, text:null, tris:[], show:[], L:0, D:0, H:0, flat:null, unit:1, up:'Y', active:false };
+const IMPORT = { name:null, text:null, bin:null, tris:[], show:[], L:0, D:0, H:0, flat:null, unit:1, up:'Y', active:false, real:true };
 const IMPFILL = 'rgba(37,99,235,0.20)';
 const IMPORT_MAX_TRIS = 6000, IMPORT_MAX_MB = 15;
 /** Triangles as read: OBJ faces (fan-triangulated), 1-based, /-separated. */
@@ -7005,6 +7009,91 @@ function parseImportIFC(text) {
     }
   }
   return { tris:T, flat:null };
+}
+/** glTF 2.0 (.gltf with its buffers embedded, or .glb): every triangle primitive of the default scene, through the node
+    transforms. glTF is in metres, Y up. */
+function parseImportGLTF(text, bin) {
+  let g = null, binChunk = null;
+  if (bin) { const dv = new DataView(bin); if (dv.getUint32(0, true) !== 0x46546C67) return { tris:[], flat:null };
+    let o = 12; while (o + 8 <= bin.byteLength) { const len = dv.getUint32(o, true), ty = dv.getUint32(o + 4, true), body = bin.slice(o + 8, o + 8 + len);
+      if (ty === 0x4E4F534A) g = JSON.parse(new TextDecoder().decode(body)); else if (ty === 0x004E4942) binChunk = body; o += 8 + len; } }
+  else { try { g = JSON.parse(text); } catch (e) { return { tris:[], flat:null }; } }
+  if (!g || !g.meshes) return { tris:[], flat:null };
+  const bufs = (g.buffers || []).map((b, i) => { if (!b.uri && binChunk && i === 0) return binChunk; const m = /^data:[^,]*;base64,(.*)$/.exec(b.uri || ''); if (!m) return null;
+    const st = atob(m[1]), a = new Uint8Array(st.length); for (let k = 0; k < st.length; k++) a[k] = st.charCodeAt(k); return a.buffer; });
+  const NC = { SCALAR:1, VEC2:2, VEC3:3, VEC4:4 }, SZ = { 5120:1, 5121:1, 5122:2, 5123:2, 5125:4, 5126:4 };
+  const acc = i => { const A = (g.accessors || [])[i]; if (!A || A.bufferView === undefined) return null; const bv = g.bufferViews[A.bufferView], buf = bufs[bv.buffer]; if (!buf) return null;
+    const nc = NC[A.type] || 1, sz = SZ[A.componentType], st = bv.byteStride || nc * sz, o0 = (bv.byteOffset || 0) + (A.byteOffset || 0), dv = new DataView(buf), out = [];
+    const rd = { 5120:o => dv.getInt8(o), 5121:o => dv.getUint8(o), 5122:o => dv.getInt16(o, true), 5123:o => dv.getUint16(o, true), 5125:o => dv.getUint32(o, true), 5126:o => dv.getFloat32(o, true) }[A.componentType];
+    if (!rd) return null;
+    for (let k = 0; k < A.count; k++) { const row = []; for (let c = 0; c < nc; c++) row.push(rd(o0 + k * st + c * sz)); out.push(nc === 1 ? row[0] : row); } return out; };
+  const mul = (A, B) => { const C = new Array(16).fill(0); for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) for (let k = 0; k < 4; k++) C[c * 4 + r] += A[k * 4 + r] * B[c * 4 + k]; return C; };
+  const trs = n => { if (n.matrix) return n.matrix.slice(); const [x, y, z, w] = n.rotation || [0, 0, 0, 1], [sx, sy, sz2] = n.scale || [1, 1, 1], [tx, ty, tz] = n.translation || [0, 0, 0];
+    return [(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0, 2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
+      2 * (x * z + y * w) * sz2, 2 * (y * z - x * w) * sz2, (1 - 2 * (x * x + y * y)) * sz2, 0, tx, ty, tz, 1]; };
+  const ap = (M, p) => [M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12], M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13], M[2] * p[0] + M[6] * p[1] + M[10] * p[2] + M[14]];
+  const T = [], I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const walk = (ni, P, depth) => { const n = (g.nodes || [])[ni]; if (!n || depth > 64) return; const M = mul(P, trs(n));
+    if (n.mesh !== undefined) ((g.meshes[n.mesh] || {}).primitives || []).forEach(pr => { const mode = pr.mode === undefined ? 4 : pr.mode; if (mode < 4) return;
+      const V = acc(pr.attributes && pr.attributes.POSITION); if (!V) return; const W = V.map(v => ap(M, v)), ix = pr.indices !== undefined ? acc(pr.indices) : W.map((_, k) => k); if (!ix) return;
+      if (mode === 4) for (let k = 0; k + 2 < ix.length; k += 3) T.push([W[ix[k]], W[ix[k + 1]], W[ix[k + 2]]]);
+      else if (mode === 5) for (let k = 0; k + 2 < ix.length; k++) T.push(k % 2 ? [W[ix[k + 1]], W[ix[k]], W[ix[k + 2]]] : [W[ix[k]], W[ix[k + 1]], W[ix[k + 2]]]);
+      else for (let k = 1; k + 1 < ix.length; k++) T.push([W[ix[0]], W[ix[k]], W[ix[k + 1]]]); });
+    (n.children || []).forEach(c => walk(c, M, depth + 1)); };
+  const sc = (g.scenes || [])[g.scene || 0];
+  (sc ? sc.nodes : (g.nodes || []).map((_, i) => i)).forEach(ni => walk(ni, I, 0));
+  return { tris:T.filter(t => t.every(p => p && p.every(isFinite))), flat:null };
+}
+/** A mesh's triangles gathered into the planes a modeller drew: those that share a plane join, their outline traced
+    round the edges used once. The winding is turned outward when the mesh's volume says it is inside out; a plane with
+    a hole, or an outline that will not close, stays as its triangles. */
+function importPlanarFaces(tris) {
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len = a => Math.hypot(a[0], a[1], a[2]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let vol = 0; tris.forEach(([a, b, c]) => { vol += dot(a, crs(b, c)) / 6; });
+  const T = vol < 0 ? tris.map(t => [t[0], t[2], t[1]]) : tris, K = q => q.map(v => Math.round(v * 1000)).join(',');
+  const groups = new Map();
+  T.forEach(t => { const nr = crs(sub(t[1], t[0]), sub(t[2], t[0])), L = len(nr); if (L < 1e-9) return; const n = nr.map(v => v / L), d = dot(n, t[0]);
+    const key = n.map(v => Math.round(v * 40)).join(',') + '|' + Math.round(d * 20); let G = groups.get(key); if (!G) groups.set(key, G = { s:[0, 0, 0], tris:[] });
+    G.tris.push(t); G.s = G.s.map((v, i) => v + nr[i]); });
+  const out = [];
+  groups.forEach(G => { const n = G.s.map(v => v / (len(G.s) || 1)), cnt = new Map(), P = new Map(), ek = (a, b) => a < b ? a + '#' + b : b + '#' + a;
+    G.tris.forEach(t => { for (let i = 0; i < 3; i++) { const a = K(t[i]), b = K(t[(i + 1) % 3]); P.set(a, t[i]); P.set(b, t[(i + 1) % 3]); cnt.set(ek(a, b), (cnt.get(ek(a, b)) || 0) + 1); } });
+    const nx = new Map(); let ok = true;
+    G.tris.forEach(t => { for (let i = 0; i < 3; i++) { const a = K(t[i]), b = K(t[(i + 1) % 3]); if (cnt.get(ek(a, b)) === 1) { if (nx.has(a)) ok = false; nx.set(a, b); } } });
+    const loops = [];
+    if (ok) { const seen = new Set(); for (const st of nx.keys()) { if (seen.has(st)) continue; const lp = []; let k = st, gd = 0;
+      while (!seen.has(k) && gd++ < 1e5) { seen.add(k); lp.push(P.get(k)); k = nx.get(k); if (k === undefined) break; }
+      if (k !== st) { ok = false; break; } loops.push(lp.filter((q, i) => { const a = lp[(i + lp.length - 1) % lp.length], c = lp[(i + 1) % lp.length]; return len(crs(sub(q, a), sub(c, q))) > 1e-6; })); } }
+    /* loops inside one another are a plane with a hole: kept as triangles */
+    const ax = Math.abs(n[0]) >= Math.abs(n[1]) && Math.abs(n[0]) >= Math.abs(n[2]) ? 0 : Math.abs(n[1]) >= Math.abs(n[2]) ? 1 : 2, u = ax === 0 ? 1 : 0, v = ax === 2 ? 1 : 2;
+    const inL = (q, lp) => inPoly(q[u], q[v], lp.map(r => [r[u], r[v]]));
+    if (ok && loops.length && loops.every(l => l.length >= 3) && !loops.some((a, i) => loops.some((b, j) => i !== j && inL(a[0], b)))) loops.forEach(l => out.push({ pts:l, n }));
+    else G.tris.forEach(t => out.push({ pts:t, n })); });
+  return out;
+}
+/** Is an imported model to be read on its own faces in the analyses? */
+const impReal = () => !!(IMPORT.active && IMPORT.real && IMPORT.show && IMPORT.show.length);
+const impKey = () => impReal() ? [IMPORT.name, IMPORT.show.length, IMPORT.unit, IMPORT.up] : 0;
+/** The imported model as the analyses' faces, in the world as turned on Site: its planes, each a wall, a roof plane or
+    (facing down) a soffit; the floor it stands on left out. Same fields as the design's faces, no windows. */
+function sfImportFaces() {
+  const G = MASS, b = (G.rot - 180) * RAD, cb = Math.cos(b), sb = Math.sin(b), W = q => [q[0] * cb + q[1] * sb, -q[0] * sb + q[1] * cb, q[2]];
+  const wallF = finishOf(G.col), roofF = finishOf(ROOF && ROOF.col), aW = wallF ? FINISH_ALPHA[wallF.cls] : 0.5, aR = roofF ? FINISH_ALPHA[roofF.cls] : 0.65;
+  const azOf = (x, y) => ((Math.atan2(x, y) / RAD) + 360) % 360, out = [];
+  importPlanarFaces(IMPORT.show).forEach(pf => {
+    const ln = pf.n, pts = pf.pts.map(W), n = W(ln);
+    let ax = 0, ay = 0, az = 0; pts.forEach((a, i) => { const c = pts[(i + 1) % pts.length]; ax += a[1] * c[2] - a[2] * c[1]; ay += a[2] * c[0] - a[0] * c[2]; az += a[0] * c[1] - a[1] * c[0]; });
+    const area = Math.abs(ax * n[0] + ay * n[1] + az * n[2]) / 2; if (area < 0.01) return;
+    if (ln[2] < -0.3 && Math.max(...pts.map(q => q[2])) < 0.05) return;
+    const kind = ln[2] > 0.3 ? 'roof' : ln[2] >= -0.3 ? 'wall' : 'el';
+    const face = Math.abs(ln[1]) >= Math.abs(ln[0]) ? (ln[1] < 0 ? 'S' : 'N') : (ln[0] > 0 ? 'E' : 'W');
+    const c = pts.reduce((a2, q) => [a2[0] + q[0] / pts.length, a2[1] + q[1] / pts.length, a2[2] + q[2] / pts.length], [0, 0, 0]);
+    out.push({ kind, imp:true, sg:null, face, pts, n, tilt:Math.acos(clamp(n[2], -1, 1)) / RAD, az:Math.hypot(n[0], n[1]) > 1e-6 ? azOf(n[0], n[1]) : null,
+      area, winArea:0, wins:[], alpha:kind === 'roof' ? aR : aW, c, bld:'D' });
+  });
+  out.forEach(f => { f.samp = [f.c].concat(f.pts.map(q => [(q[0] + f.c[0]) / 2, (q[1] + f.c[1]) / 2, (q[2] + f.c[2]) / 2])).map(q => [q[0] + f.n[0] * 0.15, q[1] + f.n[1] * 0.15, q[2] + f.n[2] * 0.15]); });
+  return { faces:out, M:null, wallF, roofF, aW, aR, prisms:[] };
 }
 /** Metres, Z-up, centred on its footprint with its base at z = 0; capped
     for the canvas painters. Returns null where there is nothing to show. */
@@ -31727,10 +31816,10 @@ function withModel(snap, fn) {
 const SF_GEOS = new Map();
 function sfGeo(snap, surr, RgMin) {
   return withModel(snap, () => {
-    const gKey = JSON.stringify([MASS, ROOF, OPEN, SCENE.walls, SCENE.veg, vmCompanion().key]);
+    const gKey = JSON.stringify([MASS, ROOF, OPEN, SCENE.walls, SCENE.veg, vmCompanion().key, snap ? 0 : impKey()]);
     let G = SF_GEOS.get(gKey);
     if (G) SF_GEOS.delete(gKey);
-    else { const F1 = sfFaces(); G = { key:gKey, F0:F1, cells:new Map(F1.faces.map(f => [f, sfCells(f, clamp(Math.sqrt((f.area || 1) / 900), 0.2, 0.5))])), env:null, occ:sfOccOf(F1),
+    else { const F1 = !snap && impReal() ? sfImportFaces() : sfFaces(); G = { key:gKey, F0:F1, cells:new Map(F1.faces.map(f => [f, sfCells(f, clamp(Math.sqrt((f.area || 1) / 900), 0.2, 0.5))])), env:null, occ:sfOccOf(F1),
       reach:F1.faces.reduce((a, f) => Math.max(a, ...f.pts.map(q => Math.hypot(q[0], q[1]))), 4) }; }
     SF_GEOS.set(gKey, G); while (SF_GEOS.size > 3) SF_GEOS.delete(SF_GEOS.keys().next().value);
     const faces = G.F0.faces;
@@ -32694,10 +32783,11 @@ function buildSurfaces(host, kind) {
     listSrc();
   }
 
-  /* middle: the model */
+  /* middle: the model (the readings follow an imported model adopted while this page stood) */
+  let impSeen = JSON.stringify(impKey());
   const sfCam = camBar(stage, cam, () => G.rot, () => redraw(), 'view', set => [['S', 'From the south', () => set(270 + G.rot - 180, 30)], ['N', 'From the north', () => set(90 + G.rot - 180, 30)]], 8);
   panel = makePanel(stage, { title:T.title, heightFn:w => Math.round(SF.sel.compare ? Math.max(360, w / 1.9) : (phoneW(w) ? w * 0.95 + 80 : clamp(Math.min(w * 0.64, roomH() - 262), 340, 660)) + 76),
-    render:(ctx, W, H) => sfRender(ctx, W, H, kind, sets(), cam),
+    render:(ctx, W, H) => { const ik = JSON.stringify(impKey()); if (ik !== impSeen) { impSeen = ik; try { readings(); } catch (e) {} } sfRender(ctx, W, H, kind, sets(), cam); },
     csv:() => csvRows(csvOut()) });
   zoomGesture(panel.canvas, 'view', orbitDrag(cam, (az, e) => sfCam.set(az, e)));
   panel.canvas._layers = () => ({ veg:true, walls:true });   // what the lens draws besides the house (see studioPick)
@@ -32716,9 +32806,22 @@ function buildSurfaces(host, kind) {
     const h = Math.floor(SF.sel.h) % 24;
     /* the house's own walls and roof planes: the canopies, balconies, plants and walls of the garden are shaded in the
        view but are not the surfaces the table names */
+    if (F0.faces.some(f => f.imp)) return rowsImp(F0, months, h);
     return F0.faces.filter(f => f.area > 0.5 && (f.kind === 'wall' || f.kind === 'roof')).map(f => {
       const name = f.kind === 'wall' ? VMT('Wall', 'Parede') + ' ' + sfDirName(f.az) : VMT('Roof', 'Cobertura') + ' ' + sfDirName(f.az) + (f.az === null ? '' : ' ' + fmt(f.tilt, 0) + '°');
       return { f, name, vH:T.val(f, months, h, 'hour'), vD:T.val(f, months, h, 'day') }; });
+  }
+  /* an imported model's planes, gathered by the way they face (a curved roof is many small planes): the means weighted
+     by area, the roofs by slope in steps of 15° */
+  function rowsImp(F0, months, h) {
+    const G = new Map();
+    F0.faces.filter(f => f.kind === 'wall' || f.kind === 'roof').forEach(f => {
+      const tl = f.kind === 'roof' && f.az !== null ? Math.max(15, Math.round(f.tilt / 15) * 15) : 0;
+      const name = f.kind === 'wall' ? VMT('Wall', 'Parede') + ' ' + sfDirName(f.az) : VMT('Roof', 'Cobertura') + ' ' + (f.az === null || f.tilt < 7.5 ? sfDirName(null) : sfDirName(f.az) + ' ' + (f.tilt < 7.5 ? 0 : tl) + '°');
+      let g = G.get(name); if (!g) G.set(name, g = { name, A:0, H:0, D:0, big:f });
+      const vH = T.val(f, months, h, 'hour'), vD = T.val(f, months, h, 'day');
+      g.A += f.area; g.H += vH * f.area; g.D += vD * f.area; if (f.area > g.big.area) g.big = f; });
+    return [...G.values()].filter(g => g.A > 0.5).map(g => ({ f:Object.assign({}, g.big, { area:g.A }), name:g.name, vH:g.H / g.A, vD:g.D / g.A }));
   }
   function readings() {
     out.innerHTML = '';
@@ -35297,18 +35400,21 @@ function initSetup() {
      plan to it, and the surfaces show as a ghost in every 3D view. */
   const fileInp = $('#inpModelFile'), impStatus = $('#importStatus');
   const btnAdopt = $('#btnImportAdopt'), btnRemove = $('#btnImportRemove');
-  const unitBtns = $$('#segImportUnit button'), upBtns = $$('#segImportUp button');
+  const unitBtns = $$('#segImportUnit button'), upBtns = $$('#segImportUp button'), chkReal = $('#chkImportReal');
+  if (chkReal) chkReal.addEventListener('change', () => { IMPORT.real = chkReal.checked; });
   function refreshImportUI() {
     unitBtns.forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.u === IMPORT.unit)));
     upBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.up === IMPORT.up)));
     if (btnAdopt) btnAdopt.disabled = !IMPORT.tris.length && !IMPORT.flat;
     if (btnRemove) btnRemove.disabled = !IMPORT.active && !IMPORT.tris.length && !IMPORT.flat;
     if (impStatus) impStatus.textContent = IMPORT.note || '';
+    if (chkReal) chkReal.checked = IMPORT.real !== false;
   }
   function parseImportNow() {
-    if (!IMPORT.text) return;
+    if (!IMPORT.text && !IMPORT.bin) return;
     const out = IMPORT.ext === '.obj' ? parseImportOBJ(IMPORT.text)
-      : IMPORT.ext === '.dxf' ? parseImportDXF(IMPORT.text) : parseImportIFC(IMPORT.text);
+      : IMPORT.ext === '.dxf' ? parseImportDXF(IMPORT.text)
+      : IMPORT.ext === '.gltf' || IMPORT.ext === '.glb' ? parseImportGLTF(IMPORT.text, IMPORT.bin) : parseImportIFC(IMPORT.text);
     IMPORT.tris = out.tris;
     const norm = importNormalize(out.tris, IMPORT.unit, IMPORT.up);
     if (norm) {
@@ -35332,7 +35438,7 @@ function initSetup() {
     const f = fileInp.files && fileInp.files[0];
     if (!f) return;
     const ext = '.' + ((f.name.split('.').pop() || '').toLowerCase());
-    if (['.obj', '.dxf', '.ifc'].indexOf(ext) < 0) {
+    if (['.obj', '.dxf', '.ifc', '.gltf', '.glb'].indexOf(ext) < 0) {
       IMPORT.note = t('That extension is not imported — .obj, .dxf or .ifc, the formats Export writes.');
       refreshImportUI();
       return;
@@ -35343,9 +35449,13 @@ function initSetup() {
       return;
     }
     const rd = new FileReader();
-    rd.onload = () => { IMPORT.name = f.name; IMPORT.ext = ext; IMPORT.text = String(rd.result || ''); parseImportNow(); };
+    rd.onload = () => { IMPORT.name = f.name; IMPORT.ext = ext;
+      if (ext === '.glb') { IMPORT.bin = rd.result; IMPORT.text = null; } else { IMPORT.text = String(rd.result || ''); IMPORT.bin = null; }
+      /* glTF is Y-up by its own rule */
+      if (ext === '.gltf' || ext === '.glb') IMPORT.up = 'Y';
+      parseImportNow(); };
     rd.onerror = () => { IMPORT.note = t('That file could not be read — try exporting it again.'); refreshImportUI(); };
-    rd.readAsText(f);
+    if (ext === '.glb') rd.readAsArrayBuffer(f); else rd.readAsText(f);
   });
   unitBtns.forEach(b => b.addEventListener('click', () => {
     unitBtns.forEach(x => x.setAttribute('aria-pressed', 'false'));
@@ -35371,7 +35481,7 @@ function initSetup() {
     toast(t('Import adopted — Work through the design to build on it'));
   });
   if (btnRemove) btnRemove.addEventListener('click', () => {
-    IMPORT.name = IMPORT.text = null; IMPORT.ext = null;
+    IMPORT.name = IMPORT.text = IMPORT.bin = null; IMPORT.ext = null;
     IMPORT.tris = []; IMPORT.show = []; IMPORT.L = IMPORT.D = IMPORT.H = 0; IMPORT.flat = null; IMPORT.active = false;
     if (fileInp) fileInp.value = '';
     IMPORT.note = t('Import removed.');
@@ -35865,6 +35975,8 @@ Object.assign(STATIC_PT, {
   fldImportSub: 'Um modelo desenhado noutra aplicação, num formato que esta aplicação também exporta: .obj, .dxf ou .ifc. O ficheiro é lido neste navegador e nunca é carregado. A sua dimensão global redimensiona a planta abaixo, e as suas superfícies aparecem como fantasma nas vistas 3D; a planta em si continua rectangular.',
   fldImportUnit: 'Unidades do ficheiro',
   fldImportUp: 'Eixo vertical no ficheiro',
+  fldImportReal: 'Analisar as suas próprias faces',
+  fldImportRealSub: 'Sol, radiação, sombra, temperatura, luz e ruído lidos nos planos do próprio modelo importado — cada parede e cada água como desenhadas, a sombrearem-se umas às outras — em vez da planta que ele redimensiona. Também lê .gltf e .glb (SketchUp, Blender).',
   btnImportAdopt: 'Adoptar como volumetria',
   btnImportRemove: 'Remover',
   fldStudyFile: 'Ficheiro do estudo',
