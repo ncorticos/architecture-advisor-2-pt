@@ -1,0 +1,1362 @@
+{
+ "pt-faro-pop.json": {
+  "sc": {
+   "site": {
+    "Index /100": 81,
+    "Olgyay fit /100": 52,
+    "Form factor": 0.52,
+    "Albedo fit /100": null,
+    "Wall albedo": null,
+    "Window fit /100": 58,
+    "Plan form": "rect",
+    "Own shade, winter %": 0,
+    "Own shade, summer %": 0
+   },
+   "roof": {
+    "Index /100": 93,
+    "Roof": "gable",
+    "Pitch (°)": 25,
+    "Pitch, % of the best": 99,
+    "Best pitch (°)": 34,
+    "Roof area (m²)": 175.8,
+    "Ridge height (m)": 13.03,
+    "Roof albedo fit /100": null,
+    "Roof albedo": null
+   },
+   "openings": {
+    "Index /100": 48,
+    "WWR fit /100": 45,
+    "Shading fit /100 by facade": {
+     "S": 40,
+     "N": 100,
+     "E": 28,
+     "W": 28
+    },
+    "Shape fit /100 by facade": {
+     "S": 32,
+     "N": 32,
+     "E": 70,
+     "W": 70
+    },
+    "Clerestory glass (m²)": 0,
+    "Clerestory WWR fit /100": null,
+    "Windows by facade": {
+     "S (faces S)": 7,
+     "N (faces N)": 7,
+     "E (faces E)": 3,
+     "W (faces W)": 3
+    }
+   },
+   "ventilation": {
+    "Index /100": 36,
+    "Winter wind, open ground at eaves (m/s)": 4.16,
+    "Winter wind at the windward walls (m/s)": 4.16,
+    "Winter wind cut (%)": 0,
+    "Summer air speed at the inlet windows (m/s)": 0.54,
+    "Summer cross flow (m³/h)": 55683,
+    "Summer air changes (1/h)": 34.3,
+    "Roof windows in the stack": 0,
+    "Summer stack flow through the roof windows (m³/h)": 0,
+    "Stack height inlets to roof windows (m)": 0,
+    "Summer wind + stack flow (m³/h)": 55683,
+    "Planting": 0,
+    "Detached walls": 0,
+    "Water bodies": 0,
+    "Water evaporated, hottest month (L/day)": 0,
+    "Water cooling at the house, hottest afternoon (K)": 0,
+    "Floor cross-ventilable %": 100,
+    "Floor single-sided %": 0,
+    "Floor beyond reach %": 0,
+    "Glass facing the winter wind unsheltered %": 5,
+    "Windward wall self-sheltered %": 0,
+    "Turbine on": false,
+    "Turbine rotor diameter (m)": 2,
+    "Turbine hub height (m)": 9,
+    "Turbine hub mean wind (m/s)": null,
+    "Turbine electricity (kWh/year)": null,
+    "PV electricity (kWh/year)": 0,
+    "Wind + sun electricity (kWh/year)": 0
+   },
+   "visualization": {
+    "Render look": "plaster + tile",
+    "Render sun": "12.0 h",
+    "Render finish": "photo"
+   }
+  },
+  "walls": {
+   "W0": {
+    "len": 16,
+    "r": [
+     [
+      0,
+      0.64,
+      15.36,
+      0.9,
+      1.8,
+      "w"
+     ],
+     [
+      1,
+      0.64,
+      15.36,
+      4,
+      4.9,
+      "w"
+     ],
+     [
+      2,
+      0.64,
+      15.36,
+      7.1,
+      8,
+      "w"
+     ]
+    ]
+   },
+   "E1": {
+    "len": 16,
+    "r": [
+     [
+      0,
+      0.64,
+      15.36,
+      0.9,
+      1.8,
+      "w"
+     ],
+     [
+      1,
+      0.64,
+      15.36,
+      4,
+      4.9,
+      "w"
+     ],
+     [
+      2,
+      0.64,
+      15.36,
+      7.1,
+      8,
+      "w"
+     ]
+    ]
+   },
+   "S2": {
+    "len": 9,
+    "r": [
+     [
+      0,
+      4.05,
+      4.95,
+      0.05,
+      2.05,
+      "d"
+     ],
+     [
+      1,
+      1.395,
+      2.205,
+      4,
+      5,
+      "w"
+     ],
+     [
+      1,
+      4.05,
+      4.95,
+      3.1,
+      5.3,
+      "v"
+     ],
+     [
+      1,
+      6.795,
+      7.605,
+      4,
+      5,
+      "w"
+     ],
+     [
+      2,
+      1.395,
+      2.205,
+      7.1,
+      8.1,
+      "w"
+     ],
+     [
+      2,
+      4.05,
+      4.95,
+      6.2,
+      8.4,
+      "v"
+     ],
+     [
+      2,
+      6.795,
+      7.605,
+      7.1,
+      8.1,
+      "w"
+     ]
+    ]
+   },
+   "N3": {
+    "len": 9,
+    "r": [
+     [
+      0,
+      0.9,
+      1.8,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      0,
+      4.05,
+      4.95,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      0,
+      7.2,
+      8.1,
+      0.05,
+      2.15,
+      "d"
+     ],
+     [
+      1,
+      1.12,
+      2.12,
+      4,
+      5.3,
+      "w"
+     ],
+     [
+      1,
+      6.79,
+      7.59,
+      3.15,
+      5.25,
+      "d"
+     ],
+     [
+      2,
+      1.41,
+      2.21,
+      6.25,
+      8.35,
+      "d"
+     ],
+     [
+      2,
+      6.88,
+      7.88,
+      7.1,
+      8.4,
+      "w"
+     ]
+    ]
+   }
+  },
+  "wwr": [
+   0.086,
+   0.0569,
+   0.2671,
+   0.2671,
+   0.3
+  ],
+  "errs": []
+ },
+ "pt-lis-olg-L.json": {
+  "sc": {
+   "site": {
+    "Index /100": 81,
+    "Olgyay fit /100": 79,
+    "Form factor": 0.69,
+    "Albedo fit /100": null,
+    "Wall albedo": null,
+    "Window fit /100": 75,
+    "Plan form": "L",
+    "Own shade, winter %": 8,
+    "Own shade, summer %": 4
+   },
+   "roof": {
+    "Index /100": 100,
+    "Roof": "gable",
+    "Pitch (°)": 39,
+    "Pitch, % of the best": 100,
+    "Best pitch (°)": 34,
+    "Roof area (m²)": 154.4,
+    "Ridge height (m)": 9.24,
+    "Roof albedo fit /100": null,
+    "Roof albedo": null
+   },
+   "openings": {
+    "Index /100": 66,
+    "WWR fit /100": 94,
+    "Shading fit /100 by facade": {
+     "S": 20,
+     "N": 100,
+     "E": 20,
+     "W": 20
+    },
+    "Shape fit /100 by facade": {
+     "S": 76,
+     "N": 42,
+     "E": 68,
+     "W": 68
+    },
+    "Clerestory glass (m²)": 0,
+    "Clerestory WWR fit /100": null,
+    "Windows by facade": {
+     "S (faces S)": 2,
+     "N (faces N)": 4,
+     "E (faces E)": 2,
+     "W (faces W)": 4
+    }
+   },
+   "ventilation": {
+    "Index /100": 60,
+    "Winter wind, open ground at eaves (m/s)": 3.91,
+    "Winter wind at the windward walls (m/s)": 3.91,
+    "Winter wind cut (%)": 0,
+    "Summer air speed at the inlet windows (m/s)": 2.23,
+    "Summer cross flow (m³/h)": 22515,
+    "Summer air changes (1/h)": 25.6,
+    "Roof windows in the stack": 0,
+    "Summer stack flow through the roof windows (m³/h)": 0,
+    "Stack height inlets to roof windows (m)": 0,
+    "Summer wind + stack flow (m³/h)": 22515,
+    "Planting": 0,
+    "Detached walls": 0,
+    "Water bodies": 0,
+    "Water evaporated, hottest month (L/day)": 0,
+    "Water cooling at the house, hottest afternoon (K)": 0,
+    "Floor cross-ventilable %": 100,
+    "Floor single-sided %": 0,
+    "Floor beyond reach %": 0,
+    "Glass facing the winter wind unsheltered %": 8,
+    "Windward wall self-sheltered %": 0,
+    "Turbine on": false,
+    "Turbine rotor diameter (m)": 2,
+    "Turbine hub height (m)": 9,
+    "Turbine hub mean wind (m/s)": null,
+    "Turbine electricity (kWh/year)": null,
+    "PV electricity (kWh/year)": 0,
+    "Wind + sun electricity (kWh/year)": 0
+   },
+   "visualization": {
+    "Render look": "whitewash + tile",
+    "Render sun": "12.0 h",
+    "Render finish": "photo"
+   }
+  },
+  "walls": {
+   "W0": {
+    "len": 8,
+    "r": [
+     [
+      0,
+      2.5,
+      5.5,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      1,
+      2.5,
+      5.5,
+      3.9,
+      5.1,
+      "w"
+     ]
+    ]
+   },
+   "W1": {
+    "len": 6,
+    "r": [
+     [
+      0,
+      1.875,
+      4.125,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      1,
+      1.875,
+      4.125,
+      3.9,
+      5.1,
+      "w"
+     ]
+    ]
+   },
+   "E2": {
+    "len": 14,
+    "r": [
+     [
+      0,
+      5.5,
+      8.5,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      1,
+      5.5,
+      8.5,
+      3.9,
+      5.1,
+      "w"
+     ]
+    ]
+   },
+   "S3": {
+    "len": 12,
+    "r": [
+     [
+      0,
+      1.5,
+      10.5,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      1,
+      1.5,
+      10.5,
+      3.9,
+      5.1,
+      "w"
+     ]
+    ]
+   },
+   "N4": {
+    "len": 8,
+    "r": [
+     [
+      0,
+      3.5,
+      4.5,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      1,
+      3.5,
+      4.5,
+      3.9,
+      5.1,
+      "w"
+     ]
+    ]
+   },
+   "N5": {
+    "len": 4,
+    "r": [
+     [
+      0,
+      1.75,
+      2.25,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      1,
+      1.75,
+      2.25,
+      3.9,
+      5.1,
+      "w"
+     ]
+    ]
+   }
+  },
+  "wwr": [
+   0.3,
+   0.05,
+   0.0857,
+   0.15,
+   0.3
+  ],
+  "errs": []
+ },
+ "pt-lis-olg.json": {
+  "sc": {
+   "site": {
+    "Index /100": 87,
+    "Olgyay fit /100": 87,
+    "Form factor": 0.82,
+    "Albedo fit /100": null,
+    "Wall albedo": null,
+    "Window fit /100": 77,
+    "Plan form": "rect",
+    "Own shade, winter %": 0,
+    "Own shade, summer %": 0
+   },
+   "roof": {
+    "Index /100": 100,
+    "Roof": "gable",
+    "Pitch (°)": 39,
+    "Pitch, % of the best": 100,
+    "Best pitch (°)": 34,
+    "Roof area (m²)": 123.5,
+    "Ridge height (m)": 6.24,
+    "Roof albedo fit /100": null,
+    "Roof albedo": null
+   },
+   "openings": {
+    "Index /100": 69,
+    "WWR fit /100": 100,
+    "Shading fit /100 by facade": {
+     "S": 20,
+     "N": 100,
+     "E": 20,
+     "W": 20
+    },
+    "Shape fit /100 by facade": {
+     "S": 76,
+     "N": 57,
+     "E": 68,
+     "W": 68
+    },
+    "Clerestory glass (m²)": 0,
+    "Clerestory WWR fit /100": null,
+    "Windows by facade": {
+     "S (faces S)": 1,
+     "N (faces N)": 1,
+     "E (faces E)": 1,
+     "W (faces W)": 1
+    }
+   },
+   "ventilation": {
+    "Index /100": 60,
+    "Winter wind, open ground at eaves (m/s)": 3.55,
+    "Winter wind at the windward walls (m/s)": 3.55,
+    "Winter wind cut (%)": 0,
+    "Summer air speed at the inlet windows (m/s)": 2.03,
+    "Summer cross flow (m³/h)": 9538,
+    "Summer air changes (1/h)": 21.5,
+    "Roof windows in the stack": 0,
+    "Summer stack flow through the roof windows (m³/h)": 0,
+    "Stack height inlets to roof windows (m)": 0,
+    "Summer wind + stack flow (m³/h)": 9538,
+    "Planting": 0,
+    "Detached walls": 0,
+    "Water bodies": 0,
+    "Water evaporated, hottest month (L/day)": 0,
+    "Water cooling at the house, hottest afternoon (K)": 0,
+    "Floor cross-ventilable %": 100,
+    "Floor single-sided %": 0,
+    "Floor beyond reach %": 0,
+    "Glass facing the winter wind unsheltered %": 9,
+    "Windward wall self-sheltered %": 0,
+    "Turbine on": false,
+    "Turbine rotor diameter (m)": 2,
+    "Turbine hub height (m)": 9,
+    "Turbine hub mean wind (m/s)": null,
+    "Turbine electricity (kWh/year)": null,
+    "PV electricity (kWh/year)": 0,
+    "Wind + sun electricity (kWh/year)": 0
+   },
+   "visualization": {
+    "Render look": "whitewash + tile",
+    "Render sun": "12.0 h",
+    "Render finish": "photo"
+   }
+  },
+  "walls": {
+   "W0": {
+    "len": 8,
+    "r": [
+     [
+      0,
+      2.5,
+      5.5,
+      0.9,
+      2.1,
+      "w"
+     ]
+    ]
+   },
+   "E1": {
+    "len": 8,
+    "r": [
+     [
+      0,
+      2.5,
+      5.5,
+      0.9,
+      2.1,
+      "w"
+     ]
+    ]
+   },
+   "S2": {
+    "len": 12,
+    "r": [
+     [
+      0,
+      1.5,
+      10.5,
+      0.9,
+      2.1,
+      "w"
+     ]
+    ]
+   },
+   "N3": {
+    "len": 12,
+    "r": [
+     [
+      0,
+      5.25,
+      6.75,
+      0.9,
+      2.1,
+      "w"
+     ]
+    ]
+   }
+  },
+  "wwr": [
+   0.3,
+   0.05,
+   0.15,
+   0.15,
+   0.3
+  ],
+  "errs": []
+ },
+ "pt-maia-pop-L.json": {
+  "sc": {
+   "site": {
+    "Index /100": 81,
+    "Olgyay fit /100": 100,
+    "Form factor": 0.82,
+    "Albedo fit /100": null,
+    "Wall albedo": null,
+    "Window fit /100": 58,
+    "Plan form": "L",
+    "Own shade, winter %": 7,
+    "Own shade, summer %": 4
+   },
+   "roof": {
+    "Index /100": 93,
+    "Roof": "hip",
+    "Pitch (°)": 26,
+    "Pitch, % of the best": 99,
+    "Best pitch (°)": 36,
+    "Roof area (m²)": 100.6,
+    "Ridge height (m)": 6.71,
+    "Roof albedo fit /100": null,
+    "Roof albedo": null
+   },
+   "openings": {
+    "Index /100": 65,
+    "WWR fit /100": 52,
+    "Shading fit /100 by facade": {
+     "S": 94,
+     "N": 100,
+     "E": 100,
+     "W": 79
+    },
+    "Shape fit /100 by facade": {
+     "S": 35,
+     "N": 35,
+     "E": 68,
+     "W": 68
+    },
+    "Clerestory glass (m²)": 0,
+    "Clerestory WWR fit /100": null,
+    "Windows by facade": {
+     "S (faces S)": 10,
+     "N (faces N)": 2,
+     "E (faces E)": 2,
+     "W (faces W)": 4
+    }
+   },
+   "ventilation": {
+    "Index /100": 60,
+    "Winter wind, open ground at eaves (m/s)": 3.81,
+    "Winter wind at the windward walls (m/s)": 3.81,
+    "Winter wind cut (%)": 0,
+    "Summer air speed at the inlet windows (m/s)": 2.13,
+    "Summer cross flow (m³/h)": 18085,
+    "Summer air changes (1/h)": 37.4,
+    "Roof windows in the stack": 0,
+    "Summer stack flow through the roof windows (m³/h)": 0,
+    "Stack height inlets to roof windows (m)": 0,
+    "Summer wind + stack flow (m³/h)": 18085,
+    "Planting": 0,
+    "Detached walls": 0,
+    "Water bodies": 0,
+    "Water evaporated, hottest month (L/day)": 0,
+    "Water cooling at the house, hottest afternoon (K)": 0,
+    "Floor cross-ventilable %": 100,
+    "Floor single-sided %": 0,
+    "Floor beyond reach %": 0,
+    "Glass facing the winter wind unsheltered %": 1,
+    "Windward wall self-sheltered %": 0,
+    "Turbine on": false,
+    "Turbine rotor diameter (m)": 2,
+    "Turbine hub height (m)": 9,
+    "Turbine hub mean wind (m/s)": null,
+    "Turbine electricity (kWh/year)": null,
+    "PV electricity (kWh/year)": 0,
+    "Wind + sun electricity (kWh/year)": 0
+   },
+   "visualization": {
+    "Render look": "whitewash + canudo",
+    "Render sun": "12.0 h",
+    "Render finish": "photo"
+   }
+  },
+  "walls": {
+   "W0": {
+    "len": 7,
+    "r": [
+     [
+      0,
+      0.28,
+      6.72,
+      0.9,
+      1.8,
+      "w"
+     ],
+     [
+      1,
+      0.28,
+      6.72,
+      3.4,
+      4.3,
+      "w"
+     ]
+    ]
+   },
+   "W1": {
+    "len": 4,
+    "r": [
+     [
+      0,
+      0.16,
+      3.84,
+      0.9,
+      1.8,
+      "w"
+     ],
+     [
+      1,
+      0.16,
+      3.84,
+      3.4,
+      4.3,
+      "w"
+     ]
+    ]
+   },
+   "E2": {
+    "len": 11,
+    "r": [
+     [
+      0,
+      0.44,
+      10.56,
+      0.9,
+      1.8,
+      "w"
+     ],
+     [
+      1,
+      0.44,
+      10.56,
+      3.4,
+      4.3,
+      "w"
+     ]
+    ]
+   },
+   "S3": {
+    "len": 4,
+    "r": [
+     [
+      0,
+      0.76,
+      1.24,
+      0.05,
+      2.05,
+      "d"
+     ],
+     [
+      0,
+      2.76,
+      3.24,
+      0.05,
+      2.05,
+      "d"
+     ],
+     [
+      1,
+      0.88,
+      1.12,
+      3.4,
+      4.4,
+      "w"
+     ],
+     [
+      1,
+      1.88,
+      2.12,
+      3.4,
+      4.4,
+      "w"
+     ],
+     [
+      1,
+      2.88,
+      3.12,
+      3.4,
+      4.4,
+      "w"
+     ]
+    ]
+   },
+   "S4": {
+    "len": 6,
+    "r": [
+     [
+      0,
+      1.14,
+      1.86,
+      0.05,
+      2.05,
+      "d"
+     ],
+     [
+      0,
+      4.14,
+      4.86,
+      0.05,
+      2.05,
+      "d"
+     ],
+     [
+      1,
+      1.32,
+      1.68,
+      3.4,
+      4.4,
+      "w"
+     ],
+     [
+      1,
+      2.82,
+      3.18,
+      3.4,
+      4.4,
+      "w"
+     ],
+     [
+      1,
+      4.32,
+      4.68,
+      3.4,
+      4.4,
+      "w"
+     ]
+    ]
+   },
+   "N5": {
+    "len": 10,
+    "r": [
+     [
+      1,
+      0.55,
+      1.45,
+      2.55,
+      4.58,
+      "d"
+     ],
+     [
+      1,
+      4.75,
+      5.25,
+      3.4,
+      4.4,
+      "w"
+     ]
+    ]
+   }
+  },
+  "wwr": [
+   0.036,
+   0.01,
+   0.3312,
+   0.3312,
+   0.3
+  ],
+  "errs": []
+ },
+ "pt-porto-pop.json": {
+  "sc": {
+   "site": {
+    "Index /100": 81,
+    "Olgyay fit /100": 52,
+    "Form factor": 0.52,
+    "Albedo fit /100": null,
+    "Wall albedo": null,
+    "Window fit /100": 58,
+    "Plan form": "rect",
+    "Own shade, winter %": 0,
+    "Own shade, summer %": 0
+   },
+   "roof": {
+    "Index /100": 93,
+    "Roof": "gable",
+    "Pitch (°)": 25,
+    "Pitch, % of the best": 99,
+    "Best pitch (°)": 34,
+    "Roof area (m²)": 175.8,
+    "Ridge height (m)": 13.03,
+    "Roof albedo fit /100": null,
+    "Roof albedo": null
+   },
+   "openings": {
+    "Index /100": 48,
+    "WWR fit /100": 45,
+    "Shading fit /100 by facade": {
+     "S": 40,
+     "N": 100,
+     "E": 28,
+     "W": 28
+    },
+    "Shape fit /100 by facade": {
+     "S": 32,
+     "N": 32,
+     "E": 70,
+     "W": 70
+    },
+    "Clerestory glass (m²)": 0,
+    "Clerestory WWR fit /100": null,
+    "Windows by facade": {
+     "S (faces S)": 7,
+     "N (faces N)": 7,
+     "E (faces E)": 3,
+     "W (faces W)": 3
+    }
+   },
+   "ventilation": {
+    "Index /100": 36,
+    "Winter wind, open ground at eaves (m/s)": 4.16,
+    "Winter wind at the windward walls (m/s)": 4.16,
+    "Winter wind cut (%)": 0,
+    "Summer air speed at the inlet windows (m/s)": 0.54,
+    "Summer cross flow (m³/h)": 55683,
+    "Summer air changes (1/h)": 34.3,
+    "Roof windows in the stack": 0,
+    "Summer stack flow through the roof windows (m³/h)": 0,
+    "Stack height inlets to roof windows (m)": 0,
+    "Summer wind + stack flow (m³/h)": 55683,
+    "Planting": 0,
+    "Detached walls": 0,
+    "Water bodies": 0,
+    "Water evaporated, hottest month (L/day)": 0,
+    "Water cooling at the house, hottest afternoon (K)": 0,
+    "Floor cross-ventilable %": 100,
+    "Floor single-sided %": 0,
+    "Floor beyond reach %": 0,
+    "Glass facing the winter wind unsheltered %": 5,
+    "Windward wall self-sheltered %": 0,
+    "Turbine on": false,
+    "Turbine rotor diameter (m)": 2,
+    "Turbine hub height (m)": 9,
+    "Turbine hub mean wind (m/s)": null,
+    "Turbine electricity (kWh/year)": null,
+    "PV electricity (kWh/year)": 0,
+    "Wind + sun electricity (kWh/year)": 0
+   },
+   "visualization": {
+    "Render look": "plaster + tile",
+    "Render sun": "12.0 h",
+    "Render finish": "photo"
+   }
+  },
+  "walls": {
+   "W0": {
+    "len": 16,
+    "r": [
+     [
+      0,
+      0.64,
+      15.36,
+      0.9,
+      1.8,
+      "w"
+     ],
+     [
+      1,
+      0.64,
+      15.36,
+      4,
+      4.9,
+      "w"
+     ],
+     [
+      2,
+      0.64,
+      15.36,
+      7.1,
+      8,
+      "w"
+     ]
+    ]
+   },
+   "E1": {
+    "len": 16,
+    "r": [
+     [
+      0,
+      0.64,
+      15.36,
+      0.9,
+      1.8,
+      "w"
+     ],
+     [
+      1,
+      0.64,
+      15.36,
+      4,
+      4.9,
+      "w"
+     ],
+     [
+      2,
+      0.64,
+      15.36,
+      7.1,
+      8,
+      "w"
+     ]
+    ]
+   },
+   "S2": {
+    "len": 9,
+    "r": [
+     [
+      0,
+      4.05,
+      4.95,
+      0.05,
+      2.05,
+      "d"
+     ],
+     [
+      1,
+      1.395,
+      2.205,
+      4,
+      5,
+      "w"
+     ],
+     [
+      1,
+      4.05,
+      4.95,
+      3.1,
+      5.3,
+      "v"
+     ],
+     [
+      1,
+      6.795,
+      7.605,
+      4,
+      5,
+      "w"
+     ],
+     [
+      2,
+      1.395,
+      2.205,
+      7.1,
+      8.1,
+      "w"
+     ],
+     [
+      2,
+      4.05,
+      4.95,
+      6.2,
+      8.4,
+      "v"
+     ],
+     [
+      2,
+      6.795,
+      7.605,
+      7.1,
+      8.1,
+      "w"
+     ]
+    ]
+   },
+   "N3": {
+    "len": 9,
+    "r": [
+     [
+      0,
+      0.9,
+      1.8,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      0,
+      4.05,
+      4.95,
+      0.9,
+      2.1,
+      "w"
+     ],
+     [
+      0,
+      7.2,
+      8.1,
+      0.05,
+      2.15,
+      "d"
+     ],
+     [
+      1,
+      1.12,
+      2.12,
+      4,
+      5.3,
+      "w"
+     ],
+     [
+      1,
+      6.79,
+      7.59,
+      3.15,
+      5.25,
+      "d"
+     ],
+     [
+      2,
+      1.41,
+      2.21,
+      6.25,
+      8.35,
+      "d"
+     ],
+     [
+      2,
+      6.88,
+      7.88,
+      7.1,
+      8.4,
+      "w"
+     ]
+    ]
+   }
+  },
+  "wwr": [
+   0.086,
+   0.0569,
+   0.2671,
+   0.2671,
+   0.3
+  ],
+  "errs": []
+ },
+ "pt-setubal-pop-L.json": {
+  "sc": {
+   "site": {
+    "Index /100": 72,
+    "Olgyay fit /100": 100,
+    "Form factor": 1.26,
+    "Albedo fit /100": null,
+    "Wall albedo": null,
+    "Window fit /100": 44,
+    "Plan form": "L",
+    "Own shade, winter %": 5,
+    "Own shade, summer %": 3
+   },
+   "roof": {
+    "Index /100": 87,
+    "Roof": "gable",
+    "Pitch (°)": 20,
+    "Pitch, % of the best": 98,
+    "Best pitch (°)": 34,
+    "Roof area (m²)": 77.3,
+    "Ridge height (m)": 3.21,
+    "Roof albedo fit /100": null,
+    "Roof albedo": null
+   },
+   "openings": {
+    "Index /100": 42,
+    "WWR fit /100": 11,
+    "Shading fit /100 by facade": {
+     "S": 28,
+     "N": 100,
+     "E": 20,
+     "W": 41
+    },
+    "Shape fit /100 by facade": {
+     "S": 51,
+     "N": 86,
+     "E": 65,
+     "W": 65
+    },
+    "Clerestory glass (m²)": 0,
+    "Clerestory WWR fit /100": null,
+    "Windows by facade": {
+     "S (faces S)": 2,
+     "N (faces N)": 1,
+     "E (faces E)": 1,
+     "W (faces W)": 2
+    }
+   },
+   "ventilation": {
+    "Index /100": 20,
+    "Winter wind, open ground at eaves (m/s)": 3.42,
+    "Winter wind at the windward walls (m/s)": 3.42,
+    "Winter wind cut (%)": 0,
+    "Summer air speed at the inlet windows (m/s)": 0.01,
+    "Summer cross flow (m³/h)": 5373,
+    "Summer air changes (1/h)": 27.9,
+    "Roof windows in the stack": 0,
+    "Summer stack flow through the roof windows (m³/h)": 0,
+    "Stack height inlets to roof windows (m)": 0,
+    "Summer wind + stack flow (m³/h)": 5373,
+    "Planting": 0,
+    "Detached walls": 0,
+    "Water bodies": 0,
+    "Water evaporated, hottest month (L/day)": 0,
+    "Water cooling at the house, hottest afternoon (K)": 0,
+    "Floor cross-ventilable %": 100,
+    "Floor single-sided %": 0,
+    "Floor beyond reach %": 0,
+    "Glass facing the winter wind unsheltered %": 43,
+    "Windward wall self-sheltered %": 0,
+    "Turbine on": false,
+    "Turbine rotor diameter (m)": 2,
+    "Turbine hub height (m)": 9,
+    "Turbine hub mean wind (m/s)": null,
+    "Turbine electricity (kWh/year)": null,
+    "PV electricity (kWh/year)": 0,
+    "Wind + sun electricity (kWh/year)": 0
+   },
+   "visualization": {
+    "Render look": "whitewash + canudo",
+    "Render sun": "12.0 h",
+    "Render finish": "photo"
+   }
+  },
+  "walls": {
+   "W0": {
+    "len": 5,
+    "r": [
+     [
+      0,
+      0.2,
+      4.8,
+      0.9,
+      1.8,
+      "w"
+     ]
+    ]
+   },
+   "W1": {
+    "len": 3,
+    "r": [
+     [
+      0,
+      0.12,
+      2.88,
+      0.9,
+      1.8,
+      "w"
+     ]
+    ]
+   },
+   "E2": {
+    "len": 8,
+    "r": [
+     [
+      0,
+      0.32,
+      7.68,
+      0.9,
+      1.8,
+      "w"
+     ]
+    ]
+   },
+   "S3": {
+    "len": 3.5,
+    "r": [
+     [
+      0,
+      1.619,
+      1.881,
+      0.05,
+      1.99,
+      "d"
+     ]
+    ]
+   },
+   "S4": {
+    "len": 8.5,
+    "r": [
+     [
+      0,
+      3.931,
+      4.569,
+      0.05,
+      1.99,
+      "d"
+     ]
+    ]
+   },
+   "N5": {
+    "len": 12,
+    "r": [
+     [
+      0,
+      0.48,
+      11.52,
+      0.9,
+      1.8,
+      "w"
+     ]
+    ]
+   }
+  },
+  "wwr": [
+   0.001,
+   0.36,
+   0.36,
+   0.36,
+   0.3
+  ],
+  "errs": []
+ }
+}

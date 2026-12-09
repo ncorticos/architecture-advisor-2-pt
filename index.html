@@ -1041,7 +1041,7 @@ details.more[open] > summary{color:var(--ink)}
         <h5 data-t="footAuthor">Author</h5>
         <p><a href="https://ncorticos.github.io/professor-nuno-corticos/" target="_blank" rel="noopener">Nuno Dinis Cortiços</a></p>
         <h5 style="margin-top:14px" data-t="footInst">Institution</h5>
-        <p>Lisbon School of Architecture,<br>Universidade de Lisboa</p>
+        <p data-t="footInstName">Lisbon School of Architecture,<br>Universidade de Lisboa</p>
         <h5 style="margin-top:14px" data-t="footDev">Developed with</h5>
         <p>Claude Opus 5 (Anthropic)</p>
       </div>
@@ -1176,7 +1176,7 @@ const el = (tag, attrs, kids) => {
     else if (k === 'html') n.innerHTML = t(attrs[k]);
     else if (k === 'text') n.textContent = t(attrs[k]);
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), attrs[k]);
-    else if (k === 'title') n.setAttribute(k, t(attrs[k]));
+    else if (k === 'title' || k === 'aria-label') n.setAttribute(k, t(attrs[k]));
     else if (attrs[k] !== null && attrs[k] !== undefined) n.setAttribute(k, attrs[k]);
   }
   if (kids) (Array.isArray(kids) ? kids : [kids]).forEach(c => c && n.appendChild(c));
@@ -6639,7 +6639,7 @@ function openMetres() {
   ['S', 'N', 'E', 'W'].forEach(f => { const o = OPEN[f]; if (!o) return;
     const segs = pl.segs.filter(sg => !sg.step && segFace(sg) === f); if (!segs.length) return;
     const ref = segs.reduce((a, q) => q.len > a.len ? q : a, segs[0]);
-    if (!(o.bandM > 0)) { const w = o.wwr > 0 ? segWindow(ref, MASS) : null; if (!w) return; openBandToMetres(o, f, w, ref.len); }
+    if (!(o.bandM > 0)) { const w = o.wwr > 0 ? segWindow(ref, MASS) : null; if (!w) return; if (w.head > o.headZ) o.headZ = +w.head.toFixed(2); openBandToMetres(o, f, w, ref.len); }
     let wall = 0, built = 0;
     segs.forEach(sg => { wall += sg.len * n * MASS.fh; const wn = segWindow(sg, MASS); if (!wn) return;
       /* a brick panel is no glass, nor a popular house's timber door */
@@ -26585,7 +26585,7 @@ const VPPTX = (() => {
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" ' +
       'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">' +
-      '<Application>Architecture Advisor 2 PT</Application><Slides>' + slides.length + '</Slides></Properties>';
+      '<Application>' + APP.name + '</Application><Slides>' + slides.length + '</Slides></Properties>';
     const head = (shapes) =>
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
@@ -26848,7 +26848,7 @@ const VODP = (() => {
     F['meta.xml'] =
       '<?xml version="1.0" encoding="UTF-8"?>' +
       '<office:document-meta ' + NSMETA + ' office:version="1.2">' +
-      '<office:meta><meta:generator>Architecture Advisor 2 PT</meta:generator>' +
+      '<office:meta><meta:generator>' + APP.name + '</meta:generator>' +
       '<dc:title>Architecture Advisor — popular model report</dc:title>' +
       '<dc:creator>Nuno Dinis Cortiços</dc:creator><dc:date>' + now + '</dc:date>' +
       '</office:meta></office:document-meta>';
@@ -36203,6 +36203,7 @@ Object.assign(STATIC_PT, {
   fldImportSub: 'Um modelo desenhado noutra aplicação, num formato que esta aplicação também exporta: .obj, .dxf ou .ifc. O ficheiro é lido neste navegador e nunca é carregado. A sua dimensão global redimensiona a planta abaixo, e as suas superfícies aparecem como fantasma nas vistas 3D; a planta em si continua rectangular.',
   fldImportUnit: 'Unidades do ficheiro',
   fldImportUp: 'Eixo vertical no ficheiro',
+  footInstName: 'Faculdade de Arquitetura,<br>Universidade de Lisboa',
   fldImportReal: 'Analisar as suas próprias faces',
   fldImportRealSub: 'Sol, radiação, sombra, temperatura, luz e ruído lidos nos planos do próprio modelo importado — cada parede e cada água como desenhadas, a sombrearem-se umas às outras — em vez da planta que ele redimensiona. Também lê .gltf e .glb (SketchUp, Blender).',
   btnImportAdopt: 'Adoptar como volumetria',
@@ -37989,7 +37990,7 @@ Object.assign(PT, {
   "no room for the tank above the collectors: move the kit down the roof or toward its middle": "não há lugar para o depósito acima dos colectores: desça o kit na cobertura ou aproxime-o do meio"
 });
 Object.assign(PT, {
-  "Undo (Ctrl+Z)": "Anular (Ctrl+Z)", "Steps": "Passos",
+  "Undo (Ctrl+Z)": "Anular (Ctrl+Z)", "Steps": "Passos", "Undo": "Anular", "Redo": "Refazer", "Redo (Ctrl+Shift+Z)": "Refazer (Ctrl+Shift+Z)", "Reset the model size and centre it": "Repor o tamanho do modelo e centrá-lo",
   "The index of this tab — its parts are listed under the model. Each part scores 100 at its best value, 80 at the good one and 50 at the bad one: teaching cuts of this application. A part under 50 is red whatever the total.": "O índice deste separador — as suas parcelas estão listadas por baixo do modelo. Cada parcela vale 100 no seu melhor valor, 80 no valor bom e 50 no valor mau: cortes didácticos desta aplicação. Uma parcela abaixo de 50 fica a vermelho, seja qual for o total.",
   "One part can be scored now.": "Por agora só uma parcela tem pontuação.", "The mean of {} parts, equal weights.": "Média de {} parcelas, com pesos iguais.", "The weighted mean of {} parts.": "Média ponderada de {} parcelas.",
   "Mouse": "Rato", "Trackpad": "Trackpad",
