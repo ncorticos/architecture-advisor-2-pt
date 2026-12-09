@@ -7423,6 +7423,37 @@ const camDepth = (A, x, y, z) => (x * A.d[0] + y * A.d[1]) * A.ce - (z || 0) * A
     return c === p ? 1 : -1;
   }
   function roofWallOrder(p, q) { return (isRoofFace(p) && isWallFace(q)) ? 1 : (isWallFace(p) && isRoofFace(q)) ? -1 : chimRoofOrder(p, q); }
+  /** Does roof face s cover any of chimney face c along the view rays (A the camera's axes)? null when s is seen edge-on. */
+  function roofCoversAny(c, s, A) {
+    const pl = facePlane(s); if (!pl || pl[2] < 1e-6) return null;
+    const ux = A.d[0] * A.ce, uy = A.d[1] * A.ce, uz = -A.se, den0 = pl[0] * ux + pl[1] * uy + pl[2] * uz;
+    if (Math.abs(den0) < 1e-9) return null;
+    const P = s.pts, inside = (x, y) => { let ins = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j];
+      if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) ins = !ins; } return ins; };
+    const n = c.pts.length, ctr = [0, 1, 2].map(k => c.pts.reduce((a, q) => a + q[k], 0) / n);
+    /* the corners pulled a hair toward the middle, so an edge resting on the roof does not count as under it */
+    const pts = c.pts.map(q => q.map((v, k) => v + (ctr[k] - v) * 0.04)).concat([ctr]);
+    for (const v of pts) { const sc = (pl[0] * v[0] + pl[1] * v[1] + pl[2] * v[2] - pl[3]) / den0;
+      if (sc > 0.02 && inside(v[0] - ux * sc, v[1] - uy * sc)) return true; }
+    return false;
+  }
+  /** The chimney set in its place once the painter's list is sorted: each of its faces after every roof face it stands in
+      front of and before those that cover it along the rays — a stack astride the ridge, on the hip's apex or behind a
+      taller wing included, whatever its centroid says. A, the camera's axes; roofOf tells a roof face in this list. */
+  function chimSettle(list, A, roofOf) {
+    if (!A || !A.d || !isFinite(A.ce) || !isFinite(A.se)) return list;
+    const R = roofOf || isRoofFace, C = list.filter(f => f.chim); if (!C.length) return list;
+    const rest = list.filter(f => !f.chim), pos = new Map();
+    C.forEach(c => { let lo = -1, hi = rest.length;
+      rest.forEach((s, i) => { if (!R(s)) return; const h = roofCoversAny(c, s, A); if (h === null) return; if (h) hi = Math.min(hi, i); else lo = Math.max(lo, i); });
+      pos.set(c, lo < hi ? Math.min(hi, lo + 1) : lo + 1); });
+    /* an opening of the stack stays straight after the face it is cut in */
+    C.forEach(c => { if (c.under && pos.has(c.under)) pos.set(c, Math.max(pos.get(c), pos.get(c.under))); });
+    const out = []; let k = 0;
+    for (let i = 0; i <= rest.length; i++) { C.forEach(c => { if (pos.get(c) === i) out.push(c); }); if (i < rest.length) out.push(rest[i]); }
+    list.length = 0; out.forEach(f => list.push(f)); k++;
+    return list;
+  }
 /** Does a face with outward normal (nx, ny, nz) turn toward the camera? */
 const camSees = (A, nx, ny, nz) => (nx * A.c[0] + ny * A.c[1]) * A.ce + (nz || 0) * A.se > 1e-6;
 /** The point of the plane O + u·U + v·V under a screen point, as [u, v],
@@ -8774,7 +8805,7 @@ function buildEnvironment(host) {
     pushChimPar(faces, M, wQ);
     const dE = f2 => f2.d !== undefined ? f2.d : dep(f2);
     chimOpeningsAfter(faces, dE);
-    SORT_AX = null; faces.sort((p1, q1) => roofWallOrder(p1, q1) || dE(q1) - dE(p1)).forEach(f2 => {
+    SORT_AX = { d:[-FR.camH[0], -FR.camH[1]], ce:FR.ce, se:FR.se }; chimSettle(faces.sort((p1, q1) => roofWallOrder(p1, q1) || dE(q1) - dE(p1)), SORT_AX).forEach(f2 => {
       if (f2.balc) { balcFace(ctx, f2.balc, P3e); return; }
       if (f2.chim || f2.par) { path3(f2.pts); ctx.fillStyle = f2.fill; ctx.fill(); stroke(ctx, CH.ink, 1.1); ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter'; return; }
       if (f2.import) { path3(f2.pts); ctx.fillStyle = f2.fill; ctx.fill(); if (f2.ghost) { ctx.strokeStyle = 'rgba(60,70,80,.45)'; ctx.lineWidth = 0.8; ctx.stroke(); } return; }
@@ -12280,7 +12311,7 @@ function buildRoof(host) {
       pushChimPar(faces, M);
       stairsAfterWalls(faces, (x, y, z) => camDepth(A, x, y, z));
       chimOpeningsAfter(faces, depth);
-      SORT_AX = A; faces.sort((p, q) => roofWallOrder(p, q) || depth(q) - depth(p)).forEach(F => {
+      SORT_AX = A; chimSettle(faces.sort((p, q) => roofWallOrder(p, q) || depth(q) - depth(p)), A).forEach(F => {
         if (F.balc) { desk.path(F.pts.map(P3), true); balcFace(ctx, F.balc, P3); return; }
         if (F.stairGrp) { F.stairGrp.forEach(f => { const sp = pathOf(f.pts); ctx.fillStyle = f.fill; ctx.fill(); stroke(ctx, CH.ink, 1.3); ctx.stroke(); desk.path(sp, true); }); return; }
         if (F.import) { const p = pathOf(F.pts); ctx.fillStyle = F.fill; ctx.fill(); if (F.ghost) { ctx.strokeStyle = 'rgba(60,70,80,.45)'; ctx.lineWidth = 0.8; ctx.stroke(); } void p; return; }
@@ -14222,6 +14253,7 @@ function buildOpenings(host) {
         const v0 = uv[0], v1 = uv[1];
         if (v1 - v0 < 0.1) return;
         const quad = [off(onWall(sg, sp.a, v0), -WIN_REVEAL), off(onWall(sg, sp.b, v0), -WIN_REVEAL), off(onWall(sg, sp.b, v1), -WIN_REVEAL), off(onWall(sg, sp.a, v1), -WIN_REVEAL)];
+        if (uu && eu.door) quad.door = true;
         (uu && eu.gel ? lat : glass).push(quad);
         if (uu && sp.ui === o.sel && k === openSelK(w.f)) sel.push(quad);
         tags.push({ q:quad, f:w.f, ui:sp.ui, k, sel:sp.ui === o.sel && k === openSelK(w.f) });
@@ -14721,7 +14753,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       pushChimPar(items, Mm);
       stairsAfterWalls(items, (x, y, z) => camDepth(A, x, y, z), 0.055);
       chimOpeningsAfter(items, q => q.d === undefined ? depth(q) : q.d);
-      SORT_AX = A; items.sort((p, q) => roofWallOrder(p, q) || ((q.d === undefined ? depth(q) : q.d) - (p.d === undefined ? depth(p) : p.d))).forEach(it => {
+      SORT_AX = A; chimSettle(items.sort((p, q) => roofWallOrder(p, q) || ((q.d === undefined ? depth(q) : q.d) - (p.d === undefined ? depth(p) : p.d))), A).forEach(it => {
         if (it.balc) { balcFace(ctx, it.balc, P3); return; }
         if (it.stairGrp) { it.stairGrp.forEach(f => { pathOf(f.pts); ctx.fillStyle = f.fill; ctx.fill(); stroke(ctx, CH.ink, 1.3); ctx.stroke(); }); return; }
         if (it.import) { pathOf(it.pts); ctx.fillStyle = it.fill; ctx.fill(); if (it.ghost) { ctx.strokeStyle = 'rgba(60,70,80,.45)'; ctx.lineWidth = 0.8; ctx.stroke(); } return; }
@@ -14751,9 +14783,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
           wg.glass.forEach(gl => {
             winReveal(gl, it.sg.n).forEach(j => poly(j.pts, j.fill));
             poly(gl, act ? 'rgba(219,234,254,.95)' : 'rgba(219,234,254,.8)', act ? '#2563EB' : 'rgba(37,99,235,.75)', act ? 1.8 : 1.2);
-            const n = Math.max(1, Math.round(wn.w.w / 1.2));   // a pane to about every 1.2 m
-            stroke(ctx, act ? '#2563EB' : 'rgba(37,99,235,.6)', 0.9);
-            for (let k = 1; k < n; k++) { const a = proj(...gl[0].map((v, i) => v + (gl[1][i] - v) * k / n)), b = proj(...gl[3].map((v, i) => v + (gl[2][i] - v) * k / n)); seg(ctx, a[0], a[1], b[0], b[1]); }
+            tradOpening(ctx, gl, proj, !!gl.door, act, tradKind());
           });
           wg.lat.forEach(q => {
             winReveal(q, it.sg.n).forEach(j => poly(j.pts, j.fill));
@@ -18065,7 +18095,7 @@ function buildVentilation(host) {
     pushChimPar(items, M);
     stairsAfterWalls(items, (x, y, z) => camDepth(x, y, z));
     chimOpeningsAfter(items, q1 => q1.d === undefined ? depthV(q1) : q1.d);
-    SORT_AX = AX; items.sort((p1, q1) => roofWallOrder(p1, q1) || ((q1.d === undefined ? depthV(q1) : q1.d) - (p1.d === undefined ? depthV(p1) : p1.d))).forEach(it => {
+    SORT_AX = AX; chimSettle(items.sort((p1, q1) => roofWallOrder(p1, q1) || ((q1.d === undefined ? depthV(q1) : q1.d) - (p1.d === undefined ? depthV(p1) : p1.d))), AX).forEach(it => {
       if (it.balc) { balcFace(ctx, it.balc, P3v); return; }
       if (it.import) { pathV(it.pts); ctx.fillStyle = it.fill; ctx.fill(); if (it.ghost) { ctx.strokeStyle = 'rgba(60,70,80,.45)'; ctx.lineWidth = 0.8; ctx.stroke(); } return; }
       if (it.chim || it.par) { pathV(it.pts); ctx.fillStyle = it.fill; ctx.fill(); stroke(ctx, CH.ink, 1.2); ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter'; return; }
@@ -21280,6 +21310,7 @@ style === 'sketch' ? '#EFEBE0'
     stairsAfterWalls(items, depthOf, 3.5e-4);
     chimOpeningsAfter(items, f => f.d);
     items.sort((a, b) => b.d - a.d);
+    chimSettle(items, ax, f => f.roof && !f.chim);
     const kpx = CAM_K * s;
     items.forEach(it => {
       if (it.stairGrp) { it.stairGrp.forEach(f => poly(f.pts, f.fill, CH.ink, 1.2)); return; }
@@ -31873,6 +31904,69 @@ function softShade(ctx, clipPath, cellsPath, alpha) {
   ctx.save(); clipPath(); ctx.clip(); cellsPath();
   try { ctx.filter = 'blur(0.7px)'; } catch (e) {}
   ctx.fillStyle = 'rgba(20,23,26,' + alpha.toFixed(3) + ')'; ctx.fill('nonzero'); ctx.restore();
+}
+/** The window of the place: the archetype's district when one is chosen (north of the Mondego the sash, south of it
+    the casement), else the site's latitude. */
+function tradKind() {
+  const N = ['Viana do Castelo', 'Braga', 'Porto', 'Vila Real', 'Bragança', 'Aveiro', 'Viseu', 'Guarda'];
+  try { const k = STATE.vern && (STATE.vern.type || (STATE.vern.vm && STATE.vern.vm.type)), d = k && typeof vDist === 'function' ? vDist(k) : [];
+    if (d && d.length) return d.some(x => N.indexOf(x) >= 0) ? 'north' : 'south'; } catch (e) {}
+  return STATE.site && STATE.site.lat >= 40.6 ? 'north' : 'south';
+}
+/** A window or a door drawn as the place builds it, inside its opening gl (four wall points: sill left, sill right, head
+    right, head left), through proj. Windows, a bay to about every 1.4 m: in the south of Portugal two casement leaves with
+    small square panes (a janela de quadrícula); in the north a sash window, six panes over six (a guilhotina); in Poland
+    the double casement under a transom (okno skrzynkowe). Doors: timber leaves with raised panels, under a glazed fanlight
+    (bandeira) in Portugal. */
+function tradOpening(ctx, gl, proj, door, act, kind) {
+  const L = (s, t) => proj(...[0, 1, 2].map(i => gl[0][i] + (gl[1][i] - gl[0][i]) * s + (gl[3][i] - gl[0][i]) * t));
+  const W = Math.hypot(gl[1][0] - gl[0][0], gl[1][1] - gl[0][1]), H = Math.abs(gl[3][2] - gl[0][2]);
+  if (!(W > 0.05 && H > 0.05)) return;
+  const line = (s0, t0, s1, t1) => { const a = L(s0, t0), b = L(s1, t1); seg(ctx, a[0], a[1], b[0], b[1]); };
+  const rect = (s0, t0, s1, t1, fill) => { const P = [L(s0, t0), L(s1, t0), L(s1, t1), L(s0, t1)]; ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); } ctx.stroke(); };
+  const fs = 0.06 / W, ft = 0.06 / H;   // the frame, 6 cm
+  /* the small panes only where they read: a pane under 7 px on the screen is left to the leaves alone */
+  const px = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), fine = px(L(0, 0), L(Math.min(1, 0.3 / W), 0)) >= 7 && px(L(0, 0), L(0, Math.min(1, 0.3 / H))) >= 7;
+  const ink = act ? '#2563EB' : 'rgba(37,99,235,.72)';
+  if (door) {
+    const timber = act ? '#8A5A2B' : 'rgba(138,90,43,.85)', fan = kind === 'pl' ? 0 : Math.min(0.45, H * 0.18) / H;
+    stroke(ctx, timber, 1); rect(fs, 0, 1 - fs, 1 - ft, 'rgba(176,122,74,.55)');
+    const leaves = W > 1.1 ? 2 : 1, top = 1 - ft - fan;
+    if (fan > 0) { stroke(ctx, ink, 0.8); rect(fs, top, 1 - fs, 1 - ft, 'rgba(219,234,254,.9)'); const nb = Math.max(2, Math.round(W / 0.3)); for (let i = 1; i < nb; i++) line(fs + (1 - 2 * fs) * i / nb, top, fs + (1 - 2 * fs) * i / nb, 1 - ft); }
+    stroke(ctx, timber, 0.9);
+    for (let l = 0; l < leaves; l++) { const s0 = fs + (1 - 2 * fs) * l / leaves, s1 = fs + (1 - 2 * fs) * (l + 1) / leaves, m = 0.09 / W, mt = 0.1 / H;
+      if (l) line(s0, 0, s0, top);
+      /* two raised panels a leaf, the lower one taller */
+      const split = mt + (top - 2 * mt) * 0.58;
+      rect(s0 + m, mt, s1 - m, split - mt / 2, null); rect(s0 + m, split + mt / 2, s1 - m, top - mt, null); }
+    return;
+  }
+  const bays = Math.max(1, Math.round(W / 1.4));
+  stroke(ctx, ink, 0.6);
+  for (let b = 0; b < bays; b++) {
+    const s0 = b / bays, s1 = (b + 1) / bays, sm = (s0 + s1) / 2, bw = W / bays;
+    if (b) { stroke(ctx, ink, 1.4); line(s0, 0, s0, 1); stroke(ctx, ink, 0.6); }   // the pier between two windows
+    if (kind === 'north') {
+      /* the sash: the meeting rail at mid height, three panes across, two up in each sash */
+      stroke(ctx, ink, 1.1); line(s0, 0.5, s1, 0.5); stroke(ctx, ink, 0.55);
+      const nc = Math.max(2, Math.min(3, Math.round(bw / 0.32)));
+      if (fine) { for (let i = 1; i < nc; i++) { const u = s0 + (s1 - s0) * i / nc; line(u, ft, u, 1 - ft); }
+        [0.25, 0.75].forEach(t => line(s0 + fs, t, s1 - fs, t)); }
+    } else if (kind === 'pl') {
+      /* the transom at two thirds; two leaves below and two small ones above, a bar across each lower leaf */
+      const tr = 0.68; stroke(ctx, ink, 1.1); line(s0, tr, s1, tr); if (bw > 0.6) line(sm, 0, sm, 1); stroke(ctx, ink, 0.55);
+      if (fine) line(s0 + fs, tr / 2, s1 - fs, tr / 2);
+    } else {
+      /* two casement leaves meeting in the middle, each in small square panes */
+      if (bw > 0.6) { stroke(ctx, ink, 1.1); line(sm, 0, sm, 1); stroke(ctx, ink, 0.55); }
+      if (!fine) continue;
+      const leaves = bw > 0.6 ? 2 : 1, lw = bw / leaves, nc = lw > 0.5 ? 2 : 1, nr = Math.max(2, Math.round(H / 0.42));
+      for (let l = 0; l < leaves; l++) { const a = s0 + (s1 - s0) * l / leaves, c = s0 + (s1 - s0) * (l + 1) / leaves;
+        for (let i = 1; i < nc; i++) { const u = a + (c - a) * i / nc; line(u, ft, u, 1 - ft); } }
+      for (let j = 1; j < nr; j++) line(s0 + fs, j / nr, s1 - fs, j / nr);
+    }
+  }
 }
 /** Does the ray from p toward the sun s meet one of the design's faces (not skip, the one it leaves)? */
 function sfHitFaces(p, s, occ, skip) {
