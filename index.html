@@ -7293,7 +7293,7 @@ const ISO_EL = Math.atan(Math.SQRT1_2) / RAD, CAM_K = Math.sqrt(1.5);
 /** Where the camera stands: one camera for every view of the Estúdio — Roof, Openings, Outdoors and Wind, Materials and
     the surface lenses look at the house from the same place, so a turn on one is a turn on all. Plan's plate follows its
     bearing (its own elevation stays). Kept through a rebuild of the pages. */
-const CAMS = { view:{ az:225, el:ISO_EL }, site:{ az:0, fixed:false } };
+const CAMS = { view:{ az:225, el:ISO_EL }, site:{ az:0, el:ISO_EL, fixed:false } };
 CAMS.roof = CAMS.open = CAMS.view;
 /** The camera lines of every view bar, told again when a page opens (a turn made on another page). */
 const CAM_SYNC = new Set();
@@ -9627,7 +9627,10 @@ function buildSite(host) {
      screenX = (x − y)·cos30·s, screenY = −(x + y)·sin30·s − z·s. A ground
      circle becomes the ellipse the compass ring is drawn as; height simply
      lifts a point straight up the screen. */
-  const ISO_C = Math.cos(30 * RAD), ISO_S = Math.sin(30 * RAD);
+  /* the plate's eye: turned by PL.az, raised by PL.el (the isometric's 35.3° to start); across the plan ISO_C, along its
+     depth isoS(), up isoZ() — at the isometric's angle 0.866, 0.5 and 1 */
+  const ISO_C = Math.cos(30 * RAD), plEl = () => clamp(isFinite(PL.el) ? PL.el : ISO_EL, 10, 89.5) * RAD;
+  const isoS = () => ISO_C * Math.sin(plEl()), isoZ = () => CAM_K * Math.cos(plEl());
   /* The plate the model stands on turns: the ground with its compass, the
      sun, the shadow and the building, spun together about the plate's
      centre by PL.az degrees, anticlockwise seen from above — 0 is the view
@@ -9636,15 +9639,15 @@ function buildSite(host) {
   const PL = CAMS.site;
   const plateXY = (x, y) => { const a = PL.az * RAD, c = Math.cos(a), q = Math.sin(a); return [x * c - y * q, x * q + y * c]; };
   /** A world point (x east, y north, z up) on the canvas of frame F. */
-  const isoAt0 = (F, x, y, z) => { const q = plateXY(x, y); return [F.cx + (q[0] - q[1]) * ISO_C * F.s, F.cy - (q[0] + q[1]) * ISO_S * F.s - (z || 0) * F.s]; };
+  const isoAt0 = (F, x, y, z) => { const q = plateXY(x, y); return [F.cx + (q[0] - q[1]) * ISO_C * F.s, F.cy - (q[0] + q[1]) * isoS() * F.s - (z || 0) * isoZ() * F.s]; };
   /* in perspective (see camPersp): drawn toward the pivot by the camera distance over the depth in plan — on the plate,
      q₀ + q₁ runs away from the eye — the verticals kept vertical */
-  const isoK = (F, x, y) => { if (!F.P) return 1; const q = plateXY(x, y); return perspF(F.P, (q[0] + q[1]) * Math.SQRT1_2 * Math.cos(ISO_EL * RAD)); };
+  const isoK = (F, x, y) => { if (!F.P) return 1; const q = plateXY(x, y); return perspF(F.P, (q[0] + q[1]) * Math.SQRT1_2 * Math.cos(plEl())); };
   const isoAt = (F, x, y, z) => { const p = isoAt0(F, x, y, z); if (!F.P) return p; const k = isoK(F, x, y); return [F.P.sx + (p[0] - F.P.sx) * k, F.P.sy + (p[1] - F.P.sy) * k]; };
   /** Toward the camera, in world metres: the south-west on an unturned plate. */
   const camToward = () => { const a = PL.az * RAD, c = Math.cos(a), q = Math.sin(a); return { x:-c - q, y:q - c }; };
   /** Farther from the camera is larger, for painting back to front. */
-  const plateDepth = (x, y, z) => { const q = plateXY(x, y); return q[0] + q[1] - (z || 0); };
+  const plateDepth = (x, y, z) => { const q = plateXY(x, y), e = plEl(); return (q[0] + q[1]) * Math.SQRT1_2 * Math.cos(e) - (z || 0) * Math.sin(e); };
   /** How far the plan reaches in front of the main facade on its centre
       line, as local y — the bar's face, a T stem or L wing standing in front
       of it, or the back of a notch carved into it. The black arrow and its
@@ -9716,10 +9719,10 @@ function buildSite(host) {
     const top = narrow ? 56 : 14, bottom = H - (narrow ? 46 : 34);
     const availV = Math.max(40, bottom - top);
     const sByW = (W / 2 - 16) / (need * ISO_C * Math.SQRT2);
-    const sByH = availV / (need * ISO_S * Math.SQRT2 * 2 + Hgt);
+    const sByH = availV / (need * isoS() * Math.SQRT2 * 2 + Hgt * isoZ());
     const s = Math.max(4, Math.min(sByW, sByH)) * zoomOf('site');
     // when the width sets the scale, centre the drawing in the height left over
-    const ringV = need * ISO_S * Math.SQRT2 * s, slack = Math.max(0, availV - (2 * ringV + Hgt * s));
+    const ringV = need * isoS() * Math.SQRT2 * s, slack = Math.max(0, availV - (2 * ringV + Hgt * isoZ() * s));
     const cy = bottom - slack / 2 - ringV;
     const F = navFrame('site', { cx, cy, s, R:need });
     if (VIEW_PERSP) { const p = isoAt0(F, 0, 0, Hgt / 2); F.P = { D:PERSP_K * need, d0:0, sx:p[0], sy:p[1] }; }
@@ -10472,7 +10475,9 @@ function buildSite(host) {
   host._view = () => { if (plateFromView()) { syncPlate(); if (labPanel) labPanel.draw(); } };
   const plateBtns = [['↺', 'Turn the plate anticlockwise', () => plateSet(PL.az + 45)], ['↻', 'Turn the plate clockwise', () => plateSet(PL.az - 45)],
     ['From S', 'Stand to the true south of the building', () => plateSet(180 - 225)], ['From N', 'Stand to the true north of the building', () => plateSet(-225)],
-    ['Reset', 'Back to the view from the south-west', () => plateSet(0)]]
+    ['▲', 'Look from higher', () => { PL.el = clamp((isFinite(PL.el) ? PL.el : ISO_EL) + 15, 10, 89.5); plateSet(PL.az); }],
+    ['▼', 'Look from lower', () => { PL.el = clamp((isFinite(PL.el) ? PL.el : ISO_EL) - 15, 10, 89.5); plateSet(PL.az); }],
+    ['Reset', 'Back to the view from the south-west', () => { PL.el = ISO_EL; plateSet(0); }]]
     .map(([txt, tip, fn]) => el('button', { class:'btn small', text:txt, title:tip, 'aria-label':t(tip), onclick:fn }));
   const fixBtn = el('button', { class:'btn small', title:'Fix the plate at this angle: a drag on open ground then turns the building on it',
     onclick:() => { PL.fixed = !PL.fixed; syncPlate(); } });
@@ -10715,7 +10720,7 @@ function buildSite(host) {
       height so a click anywhere on its visible walls still registers. */
   const toPlanZ = (px, py, z) => {
     const F = labFrame(labPanel.W, labPanel.H);
-    const back = (sx, sy) => { const U = (sx - F.cx) / (ISO_C * F.s), V = (F.cy - sy - (z || 0) * F.s) / (ISO_S * F.s);
+    const back = (sx, sy) => { const U = (sx - F.cx) / (ISO_C * F.s), V = (F.cy - sy - (z || 0) * isoZ() * F.s) / (isoS() * F.s);
       const x = (U + V) / 2, y = (V - U) / 2, a = PL.az * RAD, c = Math.cos(a), q = Math.sin(a);   // back off the turned plate
       return { x:x * c + y * q, y:-x * q + y * c }; };
     let p = back(px, py);
@@ -10767,7 +10772,7 @@ function buildSite(host) {
     if (!h) {   // open ground: the plate turns — or, fixed, the building turns on it
       ev.preventDefault();
       const r0 = cv.getBoundingClientRect(), p0 = toPlan(ev.clientX - r0.left, ev.clientY - r0.top);
-      drag = PL.fixed ? { kind:'turn', az0:Math.atan2(p0.x, p0.y) / RAD, rot0:G.rot } : { kind:'plate', x0:ev.clientX, az0:PL.az };
+      drag = PL.fixed ? { kind:'turn', az0:Math.atan2(p0.x, p0.y) / RAD, rot0:G.rot } : { kind:'plate', x0:ev.clientX, y0:ev.clientY, az0:PL.az, el0:isFinite(PL.el) ? PL.el : ISO_EL };
       try { cv.setPointerCapture(ev.pointerId); } catch (err) {}
       cv.style.cursor = 'grabbing';
       return;
@@ -10800,7 +10805,7 @@ function buildSite(host) {
     ev.preventDefault();
     const r = cv.getBoundingClientRect();
     const p = toPlan(ev.clientX - r.left, ev.clientY - r.top);
-    if (drag.kind === 'plate') { plateSet(drag.az0 + (ev.clientX - drag.x0) * 0.4); return; }
+    if (drag.kind === 'plate') { PL.el = Math.round(clamp(drag.el0 + (ev.clientY - drag.y0) * 0.3, 10, 89.5) * 10) / 10; plateSet(drag.az0 + (ev.clientX - drag.x0) * 0.4); return; }
     if (drag.kind === 'turn') {
       const az = Math.atan2(p.x, p.y) / RAD;
       G.rot = Math.round(((drag.rot0 + az - drag.az0) % 360 + 360) % 360);
@@ -10919,7 +10924,7 @@ function buildSite(host) {
   cv.addEventListener('pointerup', endDrag);
   cv.addEventListener('pointercancel', endDrag);
   /* the middle button turns the plate as a drag on open ground does — not once the plate is fixed */
-  zoomGesture(cv, 'site', orbitDrag({ get az() { return -PL.az; }, el:0 }, az => { if (!PL.fixed) plateSet(-az); }));
+  zoomGesture(cv, 'site', orbitDrag({ get az() { return -PL.az; }, get el() { return isFinite(PL.el) ? PL.el : ISO_EL; } }, (az, e) => { PL.el = Math.round(clamp(e, 10, 89.5) * 10) / 10; if (!PL.fixed) plateSet(-az); else plateSet(PL.az); }));
   refreshLab();
   sitePlacement(host, S);
   /* the shared clock's day and hour — the hour slider bounded to that day's daylight */
@@ -11474,7 +11479,7 @@ function buildRoof(host) {
   }
   let zonePitchCtls = [], zoneRidgeCtls = [], ridgeSays = [];
   /** Push part zi's ridge to rg of the way across, keeping its height: the
-      first slope's pitch follows (kept 10–60°, as its slider), the second
+      first slope's pitch follows (kept 10–75°, as its slider), the second
       takes the rest (kept 5–75°); outside that the ridge stops. */
   function setRidge(zi, rg, hKeep) {
     const M = roofModel(G, RF), R = M.ridges[zi], rz = RF.zones[zi];
@@ -11482,7 +11487,7 @@ function buildRoof(host) {
     /* a drag holds the height it started from, so rounding never creeps */
     const h = hKeep > 0 ? hKeep : R.z - M.H0, w = R.w, tn = d => Math.tan(d * RAD);
     if (!(h > 0) || !(w > 0)) return;
-    const lo = Math.max(0.2, h / (w * tn(60)), 1 - h / (w * tn(5))), hi = Math.min(0.8, h / (w * tn(10)), 1 - h / (w * tn(75)));
+    const lo = Math.max(0.2, h / (w * tn(75)), 1 - h / (w * tn(5))), hi = Math.min(0.8, h / (w * tn(10)), 1 - h / (w * tn(75)));
     if (lo > hi) return;
     const r = clamp(rg, lo, hi);
     rz.rg = Math.round(r * 1000) / 1000;
@@ -11526,7 +11531,7 @@ function buildRoof(host) {
         rz.n = v; if (v === 0) rz.th = 0; else if (!rz.th) rz.th = 30;
         syncRoofTop(); buildRoofUI(); roofDraw();
       });
-      const cPz = rangeCtl('Pitch', 10, 60, 1, rz.n === 0 ? 30 : rz.th, v => {
+      const cPz = rangeCtl('Pitch', 10, 75, 1, rz.n === 0 ? 30 : rz.th, v => {
         rz.th = v; syncRoofTop();
         if (zoneRidgeCtls[i]) syncCtl(zoneRidgeCtls[i], Math.round(ridgeFrac(rz) * 100), w => fmt(w, 0) + '%');
         sayRidge(i); roofDraw();
@@ -12946,8 +12951,8 @@ if (F.chim || F.par) {
        slope (where no slope faces the main facade): its pitch is set there,
        and the part's own pitch follows from the ridge's place */
     if (rz.n === 2 && Math.abs(rgz - 0.5) > 1e-3 && Math.abs((gg.th || 0) - rz.th) > 0.05)
-      rz.th = Math.round(clamp(Math.atan(Math.tan(clamp(np, 5, 75) * RAD) * (1 - rgz) / rgz) / RAD, 10, 60) * 10) / 10;
-    else rz.th = Math.round(clamp(np, 10, 60));
+      rz.th = Math.round(clamp(Math.atan(Math.tan(clamp(np, 5, 75) * RAD) * (1 - rgz) / rgz) / RAD, 10, 75) * 10) / 10;
+    else rz.th = Math.round(clamp(np, 10, 75));
     syncRoofTop();
     const c = zonePitchCtls[zi];
     if (c) syncCtl(c, rz.th, v => fmt(v, 0) + '°');
