@@ -1572,6 +1572,8 @@ let MASS = null, ROOF = null, OPEN = null, SUNSP = null, RWIN = null, TURB = nul
 /* The Environmental tab's view: the day and solar hour driven on its sun
    path, the base map, the camera, and where the building stands on its plot
    (null: on the site's own coordinates). */
+/** The openings that run into each other in the Openings view, as their names in pairs. */
+let OPEN_CLASH = [];
 const ENV = { doy:172, h:12, map:'sat', view:'SW', az:225, plot:null, wide:false, nb:true };
 /* --- base-map tiles, drawn straight onto the canvas ------------------------
    Two public tile services in the Web Mercator grid, no key needed:
@@ -9307,6 +9309,8 @@ function buildEnvironment(host) {
       push(L, sub.name, val, sub.test);
     });
   }
+  /* where the house sits on the ground round it — the place read before the house is drawn on it */
+  sitePlacement(host, S);
   fold('How each letter was decided', [
     section('How each letter was decided', 'Peel, Finlayson and McMahon (2007), Table 1', 'koppen-letters', () => csvRows([['Letter', 'Meaning', 'Value on this site', 'Criterion']]
       .concat(rows.map(r => r.map(c => String(c).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>')))))),
@@ -10209,7 +10213,7 @@ function buildSite(host) {
           if (slab && seesL(n)) faces.push({ cano:1, pts:slab.outer, fill:side });
           if (slab && seesL([tx, ty, 0])) faces.push({ cano:1, pts:slab.sideB, fill:side });
           if (slab && seesL([-tx, -ty, 0])) faces.push({ cano:1, pts:slab.sideA, fill:side });
-          if (slab || pergolaTopFill(c)) faces.push({ cano:1, pts:canopyPts(cpH).quad, fill:slab ? opaque(roofFillFor(zi, 'A', 0.2 + 0.3 * (1 - colK), colK)) : pergolaTopFill(c), top:[n[0] * sp, n[1] * sp, cp] });
+          if (slab || pergolaTopFill(c)) faces.push({ cano:1, vine:!slab && pergolaPlanted(c) ? cpH : null, pts:canopyPts(cpH).quad, fill:slab ? opaque(roofFillFor(zi, 'A', 0.2 + 0.3 * (1 - colK), colK)) : pergolaTopFill(c), top:[n[0] * sp, n[1] * sp, cp] });
         });
         pushImportFaces(faces);
         pushChimPar(faces, RM);
@@ -10218,6 +10222,7 @@ function buildSite(host) {
         chimOpeningsAfter(faces, dO);
         SORT_AX = null; faces.sort((p, q) => roofWallOrder(p, q) || dO(q) - dO(p) || (p.balc ? 1 : 0) - (q.balc ? 1 : 0)).forEach(fc => {
           const scr = fc.pts.map(q => at(q[0], q[1], beta, q[2]));
+          if (fc.vine) { pergolaPlant(ctx, fc.vine, (x, y, z) => P3s([x, y, z])); return; }
           if (fc.balc) { desk.path(scr, true); balcFace(ctx, fc.balc, P3s); return; }
           if (fc.stairGrp) { fc.stairGrp.forEach(f => { outline(f.pts.map(q => at(q[0], q[1], beta, q[2])), true); ctx.fillStyle = f.fill; ctx.fill(); stroke(ctx, CH.ink, 1.3); ctx.stroke(); }); return; }
           if (fc.import) { outline(scr, true); ctx.fillStyle = fc.fill; ctx.fill(); if (fc.ghost) { ctx.strokeStyle = 'rgba(60,70,80,.45)'; ctx.lineWidth = 0.8; ctx.stroke(); } return; }
@@ -10955,7 +10960,6 @@ function buildSite(host) {
   /* the middle button turns the plate as a drag on open ground does — not once the plate is fixed */
   zoomGesture(cv, 'site', orbitDrag({ get az() { return -PL.az; }, get el() { return isFinite(PL.el) ? PL.el : ISO_EL; } }, (az, e) => { PL.el = Math.round(clamp(e, 10, 89.5) * 10) / 10; if (!PL.fixed) plateSet(-az); else plateSet(PL.az); }));
   refreshLab();
-  sitePlacement(host, S);
   /* the shared clock's day and hour — the hour slider bounded to that day's daylight */
   host._sun = () => { setDay(ENV.doy, ENV.h); segSet(segDay, ORI_DAYS.map(d => ({ value:d.doy })), SH.doy); };
   host._sun();
@@ -11203,7 +11207,7 @@ function placeHorizon(P) {
   g.textAlign = 'right'; g.fillStyle = '#D97706'; g.fillText(t(P.eq === 180 ? '21 December' : '21 June'), W - 10, top + 2);
   return cv;
 }
-/** The section on Site: read the ground, score the place, draw it, and say what follows. */
+/** The section on Place: read the ground, score the place, draw it, and say what follows. */
 function sitePlacement(host, S) {
   const lat = S.lat, lon = S.lon;
   if (!isFinite(lat) || !isFinite(lon)) return;
@@ -12286,7 +12290,7 @@ function buildRoof(host) {
         const sideFill = opaque(roofFillFor(zi, 'A', 0.38, colK * 0.82));
         const botFill = opaque(roofFillFor(zi, 'A', 0.42, colK * 0.62));
         if (camSees(A, n[0] * sp, n[1] * sp, cp)) {
-          faces.push({ pts:canopyPts(cpH).quad, fill:isPergola(c) ? pergolaTopFill(c) : topFill, cnp:Object.assign({ zi }, cpH), over:1 });
+          faces.push({ pts:canopyPts(cpH).quad, vine:pergolaPlanted(c) ? cpH : null, fill:isPergola(c) ? pergolaTopFill(c) : topFill, cnp:Object.assign({ zi }, cpH), over:1 });
         }
         const slab = canopySlab(cpH);
         if (slab) {
@@ -12321,7 +12325,7 @@ if (F.chim || F.par) {
             if (pn ? !camSees(A, pn[0], pn[1], 0) : !camSees(A, 0, 0, 1)) return;
           }
           const p = pathOf(F.pts); ctx.fillStyle = F.fill; ctx.fill(); stroke(ctx, CH.ink, 1.2); ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter'; return; }
-        if (F.cnp && isPergola(F.cnp.c)) { if (F.fill) { pathOf(F.pts); ctx.fillStyle = F.fill; ctx.fill(); } return; }
+        if (F.cnp && isPergola(F.cnp.c)) { if (F.vine) pergolaPlant(ctx, F.vine, proj); else if (F.fill) { pathOf(F.pts); ctx.fillStyle = F.fill; ctx.fill(); } return; }
         if (F.cnp) {
           /* the canopy's tiles: a channel every 0.25 m down its fall, and
              the beirado's broken line of tile ends along its edge */
@@ -14233,7 +14237,7 @@ function buildOpenings(host) {
   const winGeo = (sg, w) => {
     const o = OPEN[w.f], n = sg.n;
     const off = (p, d) => [p[0] + n[0] * d, p[1] + n[1] * d, p[2]];
-    const devs = [], glass = [], sel = [], fins = [], lat = [], tags = [];
+    const devs = [], glass = [], sel = [], fins = [], lat = [], tags = [], boxes = [];
     const uus = OPEN[w.f] && OPEN[w.f].units;
     const bd = devBand(sg, w), dx0 = bd.x0, dx1 = bd.x1, dv0 = bd.v0, dv1 = bd.v1;
     w.rows.forEach((r, k) => {
@@ -14254,12 +14258,24 @@ function buildOpenings(host) {
         if (v1 - v0 < 0.1) return;
         const quad = [off(onWall(sg, sp.a, v0), -WIN_REVEAL), off(onWall(sg, sp.b, v0), -WIN_REVEAL), off(onWall(sg, sp.b, v1), -WIN_REVEAL), off(onWall(sg, sp.a, v1), -WIN_REVEAL)];
         if (uu && eu.door) quad.door = true;
+        boxes.push({ a:sp.a, b:sp.b, v0, v1, ui:sp.ui, k, f:w.f });
         (uu && eu.gel ? lat : glass).push(quad);
         if (uu && sp.ui === o.sel && k === openSelK(w.f)) sel.push(quad);
         tags.push({ q:quad, f:w.f, ui:sp.ui, k, sel:sp.ui === o.sel && k === openSelK(w.f) });
       });
     });
-    return { devs, glass, sel, fins, lat, tags };
+    return { devs, glass, sel, fins, lat, tags, boxes };
+  };
+  /** Openings on one wall that run into each other — window into window, window into door: the shared rectangle of
+      each pair, in the wall's own u (along) and v (up). */
+  const wallClashes = (sg, boxes) => {
+    const out = [];
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const p = boxes[i], q = boxes[j]; if (p.ui === q.ui && p.k === q.k) continue;
+      const a = Math.max(p.a, q.a), b = Math.min(p.b, q.b), v0 = Math.max(p.v0, q.v0), v1 = Math.min(p.v1, q.v1);
+      if (b - a > 0.02 && v1 - v0 > 0.02) out.push({ sg, a, b, v0, v1, p, q });
+    }
+    return out;
   };
   /** Windows on one side, as built: switched-on units, one per wall per storey. */
   const winCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) => a + x.w.rows.reduce((b, r, k) => b + us.filter(u => { const e = unitFloor(u, k); return e.on && !e.gel && unitOnWall(u, wallOf(x.sg)); }).length, 0), 0); };
@@ -14718,7 +14734,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
           const k = 0.87 - 0.11 * sg.n[1] - 0.05 * sg.n[0];
           const topFill = opaque(roofFill(0.2 + 0.3 * (1 - k), k));
           const sideFill = opaque(roofFill(0.38, k * 0.82));
-          if (!isPergola(cpO.c) || pergolaTopFill(cpO.c)) items.push({ pts:canopyPts(cpO).quad, fill:isPergola(cpO.c) ? pergolaTopFill(cpO.c) : topFill, d:wD - 0.07 });
+          if (!isPergola(cpO.c) || pergolaTopFill(cpO.c)) items.push({ pts:canopyPts(cpO).quad, vine:pergolaPlanted(cpO.c) ? cpO : null, fill:isPergola(cpO.c) ? pergolaTopFill(cpO.c) : topFill, d:wD - 0.07 });
           const slabO = canopySlab(cpO);
           if (slabO) {
             const tx = (cpO.sg.b[0] - cpO.sg.a[0]) / cpO.sg.len, ty = (cpO.sg.b[1] - cpO.sg.a[1]) / cpO.sg.len;
@@ -14749,11 +14765,13 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       });
       const depth = it => it.pts.reduce((a, q) => a + camDepth(A, q[0], q[1], q[2]), 0) / it.pts.length - (it.dev ? 0.01 : 0);
       const winTags = [];   // each opening's name, written once the walls are painted
+      const clashes = [];   // openings run into each other, signed once everything is painted
       pushImportFaces(items);
       pushChimPar(items, Mm);
       stairsAfterWalls(items, (x, y, z) => camDepth(A, x, y, z), 0.055);
       chimOpeningsAfter(items, q => q.d === undefined ? depth(q) : q.d);
       SORT_AX = A; chimSettle(items.sort((p, q) => roofWallOrder(p, q) || ((q.d === undefined ? depth(q) : q.d) - (p.d === undefined ? depth(p) : p.d))), A).forEach(it => {
+        if (it.vine) { pergolaPlant(ctx, it.vine, proj); return; }
         if (it.balc) { balcFace(ctx, it.balc, P3); return; }
         if (it.stairGrp) { it.stairGrp.forEach(f => { pathOf(f.pts); ctx.fillStyle = f.fill; ctx.fill(); stroke(ctx, CH.ink, 1.3); ctx.stroke(); }); return; }
         if (it.import) { pathOf(it.pts); ctx.fillStyle = it.fill; ctx.fill(); if (it.ghost) { ctx.strokeStyle = 'rgba(60,70,80,.45)'; ctx.lineWidth = 0.8; ctx.stroke(); } return; }
@@ -14780,6 +14798,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
           const act = wn.w.f === curFace;
           const wg = winGeo(it.sg, wn.w);
           wg.tags.forEach(tg => winTags.push(tg));
+          wallClashes(it.sg, wg.boxes).forEach(x => clashes.push(x));
           wg.glass.forEach(gl => {
             winReveal(gl, it.sg.n).forEach(j => poly(j.pts, j.fill));
             poly(gl, act ? 'rgba(219,234,254,.95)' : 'rgba(219,234,254,.8)', act ? '#2563EB' : 'rgba(37,99,235,.75)', act ? 1.8 : 1.2);
@@ -14811,6 +14830,17 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
         g.devs.forEach(dv => poly(dv.pts, null, dv.kind === 'ov' ? 'rgba(217,119,6,.55)' : 'rgba(220,38,38,.55)', 1, [5, 4]));
       });
 
+      /* a collision: the shared part hatched red, a no-entry sign at its middle */
+      clashes.forEach(x => {
+        const n = x.sg.n, off = q => [q[0] - n[0] * WIN_REVEAL, q[1] - n[1] * WIN_REVEAL, q[2]];
+        const Q = [onWall(x.sg, x.a, x.v0), onWall(x.sg, x.b, x.v0), onWall(x.sg, x.b, x.v1), onWall(x.sg, x.a, x.v1)].map(off);
+        poly(Q, 'rgba(220,38,38,.3)', '#DC2626', 1.4, [4, 3]);
+        const c = proj(...off(onWall(x.sg, (x.a + x.b) / 2, (x.v0 + x.v1) / 2))), r = 10;
+        ctx.beginPath(); ctx.arc(c[0], c[1], r + 1.5, 0, 6.283); ctx.fillStyle = '#fff'; ctx.fill();
+        ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, 6.283); ctx.fillStyle = '#DC2626'; ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillRect(c[0] - r * 0.62, c[1] - r * 0.17, r * 1.24, r * 0.34);
+      });
+      OPEN_CLASH = clashes.map(x => openTag(x.p.f, x.p.ui, x.p.k) + ' × ' + openTag(x.q.f, x.q.ui, x.q.k));
       /* every opening's name — the same name its row carries in
          the side box, so the student knows which one the controls move */
       const placedTags = [];
@@ -14892,6 +14922,8 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       label(ctx, sideLab(curFace) + ' · WWR ' + fmt(facadeNumbers(curFace).eff * 100, 0) + '% · ' + nW + ' ' + t(nW === 1 ? 'window' : 'windows') + (gelCount(curFace) > 0 ? ' · ' + gelCount(curFace) + ' ' + t('brick ventilation') : '')
         + (sh !== null ? ' · ' + t('shading') + ' ' + fmt(sh, 0) + '%' + ' · Jun 20 ' + fmt(shadeEffectiveness(curFace, SHADE_PEAK).pct, 0) + '%' : ''),
         8, 12, CH.ink2, FM(narrow ? 9.5 : 11), 'left', 'middle');
+      if (OPEN_CLASH.length) label(ctx, '⛔ ' + t(OPEN_CLASH.length === 1 ? 'Openings collide' : 'Openings collide') + ': ' + OPEN_CLASH.slice(0, 4).join(', ') + (OPEN_CLASH.length > 4 ? '…' : '') + ' — ' + t('move or narrow one of them'),
+        8, 30, '#DC2626', FM(narrow ? 9.5 : 11), 'left', 'middle');
       /* the index: its number in the panel's head, its parts under the model — no badge on the drawing */
       if (P) idxShow(P, 'openings', idxParts());
     },
@@ -18049,7 +18081,7 @@ function buildVentilation(host) {
       if (!cpH) return;
       const n = cpH.sg.n, sp = Math.sin(cpH.p * RAD), cp = Math.cos(cpH.p * RAD);
       const colK = 0.87 - 0.11 * n[1] - 0.05 * n[0];
-      if (sees3v([n[0] * sp, n[1] * sp, cp]) && (!isPergola(c) || pergolaTopFill(c))) items.push({ pts:canopyPts(cpH).quad, fill:isPergola(c) ? pergolaTopFill(c) : opaque(roofFillFor(zi, 'A', 0.2 + 0.3 * (1 - colK), colK)), over:1 });
+      if (sees3v([n[0] * sp, n[1] * sp, cp]) && (!isPergola(c) || pergolaTopFill(c))) items.push({ pts:canopyPts(cpH).quad, vine:pergolaPlanted(c) ? cpH : null, fill:isPergola(c) ? pergolaTopFill(c) : opaque(roofFillFor(zi, 'A', 0.2 + 0.3 * (1 - colK), colK)), over:1 });
       const slab = canopySlab(cpH), side = opaque(roofFillFor(zi, 'A', 0.38, colK * 0.82));
       if (slab) {
         const tx = (cpH.sg.b[0] - cpH.sg.a[0]) / cpH.sg.len, ty = (cpH.sg.b[1] - cpH.sg.a[1]) / cpH.sg.len;
@@ -18096,6 +18128,7 @@ function buildVentilation(host) {
     stairsAfterWalls(items, (x, y, z) => camDepth(x, y, z));
     chimOpeningsAfter(items, q1 => q1.d === undefined ? depthV(q1) : q1.d);
     SORT_AX = AX; chimSettle(items.sort((p1, q1) => roofWallOrder(p1, q1) || ((q1.d === undefined ? depthV(q1) : q1.d) - (p1.d === undefined ? depthV(p1) : p1.d))), AX).forEach(it => {
+      if (it.vine) { pergolaPlant(ctx, it.vine, (x, y, z) => P3v([x, y, z])); return; }
       if (it.balc) { balcFace(ctx, it.balc, P3v); return; }
       if (it.import) { pathV(it.pts); ctx.fillStyle = it.fill; ctx.fill(); if (it.ghost) { ctx.strokeStyle = 'rgba(60,70,80,.45)'; ctx.lineWidth = 0.8; ctx.stroke(); } return; }
       if (it.chim || it.par) { pathV(it.pts); ctx.fillStyle = it.fill; ctx.fill(); stroke(ctx, CH.ink, 1.2); ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter'; return; }
@@ -20919,7 +20952,7 @@ style === 'sketch' ? '#EFEBE0'
           const k2 = night ? 0.3 : faceK(nn);
           items.push(onWallLayer(sg, 4, { pts:bq, fill:shadeHex(TIMBER, k2), sh:k2, d:cdep(bq) }));
         }));
-        if (isPergola(c)) { if (pergolaTopFill(c)) items.push(onWallLayer(sg, 5, { pts:q, fill:shadeHex(pergolaTopFill(c), fk), sh:fk, d:cdep(q) })); }
+        if (isPergola(c)) { if (pergolaTopFill(c)) items.push(onWallLayer(sg, 5, { pts:q, vine:pergolaPlanted(c) ? cpH : null, fill:shadeHex(pergolaTopFill(c), fk), sh:fk, d:cdep(q) })); }
         else items.push(onWallLayer(sg, 5, { pts:q, cnp:true, fill:shadeHex(roofBase(), fk), sh:fk, d:cdep(q), mat:look.roof ? look.roof.key : 'site',
           uv:[[cpH.u0, 0], [cpH.u1, 0], [cpH.u1, Ls], [cpH.u0, Ls]] }));
         const lo = p => [p[0], p[1], p[2] - CANOPY_THICK], fq = [q[3], q[2], lo(q[2]), lo(q[3])];
@@ -21313,6 +21346,7 @@ style === 'sketch' ? '#EFEBE0'
     chimSettle(items, ax, f => f.roof && !f.chim);
     const kpx = CAM_K * s;
     items.forEach(it => {
+      if (it.vine) { pergolaPlant(ctx, it.vine, (x, y, z) => proj(FR, x, y, z), night ? 0.45 : 0.75 + 0.3 * (it.sh || 0.8)); return; }
       if (it.stairGrp) { it.stairGrp.forEach(f => poly(f.pts, f.fill, CH.ink, 1.2)); return; }
       if (it.blob) {
         const gnd = proj(FR, it.x, it.y, it.z), top = proj(FR, it.x, it.y, it.z + it.trunkH + (it.H - it.trunkH) / 2);
@@ -25312,10 +25346,43 @@ function tabsFor(S) {
 const PERGOLA_RAFTER = [0.06, 0.15], PERGOLA_RAFTER_GAP = 0.6;
 const PERGOLA_SLAT = [0.03, 0.08], PERGOLA_SLAT_GAP = 0.3;
 const PERGOLA_COVERS = {
-  bare:{ en:'bare slats', pt:'ripado à vista', top:null, tau:() => 0.6 },
-  vine:{ en:'deciduous vine', pt:'trepadeira de folha caduca', top:'#7E9B4E', tau:(doy, south) => pergolaInLeaf(doy, south) ? 0.15 : 0.75 },
-  reed:{ en:'reed / cane mat', pt:'esteira de caniço', top:'#C9B27C', tau:() => 0.25 }
+  bare:{ en:'bare slats', pt:'ripado à vista', pl:'gołe listwy', top:null, tau:() => 0.6 },
+  reed:{ en:'reed / cane mat', pt:'esteira de caniço', pl:'mata trzcinowa', top:'#C9B27C', tau:() => 0.25 },
+  /* the climbers: leaf colour, in leaf when (deciduous or herbaceous, a span of days, else evergreen), flowers or fruit
+     when, and the share of the beam let through in leaf and out of it — teaching values */
+  vine:{ en:'grapevine', pt:'videira (latada)', pl:'winorośl', top:'#7E9B4E', leaf:'#6E9B3E', fall:'#C9A23A', ever:false,
+    fruit:{ at:[213, 290], c:'#4B2A4F', form:'grapes' }, wood:'#6B4A32', tauIn:0.15, tauOut:0.75 },
+  wisteria:{ en:'wisteria', pt:'glicínia', pl:'glicynia', top:'#86A85A', leaf:'#7FA650', fall:'#C8B64A', ever:false,
+    flower:{ at:[95, 150], c:'#9B87C9', form:'racemes' }, wood:'#6E5A48', tauIn:0.2, tauOut:0.75 },
+  bougainvillea:{ en:'bougainvillea', pt:'buganvília', pl:'bugenwilla', top:'#5F8A40', leaf:'#4F7F3A', ever:true,
+    flower:{ at:[121, 305], c:'#C2187A', form:'bracts' }, wood:'#6B4A32', tauIn:0.25, tauOut:0.3 },
+  jasmine:{ en:'common jasmine', pt:'jasmim', pl:'jaśmin', top:'#4F7A40', leaf:'#3F6E35', ever:true,
+    flower:{ at:[152, 260], c:'#FFFFFF', form:'stars' }, wood:'#5E4A36', tauIn:0.3, tauOut:0.45 },
+  creeper:{ en:'Virginia creeper', pt:'vinha-virgem', pl:'winobluszcz', top:'#5E8C3A', leaf:'#5E8C3A', fall:'#B0362A', ever:false,
+    fruit:{ at:[250, 300], c:'#26285A', form:'berries' }, wood:'#5E4A36', tauIn:0.12, tauOut:0.78 },
+  hop:{ en:'hop', pt:'lúpulo', pl:'chmiel', top:'#7DA84A', leaf:'#7DA84A', ever:false, season:[135, 280],
+    fruit:{ at:[213, 270], c:'#C8D98A', form:'cones' }, wood:'#8A7A52', tauIn:0.2, tauOut:0.85 },
+  clematis:{ en:'clematis', pt:'clematite', pl:'powojnik', top:'#5F8A3E', leaf:'#5F8A3E', ever:false,
+    flower:{ at:[152, 240], c:'#6B3FA0', form:'stars' }, wood:'#6E5A48', tauIn:0.3, tauOut:0.8 }
 };
+/** The climbers a student is offered: those grown on pergolas where the house is. */
+const PERGOLA_PLANT_KEYS = ['vine', 'wisteria', 'bougainvillea', 'jasmine'];
+const PERGOLA_PLANT_NOTE = {
+  vine:{ en:'Vitis vinifera — deciduous; the latada over the door, grapes from August.', pt:'Vitis vinifera — folha caduca; a latada à porta, uvas a partir de Agosto.', pl:'Vitis vinifera — liściasta; winogrona od sierpnia, w Polsce odmiany mrozoodporne.' },
+  wisteria:{ en:'Wisteria sinensis — deciduous; hanging lilac racemes in April and May.', pt:'Wisteria sinensis — folha caduca; cachos lilás pendentes em Abril e Maio.', pl:'Wisteria floribunda — liściasta; zwisające lila grona w maju, w cieplejszych rejonach.' },
+  bougainvillea:{ en:'Bougainvillea — evergreen in the south and on the coast; magenta bracts from May to October.', pt:'Buganvília — persistente no Sul e no litoral; brácteas magenta de Maio a Outubro.', pl:'Bugenwilla — zimozielona, nie dla polskiego klimatu.' },
+  jasmine:{ en:'Jasminum officinale — semi-evergreen; white scented flowers in summer.', pt:'Jasminum officinale — semipersistente; flores brancas perfumadas no Verão.', pl:'Jaśmin lekarski — półzimozielony, wrażliwy na mróz.' },
+  creeper:{ en:'Parthenocissus quinquefolia — deciduous; red in October, dark berries.', pt:'Parthenocissus — folha caduca; vermelha em Outubro.', pl:'Parthenocissus quinquefolia — liściasty; czerwony w październiku, ciemne jagody.' },
+  hop:{ en:'Humulus lupulus — herbaceous; grows from May, cones in August, dies back in winter.', pt:'Humulus lupulus — herbáceo; cresce desde Maio, seca no Inverno.', pl:'Humulus lupulus — bylina; rośnie od maja, szyszki w sierpniu, zimą zasycha.' },
+  clematis:{ en:'Clematis — deciduous; purple flowers from June to August.', pt:'Clematite — folha caduca; flores roxas de Junho a Agosto.', pl:'Clematis — liściasty; fioletowe kwiaty od czerwca do sierpnia.' }
+};
+const pergolaPlanted = c => isPergola(c) && !!PERGOLA_COVERS[pergolaCover(c)].leaf;
+/** Is the climber in leaf on a day of the year (the southern hemisphere half a year on)? */
+function pergolaLeafOn(k, doy, south) {
+  const C = PERGOLA_COVERS[k]; if (!C || !C.leaf) return false; if (C.ever) return true;
+  const d = south ? (doy + 182) % 365 : doy;
+  return C.season ? d >= C.season[0] && d <= C.season[1] : pergolaInLeaf(d, false);
+}
 const isPergola = c => !!(c && typeof c === 'object' && c.kind === 'pergola');
 const pergolaCover = c => PERGOLA_COVERS[c && c.cover] ? c.cover : 'vine';
 /** In leaf from May to October north of the equator, November to April south of it. */
@@ -25326,7 +25393,8 @@ function pergolaInLeaf(doy, south) {
 /** The share of the beam the pergola lets through on a day of the year. */
 function pergolaTau(c, doy) {
   const south = !!(STATE.site && STATE.site.lat < 0);
-  return PERGOLA_COVERS[pergolaCover(c)].tau(doy, south);
+  const k = pergolaCover(c), C = PERGOLA_COVERS[k];
+  return C.tau ? C.tau(doy, south) : (pergolaLeafOn(k, doy, south) ? C.tauIn : C.tauOut);
 }
 /** The colour its top shows, or null for bare slats (nothing but timber). */
 const pergolaTopFill = c => isPergola(c) ? PERGOLA_COVERS[pergolaCover(c)].top : null;
@@ -25354,6 +25422,108 @@ function pergolaParts(hit, zTop) {
   out.nRaf = nR;
   return out;
 }
+/** The climber on a pergola, drawn as it grows over the slats: stems twining up the posts, a canopy of leaf clumps lit
+    from the upper left (as the plants of Ventilation), the edge falling in curtains, and the season of the day shown —
+    flowers, fruit, autumn colour, or the bare wood of winter. hit, the pergola's span; proj(x, y, z) to the canvas. */
+function pergolaPlant(ctx, hit, proj, lk) {
+  const k = pergolaCover(hit.c), C = PERGOLA_COVERS[k];
+  if (!C || !C.leaf) return;
+  const doy = (ENV && ENV.doy) || 172, south = !!(STATE.site && STATE.site.lat < 0), d = south ? (doy + 182) % 365 : doy;
+  const inLeaf = pergolaLeafOn(k, doy, south), within = r => r && d >= r[0] && d <= r[1];
+  const autumn = C.fall && !C.ever && d >= 275 && d <= 310, bloom = within(C.flower && C.flower.at);
+  const deco = bloom && (inLeaf || C.flower.form === 'racemes') ? C.flower : inLeaf && within(C.fruit && C.fruit.at) ? C.fruit : null;
+  const leafC = autumn ? C.fall : C.leaf, L = lk || 1;
+  let seed = (Math.round(hit.u0 * 97) ^ Math.round(hit.d * 331) ^ (k.length * 7919)) >>> 0;
+  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let q = Math.imul(seed ^ (seed >>> 15), 1 | seed); q = (q + Math.imul(q ^ (q >>> 7), 61 | q)) ^ q; return ((q ^ (q >>> 14)) >>> 0) / 4294967296; };
+  const CP = canopyPts(hit), fr = canopyFrame(hit), lift = PERGOLA_RAFTER[1] + PERGOLA_SLAT[1];
+  const at = (u, v, dz) => { const q = CP.P(u, v); return [q[0], q[1], q[2] + lift + (dz || 0)]; };
+  const p0 = proj(...at(hit.u0, 0)), px = proj(...at(hit.u0 + 1, 0)), pz = proj(...at(hit.u0, 0, 1));
+  const s = Math.max(4, Math.hypot(px[0] - p0[0], px[1] - p0[1]), Math.hypot(pz[0] - p0[0], pz[1] - p0[1]));
+  const sh = (hex, f) => { const h = String(hex).replace('#', ''), v = [0, 2, 4].map(i => Math.round(clamp(parseInt(h.slice(i, i + 2), 16) * f * L, 0, 255)));
+    return 'rgb(' + v[0] + ',' + v[1] + ',' + v[2] + ')'; };
+  /* a tapered woody stem through screen points */
+  const stem = (pts, w0, w1, colr) => { for (let i = 1; i < pts.length; i++) { stroke(ctx, colr, Math.max(0.6, w0 + (w1 - w0) * i / pts.length)); ctx.lineCap = 'round'; seg(ctx, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]); } ctx.lineCap = 'butt'; };
+  /* one clump of leaves: a scalloped cloud with its light and leaf texture */
+  const clump = (p, rx, ry, lum, col) => {
+    const n = clamp(Math.round((rx + ry) / 4), 6, 13), ph = rnd() * 6.283, pts = [];
+    for (let i = 0; i < n; i++) { const t = ph + i * 6.283 / n, kk = 0.84 + 0.16 * rnd(); pts.push([p[0] + Math.cos(t) * rx * kk, p[1] + Math.sin(t) * ry * kk]); }
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 0; i < n; i++) { const A = pts[i], B = pts[(i + 1) % n], mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2; ctx.quadraticCurveTo(mx + (mx - p[0]) * 0.32, my + (my - p[1]) * 0.32, B[0], B[1]); }
+    ctx.closePath();
+    const rr = Math.max(rx, ry), g = ctx.createRadialGradient(p[0] - rx * 0.38, p[1] - ry * 0.45, Math.max(0.5, rr * 0.08), p[0], p[1], rr * 1.15);
+    g.addColorStop(0, sh(col, 1.15 * lum)); g.addColorStop(0.55, sh(col, 0.86 * lum)); g.addColorStop(1, sh(col, 0.52 * lum));
+    ctx.fillStyle = g; ctx.fill(); stroke(ctx, 'rgba(20,23,26,.22)', 0.5); ctx.stroke();
+    if (rx < 4) return;
+    /* the leaves themselves: pointed blades round the rim and over the face, each its own tone */
+    const nl = Math.min(14, Math.round(rx / 1.6));
+    for (let j = 0; j < nl; j++) { const t = rnd() * 6.283, r2 = 0.45 + 0.6 * rnd(), x = p[0] + Math.cos(t) * rx * r2, y = p[1] + Math.sin(t) * ry * r2, a = t + (rnd() - 0.5),
+      lw = Math.max(1.2, s * 0.05), lh = lw * 0.55, up = Math.sin(t) < 0;
+      ctx.beginPath(); ctx.ellipse(x, y, lw, lh, a, 0, 6.283); ctx.fillStyle = sh(col, (up ? 1.05 : 0.7) * (0.85 + 0.3 * rnd()) * lum); ctx.fill(); }
+    /* single leaves at the rim and in shade on the lower right */
+    ctx.fillStyle = sh(col, 0.5 * lum); ctx.globalAlpha = 0.35;
+    for (let j = 0; j < Math.min(7, rx / 3); j++) { const t = -0.2 + rnd() * 1.9, r2 = 0.3 + 0.55 * rnd(); ctx.beginPath(); ctx.ellipse(p[0] + Math.cos(t) * rx * r2, p[1] + Math.sin(t) * ry * r2, Math.max(1, rx * 0.14), Math.max(0.8, ry * 0.1), rnd() * 3.14, 0, 6.283); ctx.fill(); }
+    ctx.fillStyle = sh(col, 1.6 * lum); ctx.globalAlpha = 0.4;
+    for (let j = 0; j < Math.min(5, rx / 4); j++) { const t = 3.5 + rnd() * 1.5, r2 = 0.2 + 0.5 * rnd(); ctx.beginPath(); ctx.ellipse(p[0] + Math.cos(t) * rx * r2, p[1] + Math.sin(t) * ry * r2, Math.max(0.8, rx * 0.09), Math.max(0.6, ry * 0.06), rnd() * 3.14, 0, 6.283); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  };
+  /* what the season hangs on a clump */
+  const dress = (p, rx, ry) => {
+    if (!deco || rnd() > 0.75) return;
+    const c = deco.c, r = Math.max(1.1, s * (deco.form === 'grapes' ? 0.045 : 0.035));
+    if (deco.form === 'grapes' || deco.form === 'racemes' || deco.form === 'cones') {
+      const nH = deco.form === 'racemes' ? 2 : 1;
+      for (let h = 0; h < nH; h++) {
+        const x = p[0] + (rnd() - 0.5) * rx * 1.1, y = p[1] + ry * (0.3 + 0.4 * rnd()), len = s * (deco.form === 'racemes' ? 0.3 : deco.form === 'cones' ? 0.06 : 0.16);
+        const rows = deco.form === 'cones' ? 2 : Math.max(3, Math.round(len / (r * 1.6)));
+        for (let i = 0; i < rows; i++) { const w = (1 - i / rows) * (deco.form === 'cones' ? 1.2 : 2.2), yy = y + i * len / rows;
+          for (let j = 0; j < Math.max(1, Math.round(w)); j++) { const xx = x + (j - (Math.round(w) - 1) / 2) * r * 1.5;
+            ctx.beginPath(); ctx.arc(xx, yy, r * (deco.form === 'cones' ? 1.6 : 1), 0, 6.283); ctx.fillStyle = sh(c, 1.15 - 0.3 * i / rows); ctx.fill();
+            stroke(ctx, 'rgba(20,23,26,.25)', 0.4); ctx.stroke(); } }
+      }
+    } else {
+      const n = deco.form === 'bracts' ? 6 : 4;
+      for (let j = 0; j < n; j++) { const t = rnd() * 6.283, r2 = Math.sqrt(rnd()) * 0.8, x = p[0] + Math.cos(t) * rx * r2, y = p[1] + Math.sin(t) * ry * r2;
+        ctx.beginPath(); ctx.arc(x, y, r * (deco.form === 'bracts' ? 1.5 : 1.1), 0, 6.283); ctx.fillStyle = c; ctx.fill();
+        if (deco.form === 'stars') { stroke(ctx, 'rgba(20,23,26,.2)', 0.4); ctx.stroke(); } }
+    }
+  };
+  /* stems climbing the posts, twisting round them */
+  fr.posts.forEach((B, i) => {
+    const cx = (B[0] + B[3]) / 2, cy = (B[1] + B[4]) / 2, z0 = B[2], z1 = B[5] + lift, rr = CANOPY_POST * 0.75, pts = [];
+    const ph = rnd() * 6.283, turns = (z1 - z0) / 0.7;
+    for (let j = 0; j <= 24; j++) { const t = j / 24, a = ph + t * turns * 6.283; pts.push(proj(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, z0 + (z1 - z0) * t)); }
+    stem(pts, Math.max(1.2, s * 0.05), Math.max(0.8, s * 0.02), C.wood);
+    if (inLeaf && k !== 'vine') for (let z = z0 + 0.5; z < z1 - 0.3; z += 0.45) { const a = rnd() * 6.283, p = proj(cx + Math.cos(a) * rr * 1.4, cy + Math.sin(a) * rr * 1.4, z);
+      clump(p, s * (0.12 + 0.06 * rnd()), s * (0.09 + 0.04 * rnd()), 0.85, leafC); }
+  });
+  /* the canopy over the slats: in leaf, clumps on a jittered grid, the outer edge spilling over in curtains; out of
+     leaf, the bare wood running along the rafters */
+  const w = hit.u1 - hit.u0, gap = 0.36, nu = Math.max(2, Math.round(w / gap)), nv = Math.max(2, Math.round(hit.d / gap));
+  if (!inLeaf) {
+    const nb = Math.max(2, Math.round(w / 0.6));
+    for (let i = 0; i < nb; i++) { const u = hit.u0 + (i + 0.5) * w / nb, pts = [];
+      for (let j = 0; j <= 8; j++) { const v = hit.d * j / 8; pts.push(proj(...at(u + (rnd() - 0.5) * 0.18, v, 0.03))); }
+      stem(pts, Math.max(1, s * 0.035), Math.max(0.6, s * 0.012), C.wood);
+      for (let j = 1; j < 8; j += 2) { const a = pts[j], b = [a[0] + (rnd() - 0.5) * s * 0.4, a[1] - s * (0.05 + 0.1 * rnd())]; stem([a, b], Math.max(0.6, s * 0.012), 0.5, C.wood);
+        if (deco) dress([a[0], a[1] - s * 0.05], s * 0.15, s * 0.08); }
+    }
+    return;
+  }
+  const dens = C.ever ? 0.95 : 0.85, cl = [];
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    if (rnd() > dens) continue;
+    const u = hit.u0 + (i + 0.2 + 0.6 * rnd()) * w / nu, v = (j + 0.2 + 0.6 * rnd()) * hit.d / nv;
+    const r = (0.2 + 0.11 * rnd()) * s;
+    cl.push({ p:proj(...at(u, v, 0.04 + 0.14 * rnd())), rx:r, ry:r * (0.6 + 0.2 * rnd()), lum:0.85 + 0.3 * rnd() });
+  }
+  /* curtains over the outer beam and the two ends */
+  const hang = k === 'wisteria' || k === 'creeper' || k === 'hop' ? 0.75 : 0.4;
+  for (let i = 0; i <= nu; i++) { if (rnd() < 0.35) continue; const u = hit.u0 + i * w / nu, drop = hang * (0.4 + 0.6 * rnd());
+    for (let z = 0; z < drop; z += 0.22) { const r = (0.17 + 0.07 * rnd()) * s * (1 - 0.4 * z / Math.max(0.01, drop));
+      cl.push({ p:proj(...at(u, hit.d + 0.04, -z)), rx:r, ry:r * 0.85, lum:0.8 + 0.2 * rnd() }); } }
+  cl.sort((a, b) => a.p[1] - b.p[1]);
+  cl.forEach(c => { clump(c.p, c.rx, c.ry, c.lum, leafC); dress(c.p, c.rx, c.ry); });
+}
 /** The pergola in words, for the Roof readout. */
 function pergolaWords(c) {
   if (!isPergola(c)) return '';
@@ -25365,14 +25535,27 @@ function pergolaWords(c) {
 /** The cover chooser under the canopy controls. */
 function pergolaCoverCtl(c, after) {
   const wrap = el('div', { class:'fld' });
-  wrap.appendChild(el('label', { text:'Pergola cover' }));
-  wrap.appendChild(segCtl(null, ['bare', 'vine', 'reed'].map(k => ({ value:k, label:VL(PERGOLA_COVERS[k]) })), pergolaCover(c), v => { c.cover = v; after(); }));
-  wrap.appendChild(el('p', { class:'hint', text:VL({
-    en:'A pergola keeps the canopy’s posts and beam and replaces its tiled slab with rafters and slats. A deciduous vine shades the summer and lets the winter sun through — the latada of the Portuguese south; a reed mat shades all year; bare slats let part of the sun through all year. Openings and Shadowing scores it by the share of sun it lets through.',
-    pt:'A pérgola mantém os pilares e a viga do alpendre e troca a laje de telha por barrotes e ripado. Uma trepadeira de folha caduca sombreia o Verão e deixa passar o sol de Inverno — a latada do sul; uma esteira de caniço sombreia todo o ano; o ripado à vista deixa passar parte do sol todo o ano. Aberturas e Sombreamento avalia-a pela fracção de sol que deixa passar.' }) }));
+  const fill = () => {
+    wrap.innerHTML = '';
+    const k = pergolaCover(c), planted = !!PERGOLA_COVERS[k].leaf;
+    wrap.appendChild(el('label', { text:'Pergola cover' }));
+    wrap.appendChild(segCtl(null, [{ value:'bare', label:VL(PERGOLA_COVERS.bare) }, { value:'reed', label:VL(PERGOLA_COVERS.reed) },
+      { value:'plant', label:VL({ en:'climbing plant', pt:'trepadeira', pl:'pnącze' }) }], planted ? 'plant' : k, v => {
+        c.cover = v === 'plant' ? (PERGOLA_PLANT_KEYS.indexOf(c.plant) >= 0 ? c.plant : PERGOLA_PLANT_KEYS[0]) : v; fill(); after(); }));
+    if (planted) {
+      wrap.appendChild(segCtl(null, PERGOLA_PLANT_KEYS.map(q => ({ value:q, label:VL(PERGOLA_COVERS[q]) })), k, v => { c.cover = v; c.plant = v; fill(); after(); }));
+      wrap.appendChild(el('p', { class:'hint', text:VL(PERGOLA_PLANT_NOTE[k]) + ' ' + VL({ en:'The drawing follows the day of the year: leaves, flowers, fruit, bare wood in winter.',
+        pt:'O desenho segue o dia do ano: folha, flor, fruto, a madeira nua no Inverno.', pl:'Rysunek idzie za dniem roku: liście, kwiaty, owoce, nagie pędy zimą.' }) }));
+    }
+    wrap.appendChild(el('p', { class:'hint', text:VL({
+      en:'A pergola keeps the canopy’s posts and beam and replaces its roof with rafters and slats. A deciduous climber shades the summer and lets the winter sun through; a reed mat shades all year; bare slats let part of the sun through. Transmission values are teaching figures.',
+      pt:'A pérgola mantém os pilares e a viga do alpendre e troca a cobertura por barrotes e ripado. Uma trepadeira de folha caduca sombreia o Verão e deixa passar o sol de Inverno; a esteira de caniço sombreia todo o ano; o ripado deixa passar parte do sol. Valores de transmissão didácticos.',
+      pl:'Pergola zachowuje słupy i belkę daszku i zastępuje jego pokrycie krokwiami i listwami. Pnącze liściaste zacienia latem i przepuszcza zimowe słońce; mata trzcinowa zacienia cały rok; gołe listwy przepuszczają część słońca. Wartości przepuszczalności są dydaktyczne.' }) }));
+  };
+  fill();
   return wrap;
 }
-Object.assign(PT, { 'Canopy':'Alpendre', 'Pergola':'Pérgola', 'Pergola cover':'Cobertura da pérgola', 'pergola':'pérgola',
+Object.assign(PT, { 'Openings collide':'Vãos em colisão', 'move or narrow one of them':'mova ou estreite um deles', 'Canopy':'Alpendre', 'Pergola':'Pérgola', 'Pergola cover':'Cobertura da pérgola', 'pergola':'pérgola',
   'sun let through':'sol que passa', 'in June':'em Junho', 'in December':'em Dezembro', 'Eave canopy or pergola':'Alpendre ou pérgola' });
 Object.assign(PT, { 'No shading device on this facade — the SCE asks for one here':'Sem dispositivo de sombreamento nesta fachada — o SCE pede um aqui',
   'No shading device on this facade — none is needed here':'Sem dispositivo de sombreamento nesta fachada — aqui não é preciso',
@@ -27366,6 +27549,39 @@ const vmShade = (hex, k) => { const n = parseInt(hex.slice(1), 16), r = n >> 16 
   return '#' + [f(r), f(g), f(b)].map(c => c.toString(16).padStart(2, '0')).join(''); };
 const vmNorm = P => { const a = P[0], b = P[1], c = P[2], u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
   const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; return n.map(q => q / l); };
+/** Does face A hide any point of face B, along the ray to the eye (VM_VIEW)? B's corners are pulled a hair to its middle,
+    so an edge B shares with A, or rests on it, does not count. */
+function vmHides(A, B) {
+  const n = vmNorm(A.P), V = VM_VIEW, den = n[0] * V[0] + n[1] * V[1] + n[2] * V[2];
+  if (Math.abs(den) < 1e-6) return false;
+  const a0 = A.P[0], d0 = n[0] * a0[0] + n[1] * a0[1] + n[2] * a0[2];
+  const ax = Math.abs(n[0]) >= Math.abs(n[1]) && Math.abs(n[0]) >= Math.abs(n[2]) ? 0 : Math.abs(n[1]) >= Math.abs(n[2]) ? 1 : 2, i1 = ax === 0 ? 1 : 0, i2 = ax === 2 ? 1 : 2;
+  const P = A.P, inside = (x, y) => { let ins = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j];
+    if ((a[i2] > y) !== (b[i2] > y) && x < (b[i1] - a[i1]) * (y - a[i2]) / (b[i2] - a[i2]) + a[i1]) ins = !ins; } return ins; };
+  const m = B.P.length, c = [0, 1, 2].map(k => B.P.reduce((s, q) => s + q[k], 0) / m);
+  for (const v of B.P.map(q => q.map((x, k) => x + (c[k] - x) * 0.05)).concat([c])) {
+    const t = (d0 - (n[0] * v[0] + n[1] * v[1] + n[2] * v[2])) / den;
+    if (t > 0.02) { const w = [v[0] + V[0] * t, v[1] + V[1] * t, v[2] + V[2] * t]; if (inside(w[i1], w[i2])) return true; }
+  }
+  return false;
+}
+/** The chimney's faces set in their place in a painted list: each after every face it stands in front of and before any
+    that covers part of it — a stack behind the ridge sinks behind the near slope, one before a wing stays in front of it,
+    whatever order its body was painted in. */
+function vmChimSettle(list) {
+  const opaque = q => !q.ghost && !q.ground && !q.earth && q.P && q.P.length >= 3;
+  list.filter(q => q.el === 'chimney' && opaque(q)).forEach(c => {
+    const rest = list.filter(q => q !== c); let lo = -1, hi = rest.length;
+    const near = q => { const lo3 = [0, 1, 2].map(j => Math.min(...q.P.map(p => p[j]))), hi3 = [0, 1, 2].map(j => Math.max(...q.P.map(p => p[j]))); return lo3.concat(hi3); };
+    const bc = near(c);
+    rest.forEach((q, i) => { if (!opaque(q) || q.el === 'chimney') return;
+      if (vmHides(q, c)) hi = Math.min(hi, i); else if (vmHides(c, q)) lo = Math.max(lo, i); });
+    const cur = list.indexOf(c), at = cur;   // its index in rest is cur too (rest drops only c)
+    let pos = at > lo && at <= hi ? at : lo < hi ? (at <= lo ? lo + 1 : hi) : at;
+    rest.splice(pos, 0, c); list.length = 0; rest.forEach(q => list.push(q));
+  });
+  return list;
+}
 const vmKey = P => P.reduce((a, p) => a + p[0] * VM_VIEW[0] + p[1] * VM_VIEW[1] + p[2] * VM_VIEW[2], 0) / P.length;
 /** Light from the south-west, high: a face's shade from its normal. */
 const vmLit = (hex, n) => vmShade(hex, 0.72 + 0.28 * Math.max(0, -0.35 * n[0] - 0.55 * n[1] + 0.75 * n[2]) + 0.06);
@@ -28237,7 +28453,7 @@ function vmCull(vm, F) {
     const nf = { S:[0, -1], N:[0, 1], E:[1, 0], W:[-1, 0] }[E.face || 'S']; if (!nf || nf[0] * VM_VIEW[0] + nf[1] * VM_VIEW[1] <= 0) return;
     const kb = kOf.get('v' + q.ev + '.' + (q.rr || 0)); if (kb !== undefined && g.k < kb + 1e-4) g.k = kb + 1e-4; });
   gs.sort((a, b) => a.k - b.k).forEach(g => g.A.sort((a, b) => rank(a) - rank(b) || a.k - b.k).forEach(q => out.push(q)));
-  return out;
+  return vmChimSettle(out);
 }
 
 /* ---------------------------------------------------------------- drawings */
