@@ -34335,6 +34335,29 @@ function synSC(P, W) {   // P: [x, y, z]; W: { a:[x,y], dir:[x,y], out:[x,y], u0
     E += (1 + 2 * cr) / 3 * cr * cw * dA / r2; }
   return 100 * E / (7 * Math.PI / 9);
 }
+/* --- reverberation room by room (L.09; Exercise 3): Sabine, T60 = 0.161 V / Σ α S, at 500 Hz, the band speech leans on.
+   α from the usual tables (ISO 354 measurements as Neufert and the BRE give them): the outer walls' inside face by the
+   archetype's wall — plastered lime 0.02, exposed rubble or schist 0.04, dressed stone 0.03, earth 0.04, boards 0.10 —
+   the partitions plastered (boards in a timber house); a ground floor of stone, tile or beaten earth 0.02, a timber floor
+   0.10; the ceiling a timber floor above 0.10, or the roof seen from below — tile, slate or boards on rafters 0.10,
+   thatch 0.30, earth and turf 0.05, a vaulted or plastered terrace 0.02; window glass 0.18, a timber door 0.08. Furnished:
+   bed, sofa, curtains and rug taken as 0.5 m² of absorption per m² of floor, the furnished home Exercise 3 measures in. */
+const SY_ALPHA = { wall:{ whitewash:0.02, stone:0.04, granite:0.03, schist:0.04, basalt:0.03, limestone:0.03, earth:0.04, timber:0.10 },
+  roof:{ thatch:0.30, earth:0.05, lime:0.02 }, roofDef:0.10, plaster:0.02, board:0.10, ground:0.02, glass:0.18, door:0.08, furn:0.5 };
+function synSabine(v, q, h, outer, glass, door) {
+  const al = SY_ALPHA, wm = (v.wall && v.wall.mat) || 'whitewash', timber = wm === 'timber';
+  const aOut = al.wall[wm] != null ? al.wall[wm] : al.plaster, aIn = timber ? al.board : al.plaster;
+  const fl = q.w * q.d, Vol = fl * h, sideLen = { S:q.w, N:q.w, E:q.d, W:q.d };
+  let A = 0, wallOut = 0, wallIn = 0;
+  VM_FACES.forEach(f => { const s = sideLen[f] * h; if (outer[f]) wallOut += s; else wallIn += s; });
+  wallOut = Math.max(0, wallOut - glass - door);
+  A += wallOut * aOut + wallIn * aIn + glass * al.glass + door * al.door;
+  A += fl * (q.fl === 0 && !timber ? al.ground : al.board);
+  const top = q.fl >= v.fl - 1, rm = v.roof && v.roof.mat;
+  A += fl * (!top ? al.board : v.roof && v.roof.type === 'flat' ? al.roof.lime : al.roof[rm] != null ? al.roof[rm] : al.roofDef);
+  const Af = A + al.furn * fl;
+  return { vol:Vol, sab:A, T0:0.161 * Vol / Math.max(0.1, A), Tf:0.161 * Vol / Math.max(0.1, Af) };
+}
 const synRoomAim = q => { const n = (q.n && q.n.en) || ''; if (/entrance|corridor|sień|store|byre|loft|shop|cellar|adega|palheiro/i.test(n)) return null;
   return /kitchen/i.test(n) ? 2 : /bed|chamber|alcov/i.test(n) ? 1 : /hall \(sala\)|living|dining|veranda room|casa de fora|room \(free|parlour|izba/i.test(n) ? 1.5 : null; };
 function synRooms(X) {
@@ -34350,13 +34373,13 @@ function synRooms(X) {
     const x0 = v.x - v.L / 2, x1 = v.x + v.L / 2, y0 = v.y - v.D / 2, y1 = v.y + v.D / 2, h = v.fh;
     const qx0 = q.x - q.w / 2, qx1 = q.x + q.w / 2, qy0 = q.y - q.d / 2, qy1 = q.y + q.d / 2;
     const sides = { S:[[x0, y0], [x1, y0], [0, -1]], E:[[x1, y0], [x1, y1], [1, 0]], N:[[x1, y1], [x0, y1], [0, 1]], W:[[x0, y1], [x0, y0], [-1, 0]] };
-    const gap = { S:qy0 - y0, N:y1 - qy1, E:x1 - qx1, W:qx0 - x0 }, wins = [];
-    VM_FACES.forEach(f => { if (v._party && v._party[f]) return; if (gap[f] > 1.0) return;
+    const gap = { S:qy0 - y0, N:y1 - qy1, E:x1 - qx1, W:qx0 - x0 }, wins = [], doors = [], outer = {};
+    VM_FACES.forEach(f => { if (v._party && v._party[f]) return; if (gap[f] > 1.0) return; outer[f] = true;
       const [a, b, o] = sides[f], len = Math.hypot(b[0] - a[0], b[1] - a[1]), dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-      (v.open[f] || []).filter(op => (op.fl || 0) === q.fl && (op.t === 'w' || op.t === 'v')).forEach(op => {
+      (v.open[f] || []).filter(op => (op.fl || 0) === q.fl && (op.t === 'w' || op.t === 'v' || op.t === 'd')).forEach(op => {
         const u = op.pos * len, cx = a[0] + dir[0] * u, cy = a[1] + dir[1] * u;
         const inside = f === 'S' || f === 'N' ? cx >= qx0 - 0.05 && cx <= qx1 + 0.05 : cy >= qy0 - 0.05 && cy <= qy1 + 0.05; if (!inside) return;
-        const s0 = vmSillOf(op);
+        const s0 = vmSillOf(op); if (op.t === 'd') { doors.push(op.w * Math.min(h, op.h)); return; }
         wins.push({ f, a, dir, out:o, u0:u - op.w / 2, u1:u + op.w / 2, z0:s0, z1:Math.min(h, s0 + op.h), area:op.w * Math.max(0, Math.min(h, s0 + op.h) - s0) }); }); });
     const A = 2 * q.w * q.d + 2 * (q.w + q.d) * h, Wg = wins.reduce((s, w) => s + w.area, 0) * SY_DF.frame;
     const avg = SY_DF.T * Wg * SY_DF.theta / (A * (1 - SY_DF.R * SY_DF.R));
@@ -34375,7 +34398,8 @@ function synRooms(X) {
         prof.push(SY_DF.T * (sc + irc)); });
     }
     const single = Object.keys(byF).length === 1, lim = single && depth ? depth / LW + depth / head : null;
-    out.push({ q, v, name:VL(q.n), fl:q.fl, area:q.w * q.d, glass:Wg, avg, aim:synRoomAim(q), prof, depth, lim, single, main:mf || null });
+    const ac = synSabine(v, q, h, outer, wins.reduce((s, w) => s + w.area, 0), doors.reduce((s, d) => s + d, 0));
+    out.push(Object.assign({ q, v, name:VL(q.n), fl:q.fl, area:q.w * q.d, glass:Wg, avg, aim:synRoomAim(q), prof, depth, lim, single, main:mf || null }, ac));
   });
   return out;
 }
@@ -34448,6 +34472,8 @@ function synChecks(D) {
     if (pt) rows.push(['L.09', SY('Facade insulation the RRAE asks of a dwelling (D2m,nT,w)', 'Isolamento da fachada que o RRAE pede a uma habitação (D2m,nT,w)', ''),
       '≥ ' + need + ' dB → ' + SY('day indoors', 'interior de dia', '') + ' ≈ ' + f0(D.ld - need) + ' dB(A)', null]); }
   const ok = D.comfort.filter(c => c.lo != null).length;
+  { const R = (D.rooms || []).filter(r => r.vol > 0); if (R.length) rows.push(['L.09', SY('Rooms furnished under 1.0 s of reverberation, for speech (Sabine)', 'Divisões mobiladas abaixo de 1,0 s de reverberação, para a fala (Sabine)', 'Pomieszczenia umeblowane poniżej 1,0 s pogłosu, dla mowy (Sabine)'),
+    R.filter(r => r.Tf < 1).length + ' / ' + R.length, R.every(r => r.Tf < 1)]); }
   rows.push(['L.10', SY('Months where the adaptive model applies (running mean ≥ 10 °C)', 'Meses em que se aplica o modelo adaptativo (média ≥ 10 °C)', 'Miesiące, w których stosuje się model adaptacyjny (średnia ≥ 10 °C)'), ok + ' / 12', null]);
   return rows.map(r => [r[0], r[1], r[2], pass(r[3])].concat([r[3]]));
 }
@@ -34457,6 +34483,7 @@ function synDraft(D, X) {
   ['site', 'roof', 'openings', 'ventilation'].forEach(k => { const v = sc[k] && sc[k]['Index /100']; if (v == null) return;
     (v >= 70 ? S : v < 50 ? W : []).push(lab(k) + ' — ' + SY('index', 'índice', 'indeks') + ' ' + v + '/100'); });
   synChecks(D).forEach(r => { if (r[4] === true) S.push(r[0] + ' · ' + r[1] + ': ' + r[2].replace(/<[^>]+>/g, '')); else if (r[4] === false) W.push(r[0] + ' · ' + r[1] + ': ' + r[2].replace(/<[^>]+>/g, '')); });
+  (D.rooms || []).filter(r => r.vol > 0 && r.Tf >= 1).forEach(r => W.push('L.09 · ' + r.name + ' (' + SY('floor', 'piso', 'kond.') + ' ' + r.fl + '): T60 ' + fmt(r.Tf, 2) + ' s ' + SY('furnished', 'mobilada', 'umeblowany') + ' ≥ ' + fmt(1, 1) + ' s'));
   (D.rooms || []).filter(r => r.aim != null && r.avg < r.aim).forEach(r => W.push('L.08 · ' + r.name + ' (' + SY('floor', 'piso', 'kond.') + ' ' + r.fl + '): ' + SY('DF', 'FLD', 'DF') + ' ' + fmt(r.avg, 2) + ' % < ' + fmt(r.aim, 1) + ' %'));
   if (D.mt.massW >= 300) S.push(SY('Heavy walls', 'Paredes pesadas', 'Ciężkie ściany') + ' (' + fmt(D.mt.massW, 0) + ' kg/m²) — ' + SY('they carry the heat of the day into the night', 'levam o calor do dia para a noite', 'przenoszą ciepło dnia na noc'));
   if (D.yield > 0) O.push(SY('Rain on the roof', 'Chuva na cobertura', 'Deszcz na dachu') + ': ' + fmt(D.yield, 0) + ' m³/' + SY('year', 'ano', 'rok') + ' (' + fmt(D.P, 0) + ' mm)');
@@ -34519,6 +34546,20 @@ function buildSynthesis(host) {
       'Lux at 0.7 m across the room from its main window wall (the letter after the name), through the room’s middle, under an overcast sky of 10 000 lx — measure at these distances in Exercise 3 and set your readings beside them; divide by the sky you measured to compare. Point by point: the sky component through every window of the room under the CIE overcast sky, plus the reflected component (BRE split flux: C = 39, floor 0.3, ceiling and walls 0.7), through glass of T = 0.70 over 75 % of the opening; no outside obstruction. Mean DF: Littlefair’s formula, as above. Aim, BS 8206-2: kitchen 2 %, living 1.5 %, bedroom 1 %. Depth rule for a room lit from one side: L/W + L/H<sub>w</sub> ≤ 2/(1 − R<sub>b</sub>) = 4.',
       'Lux a 0,7 m ao longo da divisão a partir da parede da janela principal (a letra a seguir ao nome), pelo meio da divisão, sob céu encoberto de 10 000 lx — meça a estas distâncias no 3.º exercício e ponha as suas leituras ao lado; divida pelo céu que mediu para comparar. Ponto a ponto: a componente de céu por todas as janelas da divisão sob o céu encoberto CIE, mais a componente refletida (fluxo partido do BRE: C = 39, pavimento 0,3, teto e paredes 0,7), por vidro de T = 0,70 em 75 % do vão; sem obstrução exterior. FLD médio: a fórmula de Littlefair, como acima. Meta, BS 8206-2: cozinha 2 %, sala 1,5 %, quarto 1 %. Regra da profundidade para uma divisão iluminada por um só lado: L/W + L/H<sub>j</sub> ≤ 2/(1 − R<sub>b</sub>) = 4.',
       'Luksy na 0,7 m w głąb pomieszczenia od ściany z głównym oknem (litera po nazwie), przez środek pomieszczenia, przy zachmurzonym niebie 10 000 lx — zmierz w tych odległościach i porównaj. Punkt po punkcie: składowa nieba przez wszystkie okna pomieszczenia przy zachmurzonym niebie CIE plus składowa odbita (BRE: C = 39, podłoga 0,3, sufit i ściany 0,7), przez szkło T = 0,70 na 75 % otworu; bez przesłon zewnętrznych. Cel, BS 8206-2: kuchnia 2 %, pokój dzienny 1,5 %, sypialnia 1 %. Reguła głębokości dla pomieszczenia oświetlonego z jednej strony: L/W + L/H<sub>w</sub> ≤ 4.') }));
+  }
+  /* reverberation room by room */
+  if (RM.length) {
+    const RT = RM.filter(r => r.vol > 0);
+    host.appendChild(section(SY('Reverberation room by room (Sabine, 500 Hz)', 'Tempo de reverberação divisão a divisão (Sabine, 500 Hz)', 'Czas pogłosu w każdym pomieszczeniu (Sabine, 500 Hz)'),
+      'L.09 · ' + SY('Exercise 3', '3.º exercício', 'Ćwiczenie 3'), 'synthesis-reverberation',
+      () => RT.map(r => [r.name, r.fl, fmt(r.vol, 1), fmt(r.sab, 2), fmt(r.T0, 2), fmt(r.Tf, 2)].map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n')));
+    const pill = ok => '<span class="pill ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓' : '✗') + '</span>';
+    host.appendChild(dataTable([SY('Room', 'Divisão', 'Pomieszczenie'), SY('Floor', 'Piso', 'Kond.'), 'V, m³', SY('Absorption, m²', 'Absorção, m²', 'Chłonność, m²'), SY('T60 empty', 'T60 vazia', 'T60 pusty'), SY('T60 furnished', 'T60 mobilada', 'T60 umeblowany')],
+      RT.map(r => [r.name, r.fl, fmt(r.vol, 1), fmt(r.sab, 2), fmt(r.T0, 2) + ' s', fmt(r.Tf, 2) + ' s ' + pill(r.Tf < 1)]), [0]));
+    host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
+      'T<sub>60</sub> = 0.161 V / Σ α S (L.09), at 500 Hz. α: the outer walls’ inside face by the archetype’s wall (plastered lime 0.02, dressed stone 0.03, rubble, schist or earth 0.04, boards 0.10), partitions plastered (boards in a timber house), a ground floor 0.02, a timber floor 0.10, the roof seen from below 0.10 (thatch 0.30), glass 0.18, a timber door 0.08. Furnished: bed, sofa, curtains and rug as 0.5 m² of absorption per m² of floor. Speech wants under 1.0 s (L.09). Clap once in each room in Exercise 3 and listen to the tail: an empty room of stone and lime rings for seconds.',
+      'T<sub>60</sub> = 0,161 V / Σ α S (aula 09), a 500 Hz. α: face interior das paredes exteriores segundo a parede do arquétipo (reboco de cal 0,02, cantaria 0,03, alvenaria de pedra, xisto ou taipa 0,04, tabuado 0,10), divisórias rebocadas (tabuado numa casa de madeira), pavimento térreo 0,02, soalho 0,10, o telhado visto de baixo 0,10 (colmo 0,30), vidro 0,18, porta de madeira 0,08. Mobilada: cama, sofá, cortinas e tapete como 0,5 m² de absorção por m² de pavimento. A fala pede menos de 1,0 s (aula 09). No 3.º exercício, bata uma palma em cada divisão e escute a cauda: uma divisão vazia de pedra e cal soa durante segundos.',
+      'T<sub>60</sub> = 0,161 V / Σ α S (wykład 09), przy 500 Hz. α: wewnętrzna strona ścian zewnętrznych według ściany archetypu (tynk wapienny 0,02, kamień ciosany 0,03, kamień łamany, łupek lub glina 0,04, deski 0,10), ścianki działowe tynkowane (deski w domu drewnianym), podłoga na gruncie 0,02, podłoga drewniana 0,10, dach widziany od spodu 0,10 (strzecha 0,30), szkło 0,18, drzwi drewniane 0,08. Umeblowany: łóżko, sofa, zasłony i dywan jako 0,5 m² chłonności na m² podłogi. Mowa wymaga poniżej 1,0 s (wykład 09). W ćwiczeniu 3 klaśnij raz w każdym pomieszczeniu i posłuchaj wybrzmienia.') }));
   }
   /* the psychrometric chart */
   host.appendChild(section(SY('The climate on the psychrometric chart (Givoni, 1992)', 'O clima na carta psicrométrica (Givoni, 1992)', 'Klimat na wykresie psychrometrycznym (Givoni, 1992)'), 'L.02'));
