@@ -7036,24 +7036,29 @@ function vmCompanion() {
   if (R && R.V && (!R.V.vm || R.V.vm.type !== R.type)) { try { vmRead(); } catch (e) { console.error(e); } }
   const vm = R && R.V && R.V.vm; if (!vm || !vm.vols || !vm.vols.length) return GHOST_CACHE = { key:null, faces:[], blocks:[], city:[] };   // no model: nothing around it either
   const wi = Math.min(R.V.work || 0, vm.vols.length - 1), w = vm.vols[wi];
-  const key = JSON.stringify([vm.vols, vm.els, vm.court, vm.row]) + '|' + wi + '|' + (MASS && MASS.rot);
+  const TG = vmTerr(vm), key = JSON.stringify([vm.vols, vm.els, vm.court, vm.row, TG]) + '|' + wi + '|' + (MASS && MASS.rot) + '|' + (TG ? vmRotNow() : '');
   if (GHOST_CACHE.key === key) return GHOST_CACHE;
   /* the modeller's frame and the study's plan are both the house's own (its main facade toward −y): the study turns the
      whole plan by the facade's azimuth itself, so the rest of the model only moves to the body worked on */
   const tf = p => [p[0] - w.x, p[1] - w.y, p[2]];
   const vs = vmAllVols(vm), mine = v => v._i === wi && !v._r, faces = [], blocks = [];
-  const add = (q, o) => faces.push(Object.assign({ P:q.P.map(tf), fill:q.fill, roof:!!(q.roof || q.top), thin:!!q.thin, host:!!q.host }, o || {}));
-  vmCourtFaces(vm).forEach(q => add(q, { court:true }));
-  vs.forEach(v => { if (mine(v)) return; vmVolFaces(v).forEach(q => add(q, { body:true }));
+  /* on sloping ground each stands on the ground at its own centre: heights here are over the ground under the body worked on */
+  const gW = vmGz(vm, w), up = (P, dz) => !TG ? P : P.map(p => [p[0], p[1], p[2] + (typeof dz === 'function' ? dz(p) : dz)]);
+  const add = (q, o, dz) => faces.push(Object.assign({ P:up(q.P, dz || 0).map(tf), fill:q.fill, roof:!!(q.roof || q.top), thin:!!q.thin, host:!!q.host }, o || {}));
+  vmCourtFaces(vm).forEach(q => add(q, { court:true }, p => vmGroundAt(vm, p[0], p[1]) - gW));
+  vs.forEach(v => { if (mine(v)) return; const dz = TG ? vmGz(vm, v) - gW : 0; vmVolFaces(v).forEach(q => add(q, { body:true }, dz));
     /* its bulk for the sun and the wind: the footprint (a round body as its ring) and the height to the eaves and half the roof */
     const ring = v.kind === 'round' ? Array.from({ length:16 }, (_, i) => [v.x + v.L / 2 * Math.cos(i / 16 * 2 * Math.PI), v.y + v.L / 2 * Math.sin(i / 16 * 2 * Math.PI)])
       : [[v.x - v.L / 2, v.y - v.D / 2], [v.x + v.L / 2, v.y - v.D / 2], [v.x + v.L / 2, v.y + v.D / 2], [v.x - v.L / 2, v.y + v.D / 2]];
     const rise = v.roof && v.roof.type !== 'flat' ? Math.min(v.L, v.D) / 2 * Math.tan((v.roof.th || 0) * Math.PI / 180) / 2 : (v.roof && v.roof.par) || 0;
-    blocks.push({ poly:ring.map(q => tf([q[0], q[1], 0])).map(q => [q[0], q[1]]), h:(v.raise || 0) + vmH(v) + rise, name:v.name, row:!!v._r }); });
-  vmElFaces(vm, vs).forEach(q => { const E = vm.els[q.ei]; if (E && E.t === 'chimney' && (E.vol || 0) === wi) return; if (q.rr > 0) return; add(q, { el:true }); });
+    blocks.push({ poly:ring.map(q => tf([q[0], q[1], 0])).map(q => [q[0], q[1]]), h:dz + (v.raise || 0) + vmH(v) + rise, name:v.name, row:!!v._r }); });
+  vmElFaces(vm, vs).forEach(q => { const E = vm.els[q.ei]; if (E && E.t === 'chimney' && (E.vol || 0) === wi) return; if (q.rr > 0) return;
+    const ov = TG ? vs.find(u => u._i === q.ev && !(u._r || 0)) : null; add(q, { el:true }, ov ? vmGz(vm, ov) - gW : 0); });
   if (vm.court && vm.court.on) { const k = vm.court, x0 = k.x - k.L / 2, x1 = k.x + k.L / 2, y0 = k.y - k.D / 2, y1 = k.y + k.D / 2, sides = { S:[[x0, y0], [x1, y0]], E:[[x1, y0], [x1, y1]], N:[[x1, y1], [x0, y1]], W:[[x0, y1], [x0, y0]] };
     VM_FACES.forEach(f => { if (k.open === f) return; const [p, q] = sides[f], nx = q[1] - p[1], ny = p[0] - q[0], nl = Math.hypot(nx, ny) || 1, t = 0.2;
-      blocks.push({ poly:[p, q, [q[0] + nx / nl * t, q[1] + ny / nl * t], [p[0] + nx / nl * t, p[1] + ny / nl * t]].map(z => tf([z[0], z[1], 0])).map(z => [z[0], z[1]]), h:k.h, wall:true }); }); }
+      blocks.push({ poly:[p, q, [q[0] + nx / nl * t, q[1] + ny / nl * t], [p[0] + nx / nl * t, p[1] + ny / nl * t]].map(z => tf([z[0], z[1], 0])).map(z => [z[0], z[1]]), h:k.h + (TG ? vmGroundAt(vm, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2) - gW : 0), wall:true }); }); }
+  /* the ground itself, a plane through the foot of the body worked on: uphill it stops the low sun, over the plot's 40 m */
+  if (TG) { const [gx, gy] = vmTerrG(TG); blocks.gnd = { gx, gy, run:40 }; }
   return GHOST_CACHE = { key, faces, blocks, city:vmCityFaces(R, vm, tf) };
 }
 function ghostFaces() { return vmCompanion().faces.filter(q => !q.host).map(q => q.P); }
@@ -7061,6 +7066,9 @@ function ghostFaces() { return vmCompanion().faces.filter(q => !q.host).map(q =>
     before it climbs over them? Its run in plan is followed as far as the tallest can still stop it. */
 function prismBlocks(blocks, px, py, pz, dx, dy, dz) {
   if (dz <= 1e-6) return false;
+  /* the sloping ground: a plane, so the ray is under it somewhere within the run only if it is at one of the two ends */
+  const G = blocks.gnd; if (G) { const hr = Math.hypot(dx, dy), t = hr > 1e-9 ? G.run / hr : 0;
+    if (pz < G.gx * px + G.gy * py - 0.05 || (t && pz + dz * t < G.gx * (px + dx * t) + G.gy * (py + dy * t))) return true; }
   const inP = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
   for (const b of blocks) {
     if (pz >= b.h) continue;
@@ -14331,7 +14339,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       const n = s * dn, zz = z + s * dz;
       if (n <= F.d + 1e-9 && zz >= F.z0 - 1e-9 && zz <= F.z1 + 1e-9) return 0;
     }
-    if (els.blocks && els.blocks.length && els.sg) { const sg = els.sg, tx = (sg.b[0] - sg.a[0]) / sg.len, ty = (sg.b[1] - sg.a[1]) / sg.len;
+    if (els.blocks && (els.blocks.length || els.blocks.gnd) && els.sg) { const sg = els.sg, tx = (sg.b[0] - sg.a[0]) / sg.len, ty = (sg.b[1] - sg.a[1]) / sg.len;
       if (prismBlocks(els.blocks, sg.a[0] + tx * t + sg.n[0] * 0.02, sg.a[1] + ty * t + sg.n[1] * 0.02, z, tx * dt + sg.n[0] * dn, ty * dt + sg.n[1] * dn, dz)) return 0; }
     return tr;
   };
@@ -14356,6 +14364,9 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
         E.blocks.forEach(B => B.poly.forEach((q, i) => { const r = B.poly[(i + 1) % B.poly.length]; [q, [(q[0] + r[0]) / 2, (q[1] + r[1]) / 2]].forEach(m => {
           const dx = m[0] - px, dy = m[1] - py, d = Math.hypot(dx, dy); if (d < 0.3) return; const c = (dx * sg.n[0] + dy * sg.n[1]) / d; if (c < 0.5) return;   // within 60° of the normal
           g = Math.max(g, Math.atan2(B.h - zc, d) / RAD); }); })); }
+      /* the sloping ground: its rise in front of the glass, seen over the plot's run, as the obstruction's angle */
+      if (E.blocks && E.blocks.gnd) { const Gd = E.blocks.gnd, tx = (sg.b[0] - sg.a[0]) / sg.len, ty = (sg.b[1] - sg.a[1]) / sg.len, px = sg.a[0] + tx * tc, py = sg.a[1] + ty * tc;
+        const gn = Gd.gx * sg.n[0] + Gd.gy * sg.n[1]; g = Math.max(g, Math.atan2(Gd.gx * px + Gd.gy * py + gn * Gd.run - zc, Gd.run) / RAD); }
       let k = shadeStdFactors(o8, a, bL, bR, g, STATE.site);
       /* a pergola is an overhang that lets part of the beam through — its leaves or mat by season: the factor
          is the open one and the closed one mixed by the share it lets pass in each season */
@@ -14477,7 +14488,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     /* the popular model's other bodies, the row and the courtyard wall shade it too, devices or none */
     const CB = vmCompanion();
     if (!faceUnits(f).some(u => u.on)) return null;
-    const hasDev = !(o.ovD === 0 && o.finD === 0 && !balcOnFace(f) && !eaveOnFace(f) && !canopyOnFace(f) && !CB.blocks.length);
+    const hasDev = !(o.ovD === 0 && o.finD === 0 && !balcOnFace(f) && !eaveOnFace(f) && !canopyOnFace(f) && !CB.blocks.length && !CB.blocks.gnd);
     const key = [f, heating, lat, lon, tz, h0(), JSON.stringify(o), JSON.stringify(RF), JSON.stringify(G), CB.key].join('|');
     if (SHADE_MEMO.has(key)) return SHADE_MEMO.get(key);
     /* the national method: what the devices cut of the cooling season's sun (1 − Fs,v), weighed by how much of the
@@ -28019,9 +28030,17 @@ async function vmReadSlope() {
 /** The plot's ground: a plane through the model's origin, its slope s (rise over run) falling toward the azimuth dir (°, from
     north, clockwise). Null on flat ground. */
 const vmTerr = vm => vm && vm.terr && +vm.terr.s > 0.001 ? vm.terr : null;
+/** The study's orientation (the main facade's azimuth, 180 facing south), read at most every quarter second: the ground's
+    fall is given on the compass, the model drawn in the house's own frame, turned by it. */
+let VM_ROT_T = 0, VM_ROT_V = 180;
+function vmRotNow() { const t = Date.now(); if (t - VM_ROT_T > 250) { VM_ROT_T = t; let r = 180; try { r = modelRot(); } catch (e) { r = 180; } VM_ROT_V = isFinite(r) ? r : 180; } return VM_ROT_V; }
+/** The way the ground falls in the model's frame, degrees clockwise from its +y. */
+const vmTerrAz = T => (+T.dir || 0) - (vmRotNow() - 180);
+/** The ground's rise per metre along the model's x and y. */
+const vmTerrG = T => { const a = vmTerrAz(T) * Math.PI / 180; return [-Math.sin(a) * T.s, -Math.cos(a) * T.s]; };
 function vmGroundAt(vm, x, y) {
   const T = vmTerr(vm); if (!T) return 0;
-  const a = (+T.dir || 0) * Math.PI / 180;
+  const a = vmTerrAz(T) * Math.PI / 180;
   return -(x * Math.sin(a) + y * Math.cos(a)) * T.s;
 }
 /** The ground at a body's centre: its floor stands there plus its level (raise: above zero raised, below it sunk). */
@@ -28371,6 +28390,19 @@ function vmPlanSVG(vm, w, opts) {
       courtH.push('<rect data-court="' + ci + '" x="' + (+q[0] - 6) + '" y="' + (+q[1] - 6) + '" width="12" height="12" fill="#8A8274" stroke="#fff" stroke-width="1.5" style="cursor:nwse-resize"><title>' + VMT('Drag the corner of the yard wall', 'Arraste o canto do muro do pátio') + '</title></rect>'); });
     const g = c.gate; if (g) { const len = g.face === 'S' || g.face === 'N' ? c.L : c.D, u = g.pos * len - g.w / 2, p0 = g.face === 'S' ? P(c.x - c.L / 2 + u, c.y - c.D / 2) : g.face === 'N' ? P(c.x - c.L / 2 + u, c.y + c.D / 2) : g.face === 'E' ? P(c.x + c.L / 2, c.y - c.D / 2 + u + g.w) : P(c.x - c.L / 2, c.y - c.D / 2 + u + g.w);
       o.push('<rect x="' + (+p0[0] - (g.face === 'E' || g.face === 'W' ? 0.3 * s : 0)) + '" y="' + (+p0[1] - (g.face === 'S' || g.face === 'N' ? 0.3 * s : 0)) + '" width="' + ((g.face === 'S' || g.face === 'N' ? g.w : 0.6) * s).toFixed(1) + '" height="' + ((g.face === 'E' || g.face === 'W' ? g.w : 0.6) * s).toFixed(1) + '" fill="#F1EDE3"/>'); } }
+  /* the ground: contour lines under the bodies, the whole metres heavier and named */
+  const TG = vmTerr(vm);
+  if (TG) { const st = vmContourStep(vm, Wm, Hm), [gx, gy] = vmTerrG(TG), xa = X0, xb = X0 + Wm, ya = Y1 - Hm, yb = Y1;
+    const C4 = [[xa, ya], [xb, ya], [xb, yb], [xa, yb]], z4 = C4.map(q => gx * q[0] + gy * q[1]), every = st < 1 ? Math.round(1 / st) : 5, ln = [];
+    for (let k = Math.ceil(Math.min(...z4) / st - 1e-9); k <= Math.floor(Math.max(...z4) / st + 1e-9); k++) { const z = k * st, pts = [];
+      C4.forEach((q, i) => { const r = C4[(i + 1) % 4], za = z4[i], zb = z4[(i + 1) % 4]; if (Math.abs(za - zb) > 1e-9 && (za - z) * (zb - z) <= 0) { const t = (z - za) / (zb - za); pts.push([q[0] + t * (r[0] - q[0]), q[1] + t * (r[1] - q[1])]); } });
+      let A = null, B = null, dm = 0; pts.forEach(a => pts.forEach(b => { const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d > dm) { dm = d; A = a; B = b; } }));
+      if (!A || dm < 0.5) continue;
+      const major = ((k % every) + every) % every === 0, a = P(A[0], A[1]), b = P(B[0], B[1]);
+      ln.push('<line x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] + '" y2="' + b[1] + '" stroke="#B59C72" stroke-width="' + (major ? 1.3 : 0.6) + '"' + (major ? '' : ' stroke-dasharray="4 3"') + '/>');
+      if (major) { const m = P(A[0] + 0.12 * (B[0] - A[0]), A[1] + 0.12 * (B[1] - A[1]));
+        ln.push('<text x="' + m[0] + '" y="' + (+m[1] - 3) + '" font-size="10" font-family="sans-serif" fill="#8C7550" text-anchor="middle" paint-order="stroke" stroke="#FBFAF7" stroke-width="3">' + vmLevel(z, st < 1 ? 1 : 0) + '</text>'); } }
+    o.push('<g pointer-events="none">' + ln.join('') + '</g>'); }
   /* openings go on top of every body, so a wall a neighbour body touches still shows and takes its openings */
   const ops = [];
   vs.forEach(v => {
@@ -28482,11 +28514,30 @@ function vmPlanSVG(vm, w, opts) {
   o.push(...volH);
   /* the chimneys over the rooms, so they can always be picked and dragged */
   o.push(...chimTop);
-  /* north and a scale bar of 5 m */
-  o.push('<g font-family="sans-serif" font-size="11" fill="#3A3530"><path d="M' + (w - 22) + ',30 l7,-18 l7,18 l-7,-5 z" fill="#3A3530"/><text x="' + (w - 15) + '" y="44" text-anchor="middle">N</text>');
+  /* on sloping ground: the ground's level at the corners of the body picked, its floor's level, and the way it falls */
+  if (TG && !opts.noLabels) {
+    const v = vs.find(q => q._i === opts.sel && !q._r);
+    if (v && (opts.fl || 0) === 0) {
+      if (v.kind === 'rect') [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => { const x = v.x + sx * v.L / 2, y = v.y + sy * v.D / 2, q = P(x, y);
+        o.push('<g pointer-events="none" font-family="sans-serif" font-size="10" fill="#6E5A3A"><circle cx="' + q[0] + '" cy="' + q[1] + '" r="2.2" fill="#8C7550"/><text x="' + (+q[0] + sx * 5) + '" y="' + (+q[1] - sy * 6 + (sy < 0 ? 8 : 0)) + '" text-anchor="' + (sx < 0 ? 'end' : 'start') + '" paint-order="stroke" stroke="#FBFAF7" stroke-width="3">' + vmLevel(vmGroundAt(vm, x, y), 2) + '<title>' + VMT("The ground at this corner, against the ground at the model's origin (0.00)", "O terreno neste canto, em relação ao terreno na origem do modelo (0,00)") + '</title></text></g>'); });
+      const q = P(v.x - v.L / 2 + 0.35, v.y + v.D / 2 - 0.35);
+      o.push('<text pointer-events="none" x="' + q[0] + '" y="' + (+q[1] + 9) + '" font-family="sans-serif" font-size="10" fill="#6E5A3A" text-anchor="start" paint-order="stroke" stroke="#FBFAF7" stroke-width="3">' + VMT("floor ", "piso ") + vmLevel(vmGz(vm, v) + (v.raise || 0), 2) + '</text>'); }
+    const fa = vmTerrAz(TG) * Math.PI / 180, ax = w - 40, ay = h - 22, ux = Math.sin(fa) * 14, uy = -Math.cos(fa) * 14;
+    o.push('<g pointer-events="none" font-family="sans-serif" font-size="11" fill="#6E5A3A" stroke="#6E5A3A"><line x1="' + (ax - ux).toFixed(1) + '" y1="' + (ay - uy).toFixed(1) + '" x2="' + (ax + ux).toFixed(1) + '" y2="' + (ay + uy).toFixed(1) + '" stroke-width="1.6"/><circle cx="' + (ax + ux).toFixed(1) + '" cy="' + (ay + uy).toFixed(1) + '" r="3"/><text x="' + (ax - 20) + '" y="' + (ay + 4) + '" text-anchor="end" stroke="none">' + VMT("falls ", "desce ") + fmt(100 * TG.s, TG.s < 0.1 ? 1 : 0) + ' %</text></g>');
+  }
+  /* north and a scale bar of 5 m: true north, the plan drawn in the house's own frame */
+  const nr = ((180 - vmRotNow()) % 360 + 360) % 360;
+  o.push('<g font-family="sans-serif" font-size="11" fill="#3A3530"><g' + (nr > 0.5 && nr < 359.5 ? ' transform="rotate(' + nr.toFixed(1) + ' ' + (w - 15) + ' 26)"' : '') + '><path d="M' + (w - 22) + ',30 l7,-18 l7,18 l-7,-5 z" fill="#3A3530"/><text x="' + (w - 15) + '" y="44" text-anchor="middle">N</text></g>');
   o.push('<rect x="14" y="' + (h - 18) + '" width="' + (5 * s).toFixed(1) + '" height="5" fill="#3A3530"/><text x="14" y="' + (h - 24) + '">5 m</text></g>');
   return { svg:'<svg xmlns="http://www.w3.org/2000/svg" class="vmplan" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">' + o.join('') + '</svg>', s, X0, Y1, w, h };
 }
+/** The contour interval for a plan Wm × Hm metres: the round step that draws at most sixteen lines across it. */
+function vmContourStep(vm, Wm, Hm) {
+  const T = vmTerr(vm); if (!T) return 1; const span = T.s * Math.hypot(Wm, Hm);
+  return [0.1, 0.25, 0.5, 1, 2, 5, 10, 20].find(x => span / x <= 16) || 50;
+}
+/** A level against the model's 0.00: +0.45, −1.20, ±0.00. */
+const vmLevel = (z, d) => (z > 0.5 * Math.pow(10, -d) ? '+' : z < -0.5 * Math.pow(10, -d) ? '−' : '±') + fmt(Math.abs(z), d);
 /** The elevation of a face, seen square-on: walls, openings, the roof's outline. */
 function vmElevSVG(vm, face, w, opts) {
   opts = opts || {};
@@ -29537,6 +29588,7 @@ function buildModeller(host) {
         toast(VMT('Slope read: ', 'Declive lido: ') + fmt(100 * r.s, 1) + ' % → ' + Math.round(r.dir) + '°'); vmChanged(true); }
       catch (e) { toast(VMT('The terrain model did not answer: the slope stays as it is.', 'O modelo do terreno não respondeu: o declive fica como está.')); } } }));
     ed.appendChild(el('p', { class:'hint', text:VMT('Each body stands on the ground at its centre. A slope sets the house against the hill: where the ground falls below the floor its foundation shows, where it rises over the walls, earth. With its floor below zero a body sinks into the ground — wholly, if it goes down by more than its height. Drag the square at the foot of a body, on the elevations, to raise it or sink it.', 'Cada corpo assenta no terreno ao seu centro. Um declive põe a casa contra a encosta: onde o terreno desce abaixo do piso aparece a fundação, onde sobe acima das paredes aparece terra. Com a cota do piso abaixo de zero o corpo enterra-se — todo, se descer mais do que a sua altura. Arraste o quadrado na base de um corpo, nos alçados, para o levantar ou enterrar.') }));
+    if (vmTerr(M)) ed.appendChild(el('p', { class:'hint', text:VMT("The plans show the ground in contour lines, with its level at the corners of the body picked, and the sun of the measuring tabs feels it: the other bodies stand on it, and the ground uphill shades the windows that face it.", "As plantas mostram o terreno em curvas de nível, com a cota nos cantos do corpo escolhido, e o sol dos separadores de medição sente-o: os outros corpos assentam nele, e o terreno a montante faz sombra às janelas voltadas para ele.") }));
     /* courtyard and row */
     ed.appendChild(el('h4', { text:VMT('Courtyard and row', 'Pátio e banda') }));
     const c = M.court, r4 = ed.appendChild(el('div', { class:'vmrow' }));
@@ -29627,7 +29679,7 @@ function buildModeller(host) {
     /* one plan per floor, side by side: each with its openings and its rooms; a click picks the floor new rooms go to */
     planBox.innerHTML = '';
     planBox.style.gridColumn = '1 / -1';
-    planBox.appendChild(el('p', { class:'vmcap', html:VMT('Plans — drag a body, a room or the chimney; click a plan to add rooms to that floor', 'Plantas — arraste um corpo, uma divisão ou a chaminé; clique numa planta para lhe juntar divisões') + VMT(' — drag a wall to push or pull it', ' — arraste uma parede para a empurrar ou puxar') }));
+    planBox.appendChild(el('p', { class:'vmcap', html:VMT('Plans — drag a body, a room or the chimney; click a plan to add rooms to that floor', 'Plantas — arraste um corpo, uma divisão ou a chaminé; clique numa planta para lhe juntar divisões') + (vmTerr(M) ? (cs => VMT(' — the ground in contour lines every ' + cs + ' m', ' — o terreno em curvas de nível de ' + cs + ' em ' + cs + ' m'))(fmt(vmContourStep(M, vmBBox(M)[2] - vmBBox(M)[0] + 5, vmBBox(M)[3] - vmBBox(M)[1] + 5), 2).replace(/[.,]?0+$/, '')) : '') + VMT(' — drag a wall to push or pull it', ' — arraste uma parede para a empurrar ou puxar') }));
     /* open a window or a door straight on a plan: arm it, then click a wall of that floor; drag an opening along its wall, double-click to remove it */
     const tools = planBox.appendChild(el('div', { class:'vmbtns' }));
     if (!vmPlanDrag.esc) { vmPlanDrag.esc = true; document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && VM_ARM) { VM_ARM = null; if (VM_REDRAW) VM_REDRAW(); } }); }
