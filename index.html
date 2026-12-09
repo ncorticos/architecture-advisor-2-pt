@@ -8654,6 +8654,7 @@ function buildEnvironment(host) {
         sub(P); sub(T);
         P.forEach((q, i) => { const j = (i + 1) % P.length; sub([q, P[j], T[j], T[i]]); });
       });
+      try { ctx.filter = 'blur(1px)'; } catch (e) {}
       ctx.fillStyle = 'rgba(20,23,26,' + shadeA.toFixed(3) + ')'; ctx.fill('nonzero');
       ctx.restore();
     }
@@ -8687,8 +8688,9 @@ function buildEnvironment(host) {
     const wallCol = ns => opaque(wallFill(ns ? 0.14 : 0.08, ns ? 0.85 : 1));
     /* where the neighbours shade the design now: its sunlit walls and roof
        sampled every 0.7 m or so, each sample's ray to the sun followed */
-    const blocked = sun.alt > 0.5 && nbAll.length ? nbBlocker(nbAll, sun, FR.half) : null;
     const su = [Math.sin(sun.azi * RAD) * Math.cos(sun.alt * RAD), Math.cos(sun.azi * RAD) * Math.cos(sun.alt * RAD), Math.sin(sun.alt * RAD)];
+    const nbB = sun.alt > 0.5 && nbAll.length ? nbBlocker(nbAll, sun, FR.half) : null, dsB = sun.alt > 0.5 ? designShade(su, ENV.doy) : null;
+    const blocked = nbB || dsB ? (x, y, z) => (nbB && nbB(x, y, z)) || (dsB && dsB(x, y, z)) : null;
     const stat = { sunlit:0, shaded:0 };
     /* the balconies set on Site: slabs and parapets among the faces, loggias after their wall */
     const BSe = balcScene(G), wQ = q => { const w = toW(q[0], q[1]); return [w[0], w[1], q[2]]; };
@@ -8703,7 +8705,7 @@ function buildEnvironment(host) {
       if (blocked && n[0] * su[0] + n[1] * su[1] > 0.02) {
         const prof = wl.prof, zMax = Math.max.apply(null, prof.map(q => q[1]));
         const zAt = u => { for (let i = 1; i < prof.length; i++) if (u <= prof[i][0] + 1e-9) { const a = prof[i - 1], b = prof[i], d = b[0] - a[0]; return d > 1e-9 ? a[1] + (b[1] - a[1]) * (u - a[0]) / d : Math.max(a[1], b[1]); } return prof[prof.length - 1][1]; };
-        const nu = clamp(Math.ceil(sg.len / 0.7), 2, 32), nz = clamp(Math.ceil(zMax / 0.7), 2, 16), du = sg.len / nu, dz = zMax / nz;
+        const nu = clamp(Math.ceil(sg.len / 0.35), 2, 72), nz = clamp(Math.ceil(zMax / 0.35), 2, 36), du = sg.len / nu, dz = zMax / nz;
         cells = [];
         for (let i = 0; i < nu; i++) for (let j = 0; j < nz; j++) {
           const uc = (i + 0.5) * du, zc = (j + 0.5) * dz;
@@ -8731,7 +8733,7 @@ function buildEnvironment(host) {
       if (blocked && nh[0] * su[0] + nh[1] * su[1] + su[2] > 0.02) {
         const sec = Math.hypot(1, f.t * Math.hypot(f.a, f.b)), xs = pc.poly.map(q => q[0]), ys = pc.poly.map(q => q[1]);
         const x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys), wx0 = Math.max.apply(null, xs) - x0, wy0 = Math.max.apply(null, ys) - y0;
-        const nx = clamp(Math.ceil(wx0 / 0.7), 1, 40), ny = clamp(Math.ceil(wy0 / 0.7), 1, 40), dx = wx0 / nx, dy = wy0 / ny;
+        const nx = clamp(Math.ceil(wx0 / 0.35), 1, 80), ny = clamp(Math.ceil(wy0 / 0.35), 1, 80), dx = wx0 / nx, dy = wy0 / ny;
         cells = [];
         for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
           const xc = x0 + (i + 0.5) * dx, yc = y0 + (j + 0.5) * dy;
@@ -8782,18 +8784,14 @@ function buildEnvironment(host) {
         if (f2.nb.ghost) { ctx.fillStyle = 'rgba(251,251,249,.62)'; ctx.fill(); }   // see-through, over what it hid
         stroke(ctx, f2.nb.ghost ? 'rgba(110,118,128,.85)' : '#8d949c', 0.8, f2.top && f2.nb.how === 'assumed' ? [3, 2] : null); ctx.stroke(); return;   // dashed: height assumed
       }
-      if (f2.wins) f2.wins.forEach(q4 => { path3(q4); ctx.fillStyle = 'rgba(219,234,254,.92)'; ctx.fill(); stroke(ctx, '#2563EB', 1.1); ctx.stroke(); });
-      if (f2.cells && f2.cells.length) {
-        ctx.save(); path3(f2.pts); ctx.clip();
-        ctx.beginPath();
-        f2.cells.forEach(q4 => { q4.forEach((q, i) => { const p2 = pt(q[0], q[1], q[2]); i ? ctx.lineTo(p2[0], p2[1]) : ctx.moveTo(p2[0], p2[1]); }); ctx.closePath(); });
-        ctx.fillStyle = 'rgba(20,23,26,' + shadeA.toFixed(3) + ')'; ctx.fill('nonzero');
-        ctx.restore();
-      }
+      if (f2.wins) f2.wins.forEach(q4 => { path3(q4); ctx.fillStyle = 'rgba(219,234,254,.92)'; ctx.fill(); stroke(ctx, '#2563EB', 0.8); ctx.stroke(); });
+      if (f2.cells && f2.cells.length)
+        softShade(ctx, () => path3(f2.pts), () => { ctx.beginPath();
+          f2.cells.forEach(q4 => { q4.forEach((q, i) => { const p2 = pt(q[0], q[1], q[2]); i ? ctx.lineTo(p2[0], p2[1]) : ctx.moveTo(p2[0], p2[1]); }); ctx.closePath(); }); }, shadeA);
       path3(f2.pts);
       if (f2.pc) {
         stroke(ctx, f2.fill, 1); ctx.stroke();
-        stroke(ctx, CH.ink, 1.3);
+        stroke(ctx, CH.ink, 0.9);
         f2.pc.edges.forEach(e2 => {
           const wa = toW(e2[0][0], e2[0][1]), wb = toW(e2[1][0], e2[1][1]);
           const a = pt(wa[0], wa[1], M.zOf(f2.pc.f, e2[0][0], e2[0][1])), c = pt(wb[0], wb[1], M.zOf(f2.pc.f, e2[1][0], e2[1][1]));
@@ -8802,8 +8800,8 @@ function buildEnvironment(host) {
         paintRoofWins(ctx, RWS, f2.pc, (x, y, z) => { const w = toW(x, y); return pt(w[0], w[1], z); });
         return;
       }
-      stroke(ctx, CH.ink, 1.2); ctx.stroke();
-      if (f2.wins) f2.wins.forEach(q4 => { path3(q4); stroke(ctx, '#2563EB', 1.1); ctx.stroke(); });
+      stroke(ctx, CH.ink, 0.85); ctx.stroke();
+      if (f2.wins) f2.wins.forEach(q4 => { path3(q4); stroke(ctx, '#2563EB', 0.8); ctx.stroke(); });
       if (f2.sg) balcHoles(ctx, BSe.holes.get(f2.sg), P3e, dep3e, sees3e);
     });
 
@@ -14641,6 +14639,30 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
          colour, and the shading devices standing off the walls. */
       const items = [], wins = Mod().pl.segs.map(sg => ({ sg, w:segWindow(sg, G) })).filter(o => o.w).concat(stepWinList(Mm, h0(), RF));
       const wallCol = ns => opaque(wallFill(ns ? 0.14 : 0.08, ns ? 0.85 : 1));
+      /* the sun at the clock's hour (Environmental's day and hour): the shade the overhangs, fins, canopies, balconies and
+         the house itself cast on its walls and roof, in cells of 0.35 m, painted soft */
+      const OSH = (() => { const sp = sunPos(ENV.doy, ENV.h, STATE.site.lat, STATE.site.lon, STATE.site.lon / 15); if (!(sp.alt > 0.5)) return null;
+        const su = [Math.sin(sp.azi * RAD) * Math.cos(sp.alt * RAD), Math.cos(sp.azi * RAD) * Math.cos(sp.alt * RAD), Math.sin(sp.alt * RAD)];
+        const b = (G.rot - 180) * RAD, cb = Math.cos(b), sb = Math.sin(b), W = (x, y) => [x * cb + y * sb, -x * sb + y * cb];
+        let test = null; try { test = designShade(su, ENV.doy); } catch (e) { return null; }
+        const lit = (nx, ny, nz) => { const w = W(nx, ny); return w[0] * su[0] + w[1] * su[1] + nz * su[2] > 0.02; };
+        const dark = (x, y, z) => { const w = W(x, y); return test(w[0], w[1], z); };
+        return { lit, dark, alpha:0.38 }; })();
+      const oshCells = it => {
+        if (!OSH) return null; const out = [];
+        if (it.sg && it.wl) { const sg = it.sg, prof = it.wl.prof; if (!OSH.lit(sg.n[0], sg.n[1], 0)) return null;
+          const z0 = raiseBottom(G), zMax = Math.max.apply(null, prof.map(q => q[1]));
+          const zAt = u => { for (let i = 1; i < prof.length; i++) if (u <= prof[i][0] + 1e-9) { const a = prof[i - 1], c = prof[i], d = c[0] - a[0]; return d > 1e-9 ? a[1] + (c[1] - a[1]) * (u - a[0]) / d : Math.max(a[1], c[1]); } return prof[prof.length - 1][1]; };
+          const nu = clamp(Math.ceil(sg.len / 0.35), 2, 72), nz = clamp(Math.ceil((zMax - z0) / 0.35), 2, 36), du = sg.len / nu, dz = (zMax - z0) / nz;
+          for (let i = 0; i < nu; i++) for (let j = 0; j < nz; j++) { const uc = (i + 0.5) * du, zc = z0 + (j + 0.5) * dz; if (zc > zAt(uc)) continue;
+            const q = onWall(sg, uc, zc); if (OSH.dark(q[0] + sg.n[0] * 0.05, q[1] + sg.n[1] * 0.05, zc))
+              out.push([onWall(sg, i * du, z0 + j * dz), onWall(sg, (i + 1) * du, z0 + j * dz), onWall(sg, (i + 1) * du, z0 + (j + 1) * dz), onWall(sg, i * du, z0 + (j + 1) * dz)]); } }
+        else if (it.pc) { const f = it.pc.f, poly = it.pc.poly; if (!OSH.lit(-f.t * f.a, -f.t * f.b, 1)) return null;
+          const xs = poly.map(q => q[0]), ys = poly.map(q => q[1]), x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys), wx = Math.max.apply(null, xs) - x0, wy = Math.max.apply(null, ys) - y0;
+          const nx = clamp(Math.ceil(wx / 0.35), 1, 80), ny = clamp(Math.ceil(wy / 0.35), 1, 80), dx = wx / nx, dy = wy / ny, R = (x, y) => [x, y, Mm.zOf(f, x, y)];
+          for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const xc = x0 + (i + 0.5) * dx, yc = y0 + (j + 0.5) * dy; if (!inPoly(xc, yc, poly)) continue;
+            if (OSH.dark(xc, yc, Mm.zOf(f, xc, yc) + 0.05)) out.push([R(x0 + i * dx, y0 + j * dy), R(x0 + (i + 1) * dx, y0 + j * dy), R(x0 + (i + 1) * dx, y0 + (j + 1) * dy), R(x0 + i * dx, y0 + (j + 1) * dy)]); } }
+        return out.length ? out : null; };
       /* the balconies set on Site: slabs and parapets among the faces, loggias after their wall */
       const BS = balcScene(G), P3 = q => proj(q[0], q[1], q[2]), dep3 = q => camDepth(A, q[0], q[1], q[2]), sees3 = n => camSees(A, n[0], n[1], n[2]);
       BS.solids.forEach(sl => { if (sl.kind === 'par' || sees3(sl.n)) items.push({ pts:sl.pts, balc:sl }); });
@@ -14649,7 +14671,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
         const sg = wl.sg;
         if (!segSeen(sg)) return;
         const wpts = [onWall(sg, 0, raiseBottom(G)), onWall(sg, sg.len, raiseBottom(G))].concat(wl.prof.slice().reverse().map(q => onWall(sg, q[0], q[1])));
-        items.push({ pts:wpts, fill:wallCol(sg.n[1] !== 0), sg });
+        items.push({ pts:wpts, fill:wallCol(sg.n[1] !== 0), sg, wl });
         /* devices ride their own wall: a fin at the far jamb no longer
            sorts behind the wall's middle and disappears under the glass */
         const wD = wpts.reduce((s, q) => s + camDepth(A, q[0], q[1], q[2]), 0) / wpts.length;
@@ -14711,13 +14733,16 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
         }
         pathOf(it.pts);
         ctx.fillStyle = it.fill; ctx.fill();
+        const shC = oshCells(it);
+        if (shC && it.pc) { softShade(ctx, () => pathOf(it.pts), () => { ctx.beginPath(); shC.forEach(q4 => { q4.forEach((q, i) => { const p2 = proj(q[0], q[1], q[2]); i ? ctx.lineTo(p2[0], p2[1]) : ctx.moveTo(p2[0], p2[1]); }); ctx.closePath(); }); }, OSH.alpha);
+          pathOf(it.pts); }
         if (it.pc) {
           stroke(ctx, it.fill, 1); ctx.stroke();
-          stroke(ctx, CH.ink, 1.5);
+          stroke(ctx, CH.ink, 1);
           it.pc.edges.forEach(e => { const a = proj(e[0][0], e[0][1], Mm.zOf(it.pc.f, e[0][0], e[0][1])), b = proj(e[1][0], e[1][1], Mm.zOf(it.pc.f, e[1][0], e[1][1])); seg(ctx, a[0], a[1], b[0], b[1]); });
           return;
         }
-        stroke(ctx, CH.ink, 1.4); ctx.stroke();
+        stroke(ctx, CH.ink, 0.95); ctx.stroke();
         const wn = it.sg && wins.find(o => o.sg === it.sg);
         if (wn) {
           const act = wn.w.f === curFace;
@@ -14740,6 +14765,9 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
             seg(ctx, m01[0], m01[1], m32[0], m32[1]); seg(ctx, m03[0], m03[1], m12[0], m12[1]);
           });
         }
+        /* the wall's shade over its glass too, the outline again over it */
+        if (shC && !it.pc) { softShade(ctx, () => pathOf(it.pts), () => { ctx.beginPath(); shC.forEach(q4 => { q4.forEach((q, i) => { const p2 = proj(q[0], q[1], q[2]); i ? ctx.lineTo(p2[0], p2[1]) : ctx.moveTo(p2[0], p2[1]); }); ctx.closePath(); }); }, OSH.alpha);
+          pathOf(it.pts); stroke(ctx, CH.ink, 0.95); ctx.stroke(); }
         if (it.sg) balcHoles(ctx, BS.holes.get(it.sg), P3, dep3, sees3);
       });
       /* windows and devices on the walls turned away draw dashed at their
@@ -25197,12 +25225,12 @@ const TAB_SHORT = { 'Draw the model':{ en:'Draw', pt:'Desenhar' }, 'Plan and mas
   'Openings and Shadowing':{ en:'Openings', pt:'Aberturas' }, 'Solar radiation':{ en:'Radiation', pt:'Radiação' }, 'Outdoor temperature':{ en:'Temperature', pt:'Temperatura' },
   'Daylight':{ en:'Daylight', pt:'Luz' }, 'Materials and image':{ en:'Materials', pt:'Materiais' } };
 const tabShort = tab => { const q = TAB_SHORT[tab.label]; return q ? (q[LANG] || q.en) : t(tab.label); };
-/** The Estúdio's four steps over the pages: Place, House, Draw, Analyse. Each page has one home step, where its own tab
+/** The Estúdio's four steps over the pages: House, Place, Draw, Analyse. Each page has one home step, where its own tab
     (#tab-key) stands; Environmental and Ventilation also open from Analyse, as the Sun and Wind lenses. */
 const STEP_DEFS = [
-  { key:'place', label:{ en:'Place', pt:'Lugar' }, tip:{ en:'The place and its climate, the surroundings and the ground', pt:'O lugar e o seu clima, o entorno e o terreno' }, items:[{ page:'environment' }] },
   { key:'house', label:{ en:'House', pt:'Casa' }, tip:{ en:'The house to start from: the archetype of the place, or Olgyay’s simple mass', pt:'A casa de partida: o arquétipo do lugar, ou a massa simples de Olgyay' },
     items:[{ page:'archetype' }, { page:'site', olgyay:true }] },
+  { key:'place', label:{ en:'Place', pt:'Lugar' }, tip:{ en:'The place and its climate, the surroundings and the ground', pt:'O lugar e o seu clima, o entorno e o terreno' }, items:[{ page:'environment' }] },
   { key:'draw', label:{ en:'Draw', pt:'Desenhar' }, tip:{ en:'Draw the house: the model, the plan, the roof, the openings, the outdoors and the materials', pt:'Desenhar a casa: o modelo, a planta, a cobertura, os vãos, o exterior e os materiais' },
     items:[{ page:'modeller', label:{ en:'Model', pt:'Modelo' } }, { page:'site', popular:true }, { page:'roof' }, { page:'openings' }, { page:'ventilation', label:{ en:'Outdoors', pt:'Exterior' } }, { page:'visualization' }] },
   { key:'analyse', label:{ en:'Analyse', pt:'Analisar' }, tip:{ en:'The analyses on the model: sun, wind, radiation, temperature, light and noise', pt:'As análises sobre o modelo: sol, vento, radiação, temperatura, luz e ruído' },
@@ -28210,6 +28238,19 @@ const VM_C30 = Math.cos(Math.PI / 6);
 const vmIso = p => { const e = VM_EL * Math.PI / 180, k = 1 / Math.cos(35.26 * Math.PI / 180);
   return [(p[0] + p[1]) * VM_C30, ((p[0] - p[1]) / Math.SQRT2 * Math.sin(e) - p[2] * Math.cos(e)) * k]; };
 const vmPts = P => P.map(p => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(' ');
+/** A drag over a box of drawings turns them (sideways) and raises or lowers the eye (up and down), as on the model's own
+    view: redraw paints them again at VM_AZ, VM_EL; after, the rest of the page follows. */
+function vmOrbit(box, redraw, after) {
+  let o = null; box.style.cursor = 'grab'; box.style.touchAction = 'none';
+  box.addEventListener('pointerdown', ev => { if (ev.button !== 0 || (ev.target.closest && ev.target.closest('button,input,a,select'))) return;
+    o = { x:ev.clientX, y:ev.clientY, a:VM_AZ, e:VM_EL }; try { box.setPointerCapture(ev.pointerId); } catch (e) {} });
+  box.addEventListener('pointermove', ev => { if (!o) return;
+    const a = Math.round(o.a + (ev.clientX - o.x) * 0.5), e = Math.max(5, Math.min(90, Math.round(o.e + (ev.clientY - o.y) * 0.4)));
+    if (a === VM_AZ && e === Math.round(VM_EL)) return;
+    VM_AZ = ((a % 360) + 360) % 360; if (e !== Math.round(VM_EL)) { VM_EL = e; vmSetView(); } redraw(); });
+  const end = () => { if (!o) return; o = null; if (after) after(); };
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+}
 /** The model in isometric, as an SVG string. */
 function vmIsoSVG(vm, w, opts) {
   opts = opts || {};
@@ -28904,7 +28945,7 @@ function vmVariantsBox(R, M, ref, cur, open, redraw) {
   const thumbs = el('div', { style:'display:grid;grid-template-columns:repeat(' + cols.length + ',minmax(130px,1fr));gap:8px;margin:8px 0;overflow-x:auto' });
   cols.forEach(c => { const card = thumbs.appendChild(el('div', { class:'vmview', style:'padding:4px' }));
     card.appendChild(el('p', { class:'vmcap', html:c.h + (c.i !== undefined && V[c.i].at ? ' <span style="opacity:.6">· ' + vmEsc(V[c.i].at) + '</span>' : '') }));
-    card.appendChild(el('div', { html:vmIsoSVG(c.vm, 220) }));
+    c.box = card.appendChild(el('div', { html:vmIsoSVG(c.vm, 220) }));
     if (c.i !== undefined) { const b = card.appendChild(el('div', { style:'display:flex;gap:4px;flex-wrap:wrap' }));
       b.appendChild(el('button', { type:'button', class:'btn small', text:VMT('Open', 'Abrir'), title:VMT('Replace the model now with this variant', 'Substituir o modelo atual por esta variante'),
         onclick:() => { if (!confirm(VMT('Replace the model now with «', 'Substituir o modelo atual por «') + V[c.i].name + '»?')) return; open({ vm:vmClone(V[c.i].vm), rooms:vmClone(V[c.i].rooms || []) }); } }));
@@ -28912,6 +28953,7 @@ function vmVariantsBox(R, M, ref, cur, open, redraw) {
       b.appendChild(el('button', { type:'button', class:'btn small', text:'✕', title:VMT('Delete this variant', 'Apagar esta variante'), onclick:() => { if (confirm(VMT('Delete «', 'Apagar «') + V[c.i].name + '»?')) { V.splice(c.i, 1); redraw(); } } })); }
   });
   box.appendChild(thumbs);
+  vmOrbit(thumbs, () => cols.forEach(c => { if (c.box) c.box.innerHTML = vmIsoSVG(c.vm, 220); }));
   /* the rows: the archetype checks, then the measures, each version in its column */
   const order = [], cell = {};
   cols.forEach((c, j) => vmCompare(ref, c.vm).forEach(r => { if (!(r.label in cell)) { cell[r.label] = []; order.push(r.label); } cell[r.label][j] = c.arch ? String(r.b) : r.b + ' ' + (r.ok ? '<span class="vmok">✓</span>' : '<span class="vmno">✗</span>'); }));
@@ -29958,8 +30000,10 @@ function buildModeller(host) {
     const rows = vmCompare(ref, M), ok = rows.filter(r => r.ok).length;
     metBox.appendChild(section(VMT('Your model against the archetype', 'O seu modelo contra o arquétipo'), ok + ' / ' + rows.length));
     const cmp = el('div', { class:'vmviews2' });
-    cmp.appendChild(el('div', { class:'vmview', html:'<p class="vmcap">' + VMT('Archetype', 'Arquétipo') + ' — ' + VL(R.T.name) + '</p>' + vmIsoSVG(ref, 420) }));
-    cmp.appendChild(el('div', { class:'vmview', html:'<p class="vmcap">' + VMT('Yours', 'O seu') + '</p>' + vmIsoSVG(M, 420) }));
+    const cA = cmp.appendChild(el('div', { class:'vmview', html:'<p class="vmcap">' + VMT('Archetype', 'Arquétipo') + ' — ' + VL(R.T.name) + '</p>' + vmIsoSVG(ref, 420) }));
+    const cB = cmp.appendChild(el('div', { class:'vmview', html:'<p class="vmcap">' + VMT('Yours', 'O seu') + '</p>' + vmIsoSVG(M, 420) }));
+    cmp.title = VMT('Drag to turn both; up and down raises or lowers the eye', 'Arraste para rodar os dois; para cima e para baixo sobe ou desce o olhar');
+    vmOrbit(cmp, () => { [[cA, ref], [cB, M]].forEach(([c, m]) => { const o = c.querySelector('svg'); if (o) o.outerHTML = vmIsoSVG(m, 420); }); }, () => { try { drawViews(); } catch (e) {} });
     metBox.appendChild(cmp);
     metBox.appendChild(dataTable([VMT('Feature', 'Característica'), VMT('Archetype', 'Arquétipo'), VMT('Yours', 'O seu'), ''], rows.map(r => [r.label, r.a, r.b, r.ok ? '<span class="vmok">✓</span>' : '<span class="vmno">✗</span>']), [0]));
     /* variants: the student's versions, kept with the study and compared column by column */
@@ -31809,6 +31853,26 @@ function sfOccOf(F0) {
     return { f, n, d, u, v, P2:f.pts.map(q => [q[u], q[v]]), bb };
   });
   return { faces, prisms:F0.prisms || [] };
+}
+/** The design's shade as the Sun and Openings views draw it: its walls and roof planes, the overhangs, fins, canopies,
+    balconies and other bodies — kept while the design stands still. */
+const DSH = { key:null, occ:null };
+function designOcc() {
+  const k = JSON.stringify([MASS, ROOF, OPEN, SCENE.walls, SCENE.veg, vmCompanion().key]);
+  if (DSH.key !== k) { DSH.key = k; DSH.occ = sfOccOf(sfFaces()); }
+  return DSH.occ;
+}
+/** A test for a world point (x east, y north, z up, from the plot): is it in the design's shade, the sun along su? */
+function designShade(su, doy) {
+  const occ = designOcc();
+  return (x, y, z) => { const kE = SF_ENV, kO = SF_OCC; SF_ENV = null; SF_OCC = occ;
+    try { return sfSeesSun([x, y, z], su, undefined, false, doy) < 0.5; } finally { SF_ENV = kE; SF_OCC = kO; } };
+}
+/** Shadow cells painted soft: one path, its edge blurred a little, inside the face. */
+function softShade(ctx, clipPath, cellsPath, alpha) {
+  ctx.save(); clipPath(); ctx.clip(); cellsPath();
+  try { ctx.filter = 'blur(0.7px)'; } catch (e) {}
+  ctx.fillStyle = 'rgba(20,23,26,' + alpha.toFixed(3) + ')'; ctx.fill('nonzero'); ctx.restore();
 }
 /** Does the ray from p toward the sun s meet one of the design's faces (not skip, the one it leaves)? */
 function sfHitFaces(p, s, occ, skip) {
