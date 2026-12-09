@@ -34525,9 +34525,34 @@ function synRooms(X) {
     }
     const single = Object.keys(byF).length === 1, lim = single && depth ? depth / LW + depth / head : null;
     const ac = synSabine(v, q, h, outer, wins.reduce((s, w) => s + w.area, 0), doors.reduce((s, d) => s + d, 0));
-    out.push(Object.assign({ q, v, outer, name:VL(q.n), fl:q.fl, area:q.w * q.d, glass:Wg, avg, aim:synRoomAim(q), prof, depth, lim, single, main:mf || null }, ac));
+    out.push(Object.assign({ q, v, outer, name:VL(q.n), fl:q.fl, area:q.w * q.d, glass:Wg, avg, aim:synRoomAim(q), prof, depth, lim, single, main:mf || null, glassBy:byF }, ac));
   });
   return out;
+}
+/* ---- thermal zones by hour of use (L.04, option 07; Moita, 2010, p. 44): each room on the side the sun is on when it
+   is used — living to the south, bedrooms and the kitchen to the morning sun, stores, stairs and the entrance to the
+   north as the buffer; a room with no outer wall is the intermediate zone. Faces read by their compass bearing, the
+   model's S face turned to the study's orientation; a room is judged by its glazed walls, or its outer walls if blind. */
+const SY_ZN = {
+  live:{ k:['SE', 'S', 'SW'], l:['day and evening — living', 'dia e fim de tarde — estar', 'dzień i wieczór — pobyt'] },
+  sleep:{ k:['E', 'SE', 'S'], l:['night and waking — sleeping', 'noite e despertar — dormir', 'noc i przebudzenie — sen'] },
+  cook:{ k:['N', 'NE', 'E', 'SE'], l:['morning and midday — cooking', 'manhã e meio-dia — cozinhar', 'rano i południe — gotowanie'] },
+  buffer:{ k:['NW', 'N', 'NE'], l:['passing and storing — buffer', 'passagem e arrumos — tampão', 'przejście i składowanie — bufor'] } };
+const SY_ZNC = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const synZnLab = k => SY(k, k.replace('W', 'O'), ({ N:'Pn', NE:'Pn-Wsch', E:'Wsch', SE:'Pd-Wsch', S:'Pd', SW:'Pd-Zach', W:'Zach', NW:'Pn-Zach' })[k]);
+const synZnUse = n => /entrance|corridor|hall \(sie|sień|store|komora|pantry|spiżar|byre|obora|corte|loft|strych|cellar|adega|palheiro|garage|shop|bath|wc\b|laundry|stair|storage|arrumo/i.test(n) ? 'buffer'
+  : /kitchen|cozinha|kuchnia/i.test(n) ? 'cook' : /bed|chamber|alkierz|alcov|quarto|sypialn/i.test(n) ? 'sleep' : 'live';
+function synZones(rooms) {
+  let rot = 180; try { rot = modelRot(); } catch (e) { }
+  const sec = f => SY_ZNC[Math.round(sideAzAt(rot, f) / 45) % 8];
+  const rows = (rooms || []).map(r => {
+    const use = synZnUse((r.q.n && r.q.n.en) || r.name), outer = VM_FACES.filter(f => r.outer && r.outer[f]);
+    const glazed = outer.filter(f => (r.glassBy || {})[f] > 0), faces = (glazed.length ? glazed : outer).map(sec);
+    const ok = use === 'buffer' ? (!outer.length || outer.map(sec).some(s => SY_ZN.buffer.k.includes(s)))
+      : faces.some(s => SY_ZN[use].k.includes(s));
+    return { name:r.name, fl:r.fl, use, faces, blind:!glazed.length, ok };
+  });
+  return { rows, k:rows.filter(z => z.ok).length, n:rows.length };
 }
 function synRead() {
   const X = vmRead(); if (!X) return null;
@@ -34555,6 +34580,7 @@ function synData(X) {
   if (out.G.M) { const w = out.G.M.slice().sort((a, b) => b.Tm - a.Tm).slice(0, 3); out.drSummer = w.reduce((a, o) => a + o.dr, 0) / 3;
     out.gv = out.G.M.map(synGivoni); }
   try { out.rooms = synRooms(X); } catch (e) { console.error(e); out.rooms = []; }
+  try { out.zn = synZones(out.rooms); } catch (e) { console.error(e); out.zn = null; }
   try { out.it = synInertia(X, out.rooms); } catch (e) { console.error(e); out.it = null; }
   try { out.ut = synUtci(out.G); } catch (e) { console.error(e); out.ut = null; }
   try { out.plmv = typeof SY_PL !== 'undefined' && SY_PL ? synPLmoves(X, out) : null; } catch (e) { console.error(e); out.plmv = null; }
@@ -34592,6 +34618,8 @@ function synChecks(D) {
   rows.push(['L.04', SY('Heavy mass pays above a 6 K daily swing (three warmest months)', 'A massa pesada compensa acima de 6 K de amplitude diária (três meses mais quentes)', 'Duża masa opłaca się powyżej 6 K dobowej amplitudy (trzy najcieplejsze miesiące)'),
     D.drSummer == null ? SY('needs the ERA5 climate (online)', 'precisa do clima ERA5 (em linha)', 'wymaga klimatu ERA5 (online)') : fmt(D.drSummer, 1) + ' K · ' + SY('walls', 'paredes', 'ściany') + ' ' + f0(D.mt.massW) + ' kg/m²',
     D.drSummer == null ? null : D.drSummer >= 6 ? D.mt.massW >= 300 : null]);
+  if (D.zn && D.zn.n) rows.push(['L.04', SY('Rooms set against the sun by the hour they are used (Moita, 2010)', 'Divisões viradas ao sol da hora em que se usam (Moita, 2010)', 'Pomieszczenia zwrócone do słońca pory, w której się ich używa (Moita, 2010)'),
+    D.zn.k + ' / ' + D.zn.n, D.zn.k === D.zn.n]);
   if (D.Z) { const zs = SCE_STRAT[D.Z.key], strong = /V3|I3/.test(D.Z.key);
     rows.push(['L.03', SY('Climatic zone and the inertia it asks (Gonçalves & Graça, 2004)', 'Zona climática e a inércia que pede (Gonçalves & Graça, 2004)', 'Strefa klimatyczna i bezwładność, jakiej wymaga'),
       D.Z.key.replace('V', '-V') + ' · ' + (D.it ? 'It ' + f0(D.it.It) + ' kg/m², ' + syIt(D.it.cls) : SY('walls', 'paredes', 'ściany') + ' ' + f0(D.mt.massW) + ' kg/m²') + (strong ? ' · ' + SY('strong inertia asked', 'pede inércia forte', 'wymagana duża bezwładność') : ''), strong ? (D.it ? D.it.cls === 'strong' : D.mt.massW >= 300) : null]); }
@@ -34615,6 +34643,7 @@ function synDraft(D, X) {
     (v >= 70 ? S : v < 50 ? W : []).push(lab(k) + ' — ' + SY('index', 'índice', 'indeks') + ' ' + v + '/100'); });
   synChecks(D).forEach(r => { if (r[4] === true) S.push(r[0] + ' · ' + r[1] + ': ' + r[2].replace(/<[^>]+>/g, '')); else if (r[4] === false) W.push(r[0] + ' · ' + r[1] + ': ' + r[2].replace(/<[^>]+>/g, '')); });
   (D.rooms || []).filter(r => r.vol > 0 && r.Tf >= 1).forEach(r => W.push('L.09 · ' + r.name + ' (' + SY('floor', 'piso', 'kond.') + ' ' + r.fl + '): T60 ' + fmt(r.Tf, 2) + ' s ' + SY('furnished', 'mobilada', 'umeblowany') + ' ≥ ' + fmt(1, 1) + ' s'));
+  ((D.zn && D.zn.rows) || []).filter(z => !z.ok).forEach(z => W.push('L.04 · ' + z.name + ' (' + SY('floor', 'piso', 'kond.') + ' ' + z.fl + '): ' + VL({ en:SY_ZN[z.use].l[0], pt:SY_ZN[z.use].l[(typeof SY_PL !== 'undefined' && SY_PL) ? 2 : 1] }) + ', ' + (z.faces.length ? z.faces.map(synZnLab).join(' · ') : SY('no outer wall', 'sem parede exterior', 'bez ściany zewnętrznej'))));
   (D.rooms || []).filter(r => r.aim != null && r.avg < r.aim).forEach(r => W.push('L.08 · ' + r.name + ' (' + SY('floor', 'piso', 'kond.') + ' ' + r.fl + '): ' + SY('DF', 'FLD', 'DF') + ' ' + fmt(r.avg, 2) + ' % < ' + fmt(r.aim, 1) + ' %'));
   if (D.mt.massW >= 300) S.push(SY('Heavy walls', 'Paredes pesadas', 'Ciężkie ściany') + ' (' + fmt(D.mt.massW, 0) + ' kg/m²) — ' + SY('they carry the heat of the day into the night', 'levam o calor do dia para a noite', 'przenoszą ciepło dnia na noc'));
   if (D.yield > 0) O.push(SY('Rain on the roof', 'Chuva na cobertura', 'Deszcz na dachu') + ': ' + fmt(D.yield, 0) + ' m³/' + SY('year', 'ano', 'rok') + ' (' + fmt(D.P, 0) + ' mm)');
@@ -34639,6 +34668,7 @@ function synDraft(D, X) {
     ['heat', 'cool', 'dehum'].forEach(k => { const w = when(k); if (w.length) T.push('Givoni · ' + gvLab(k) + ': ' + w.join(', ')); });
     ['solar', 'vent', 'mass', 'massnv', 'evap'].forEach(k => { const w = when(k); if (w.length) E.push(gvLab(k) + ' (' + w.join(', ') + ')'); }); }
   if (D.Z && SCE_STRAT[D.Z.key]) { const z = SCE_STRAT[D.Z.key]; E.push(SY('Winter', 'Inverno', 'Zima') + ': ' + VL(z.w[0]) + ' ' + VL(z.w[1])); E.push(SY('Summer', 'Verão', 'Lato') + ': ' + VL(z.s[0]) + ' ' + VL(z.s[1])); }
+  if (D.zn && D.zn.k < D.zn.n) E.push('L.04 · ' + SY('Turn the plan round the compass by hour of use: living to the south, bedrooms and the kitchen to the morning sun, stores, stairs and the entrance to the north and the wind as the buffer', 'Rodar a planta pela bússola conforme a hora de uso: estar a sul, quartos e cozinha ao sol da manhã, arrumos, escadas e entrada a norte e ao vento, como tampão', 'Ułożyć rzut według pory użytkowania: pokój dzienny na południe, sypialnie i kuchnię do porannego słońca, schowki, schody i wejście na północ i od wiatru, jako bufor'));
   (D.plmv || []).filter(r => !r[2]).forEach(r => E.push((r[0] === 'warsaw' ? 'L.05 · ' : 'L.03 · ') + syMv(r[0], 2)));
   W.forEach(w => { if (/L\.08/.test(w)) E.push(SY('Open the darker rooms to the sky: more glass on the facade that the sun does not overheat, light walls inside', 'Abrir ao céu as divisões mais escuras: mais vidro na fachada que o sol não sobreaquece, paredes interiores claras', 'Otworzyć ciemniejsze pomieszczenia na niebo: więcej szkła na elewacji, której słońce nie przegrzewa, jasne ściany wewnątrz'));
     if (/L\.04 · .*(Rain|Chuva|Deszcz)/.test(w)) E.push(SY('Keep the roof water: a cistern sized for the dry months', 'Guardar a água da cobertura: cisterna dimensionada para os meses secos', 'Zatrzymać wodę z dachu: zbiornik na suche miesiące'));
@@ -34684,6 +34714,21 @@ function buildSynthesis(host) {
       'Lux at 0.7 m across the room from its main window wall (the letter after the name), through the room’s middle, under an overcast sky of 10 000 lx — measure at these distances in Exercise 3 and set your readings beside them; divide by the sky you measured to compare. Point by point: the sky component through every window of the room under the CIE overcast sky, plus the reflected component (BRE split flux: C = 39, floor 0.3, ceiling and walls 0.7), through glass of T = 0.70 over 75 % of the opening; no outside obstruction. Mean DF: Littlefair’s formula, as above. Aim, BS 8206-2: kitchen 2 %, living 1.5 %, bedroom 1 %. Depth rule for a room lit from one side: L/W + L/H<sub>w</sub> ≤ 2/(1 − R<sub>b</sub>) = 4.',
       'Lux a 0,7 m ao longo da divisão a partir da parede da janela principal (a letra a seguir ao nome), pelo meio da divisão, sob céu encoberto de 10 000 lx — meça a estas distâncias no 3.º exercício e ponha as suas leituras ao lado; divida pelo céu que mediu para comparar. Ponto a ponto: a componente de céu por todas as janelas da divisão sob o céu encoberto CIE, mais a componente refletida (fluxo partido do BRE: C = 39, pavimento 0,3, teto e paredes 0,7), por vidro de T = 0,70 em 75 % do vão; sem obstrução exterior. FLD médio: a fórmula de Littlefair, como acima. Meta, BS 8206-2: cozinha 2 %, sala 1,5 %, quarto 1 %. Regra da profundidade para uma divisão iluminada por um só lado: L/W + L/H<sub>j</sub> ≤ 2/(1 − R<sub>b</sub>) = 4.',
       'Luksy na 0,7 m w głąb pomieszczenia od ściany z głównym oknem (litera po nazwie), przez środek pomieszczenia, przy zachmurzonym niebie 10 000 lx — zmierz w tych odległościach i porównaj. Punkt po punkcie: składowa nieba przez wszystkie okna pomieszczenia przy zachmurzonym niebie CIE plus składowa odbita (BRE: C = 39, podłoga 0,3, sufit i ściany 0,7), przez szkło T = 0,70 na 75 % otworu; bez przesłon zewnętrznych. Cel, BS 8206-2: kuchnia 2 %, pokój dzienny 1,5 %, sypialnia 1 %. Reguła głębokości dla pomieszczenia oświetlonego z jednej strony: L/W + L/H<sub>w</sub> ≤ 4.') }));
+  }
+  /* thermal zones by hour of use */
+  if (D.zn && D.zn.n) {
+    const ZN = D.zn.rows, zl = z => VL({ en:SY_ZN[z.use].l[0], pt:SY_ZN[z.use].l[(typeof SY_PL !== 'undefined' && SY_PL) ? 2 : 1] });
+    host.appendChild(section(SY('Thermal zones — each room where the sun is, at its hour', 'Zonas térmicas — cada divisão onde está o sol, à sua hora', 'Strefy cieplne — każde pomieszczenie tam, gdzie jest słońce o jego porze'),
+      'L.04 · ' + SY('option 07', 'opção 07', 'opcja 07'), 'synthesis-thermal-zones',
+      () => ZN.map(z => [z.name, z.fl, z.use, z.faces.join(' '), SY_ZN[z.use].k.join(' '), z.ok ? 'ok' : 'no'].map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n')));
+    const pill = ok => '<span class="pill ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓' : '✗') + '</span>';
+    host.appendChild(dataTable([SY('Room', 'Divisão', 'Pomieszczenie'), SY('Floor', 'Piso', 'Kond.'), SY('Hours of use', 'Horas de uso', 'Pora użytkowania'), SY('Faces', 'Vira-se a', 'Strony'), SY('Best', 'Melhor', 'Najlepiej'), ''],
+      ZN.map(z => [z.name, z.fl, zl(z), z.faces.length ? z.faces.map(synZnLab).join(' · ') + (z.blind ? ' <span style="color:var(--muted)">(' + SY('blind', 'cega', 'ślepa') + ')</span>' : '') : '<span style="color:var(--muted)">' + (z.use === 'buffer' ? SY('inside — intermediate zone', 'interior — zona intermédia', 'wewnątrz — strefa pośrednia') : SY('inside — no outer wall, no sun', 'interior — sem parede exterior nem sol', 'wewnątrz — bez ściany zewnętrznej i słońca')) + '</span>',
+        SY_ZN[z.use].k.map(synZnLab).join(' · '), pill(z.ok)]), [0]));
+    host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
+      'Option 07 of L.04, after Moita (2010, p. 44): living rooms and the sunspace to the south, where the sun is through the day and into the evening; bedrooms to the morning sun, away from the west’s summer afternoon; the kitchen, a service room, to the morning sun or the north; service and buffer rooms (entrance, stairs, stores, byre, bathrooms, loft) to the north and against the wind, between the cold and the heated core. A room is read by its glazed walls (or its outer walls if it has no window), each wall by its compass bearing with the plan turned as on Site; a room with no outer wall is the intermediate zone. The sectors are this page’s reading of the lecture, not a rule.',
+      'Opção 07 da aula 04, segundo Moita (2010, p. 44): as salas e a estufa a sul, onde está o sol durante o dia e ao fim da tarde; os quartos ao sol da manhã, longe da tarde de verão a poente; a cozinha, divisão de serviço, ao sol da manhã ou a norte; as divisões de serviço e tampão (entrada, escadas, arrumos, corte, casas de banho, sótão) a norte e contra o vento, entre o frio e o núcleo aquecido. Cada divisão é lida pelas paredes com vidro (ou pelas exteriores, se não tiver janela), cada parede pelo seu rumo, com a planta rodada como no Sítio; uma divisão sem parede exterior é a zona intermédia. Os setores são a leitura desta página, não uma regra.',
+      'Opcja 07 z wykładu 04, za Moitą (2010, s. 44): pokoje dzienne i oranżeria na południe, gdzie słońce świeci przez dzień i wieczorem; sypialnie do porannego słońca, z dala od zachodniego letniego popołudnia; kuchnia, pomieszczenie gospodarcze, do porannego słońca lub na północ; pomieszczenia gospodarcze i buforowe (wejście, schody, schowki, obora, łazienki, strych) na północ i od wiatru, między zimnem a ogrzewanym rdzeniem. Pomieszczenie odczytuje się po ścianach z oknami (lub zewnętrznych, jeśli okien nie ma), każdą ścianę po jej kierunku, z rzutem obróconym jak w zakładce Działka; pomieszczenie bez ściany zewnętrznej to strefa pośrednia. Sektory to odczytanie wykładu przez tę stronę, nie przepis.') }));
   }
   /* reverberation room by room */
   if (RM.length) {
