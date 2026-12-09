@@ -25389,7 +25389,8 @@ const STEP_DEFS = [
   { key:'draw', label:{ en:'Draw', pt:'Desenhar' }, tip:{ en:'Draw the house: the model, the plan, the roof, the openings, the outdoors and the materials', pt:'Desenhar a casa: o modelo, a planta, a cobertura, os vãos, o exterior e os materiais' },
     items:[{ page:'modeller', label:{ en:'Model', pt:'Modelo' } }, { page:'site', popular:true }, { page:'roof' }, { page:'openings' }, { page:'ventilation', label:{ en:'Outdoors', pt:'Exterior' } }, { page:'visualization' }] },
   { key:'analyse', label:{ en:'Analyse', pt:'Analisar' }, tip:{ en:'The analyses on the model: sun, wind, radiation, temperature, light and noise', pt:'As análises sobre o modelo: sol, vento, radiação, temperatura, luz e ruído' },
-    items:[{ page:'environment', alias:true, label:{ en:'Sun', pt:'Sol' } }, { page:'ventilation', alias:true, label:{ en:'Wind', pt:'Vento' } }, { page:'sunrad' }, { page:'outtemp' }, { page:'daylight' }, { page:'noise' }] }
+    items:[{ page:'environment', alias:true, label:{ en:'Sun', pt:'Sol' } }, { page:'ventilation', alias:true, label:{ en:'Wind', pt:'Vento' } }, { page:'sunrad' }, { page:'outtemp' }, { page:'daylight' }, { page:'noise' }] },
+  { key:'synth', label:{ en:'Synthesis', pt:'Síntese' }, tip:{ en:'The lectures read on your model, and the SWOT(E) board', pt:'As aulas lidas no seu modelo e o quadro SWOT(E)' }, items:[{ page:'synthesis' }] }
 ];
 const STEP_LAST = {};
 /** The steps of this tab set: the pages it has, in their homes; a page no step names goes to Draw, so none is lost. */
@@ -25414,7 +25415,8 @@ function tabsFor(S) {
     { key:'outtemp', label:'Outdoor temperature', build:buildSurfTemp },
     { key:'daylight', label:'Daylight', build:buildSurfLight },
     { key:'noise', label:'Noise', build:buildSurfNoise },
-    { key:'visualization', label:'Materials and image', build:popular('visualization', buildRender) }
+    { key:'visualization', label:'Materials and image', build:popular('visualization', buildRender) },
+    { key:'synthesis', label:'Synthesis', build:buildSynthesis }
   ];
 }
 
@@ -34217,6 +34219,167 @@ function usabInit() {
   if (/[?&](medir|measure|pomiar)\b/.test(location.search)) usabOpen();
 }
 setTimeout(usabInit, 0);
+/* ================================================= 9b. SYNTHESIS (SWOT(E)) ==
+   The last page of the popular study. The practical brief of 2026/27 closes
+   the first exercise with a SWOT(E) board; the lectures give rules of thumb
+   the other pages do not yet test on the student's model. This page reads
+   the model and the site once more and sets both out:
+     · the lecture checks — daylight (L.08: glazing over floor, the average
+       daylight factor of Littlefair/BRE), rain on the roof (L.04: roof ×
+       rain × 0.8 against 60 L per person a day, and the dry-season store),
+       the façade noise against the zone and the insulation it then asks
+       (L.09), adaptive comfort month by month (L.10, EN 16798-1), and the
+       readings the other pages already give, gathered with their lecture;
+     · a SWOT(E) drafted from those readings — strengths and weaknesses of
+       the house, opportunities and threats of the place, E the strategies of
+       the climatic zone — which the student edits and copies to the dossier.
+   Nothing here changes the model. */
+const SY_PL = false;
+PT['Synthesis'] = 'Síntese';
+const SY = (en, pt, pl) => VL({ en, pt:(typeof SY_PL !== 'undefined' && SY_PL) ? pl : pt });
+const SY_DF = { T:0.70, frame:0.75, theta:65, R:0.5 };   // glass transmittance with dirt, glass share of the window, sky angle (°), mean reflectance
+function synRead() {
+  const X = vmRead(); if (!X) return null;
+  const V = X.R.V; V.syn = V.syn || {}; if (!(V.syn.occ > 0)) V.syn.occ = 4;
+  return { R:X.R, vm:X.vm, V, syn:V.syn };
+}
+/** Every figure the page and its board rest on. */
+function synData(X) {
+  const mt = vmMetrics(X.vm), C = loadNormals(), S = STATE.site || {}, out = { mt, rows:[] };
+  const sc = {}; for (const k in SCORES) { try { sc[k] = SCORES[k](); } catch (e) { sc[k] = null; } }
+  out.sc = sc;
+  /* daylight: glazing over floor (RGEU art. 71, 1/10), and the average daylight factor */
+  const vs = vmAllVols(X.vm); let inner = 0; vs.forEach(v => { inner += 2 * vmArea(v) * v.fl + vmPerim(v) * vmH(v); });
+  const Ag = mt.glaze * SY_DF.frame, DF = inner > 0 ? SY_DF.T * Ag * SY_DF.theta / (inner * (1 - SY_DF.R * SY_DF.R)) : 0;
+  out.gf = mt.floor > 0 ? 100 * mt.glaze / mt.floor : 0; out.DF = DF; out.lux = DF / 100 * 10000;
+  /* rain: roof plan × annual rain × 0.8, against people × 60 L/day; the store for the dry months (under 30 mm) */
+  const P = (C && C.p || []).reduce((a, b) => a + (+b || 0), 0), occ = X.syn.occ;
+  out.P = P; out.yield = mt.foot * P * 0.8 / 1000; out.need = occ * 60 * 365 / 1000;
+  const dry = (C && C.p || []).map((p, m) => (+p || 0) < 30 ? MONTH_DAYS[m] : 0).reduce((a, b) => a + b, 0);
+  out.dryDays = dry; out.store = occ * 60 * dry / 1000;
+  /* adaptive comfort, EN 16798-1 category II: Θc = 0.33 Θrm + 18.8, −4/+3 K, for a running mean of 10 °C and over */
+  out.comfort = (C && C.t || []).map(tm => tm >= 10 ? { tm, lo:0.33 * tm + 18.8 - 4, hi:0.33 * tm + 18.8 + 3 } : { tm, lo:null, hi:null });
+  /* the zone */
+  try { out.Z = typeof inPortugal === 'function' && inPortugal(S.lat, S.lon) ? sceZone(S.nuts, S.alt) : null; } catch (e) { out.Z = null; }
+  /* noise on the walls, the whole year */
+  try {
+    const all = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    const L = sfWith(null, G => G.F0.faces.filter(f => f.kind === 'wall').map(f => sfFaceDen(f, all)));
+    if (L.length) { out.den = Math.max(...L.map(d => d.Lden)); out.ld = Math.max(...L.map(d => d.Ld)); out.ln = Math.max(...L.map(d => d.Ln)); }
+    out.nz = SF_RGR[SF.noise && SF.noise.zone] || SF_RGR.mixed; out.nzKey = SF.noise && SF.noise.zone === 'sensitive' ? 'sensitive' : 'mixed';
+  } catch (e) { out.den = null; }
+  return out;
+}
+/** The lecture checks: [lecture, rule, the model, verdict (true, false, null for a reading)]. */
+function synChecks(D) {
+  const f0 = v => fmt(v, 0), f1 = v => fmt(v, 1), sc = D.sc, rows = [];
+  const pass = (ok, a, b) => ok === null ? '<span class="pill">—</span>' : '<span class="pill ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓' : '✗') + '</span>';
+  rows.push(['L.08', SY((typeof SY_PL !== 'undefined' && SY_PL) ? 'Window area at least 1/8 of the floor (WT 2021, § 57)' : 'Window area at least 1/10 of the floor (RGEU, art. 71)', 'Área de janela de pelo menos 1/10 do pavimento (RGEU, art. 71.º)', 'Powierzchnia okien co najmniej 1/8 podłogi (WT 2021, § 57)'),
+    f1(D.gf) + ' %', (typeof SY_PL !== 'undefined' && SY_PL) ? D.gf >= 12.5 : D.gf >= 10]);
+  rows.push(['L.08', SY('Average daylight factor of the house at least 1.5 % (BS 8206-2: living 1.5, kitchen 2, bedroom 1)', 'Fator de luz diurna médio da casa de pelo menos 1,5 % (BS 8206-2: sala 1,5, cozinha 2, quarto 1)', 'Średni współczynnik światła dziennego domu co najmniej 1,5 % (BS 8206-2: pokój dzienny 1,5, kuchnia 2, sypialnia 1)'),
+    fmt(D.DF, 2) + ' % · ≈ ' + f0(D.lux) + ' lx ' + SY('at 0.7 m under a 10 klx overcast sky', 'a 0,7 m sob céu encoberto de 10 klx', 'na 0,7 m przy zachmurzonym niebie 10 klx'), D.DF >= 1.5]);
+  rows.push(['L.05', SY('Glass on the facades: start at 30 %, then adjust to the climate', 'Vidro nas fachadas: partir de 30 % e ajustar ao clima', 'Szkło na elewacjach: zacząć od 30 % i dostosować do klimatu'), f1(D.mt.glazePct) + ' %', null]);
+  rows.push(['L.04', SY('Rain on the roof (plan × rain × 0.8) against 60 L per person a day', 'Chuva na cobertura (planta × precipitação × 0,8) contra 60 L por pessoa e dia', 'Deszcz na dachu (rzut × opad × 0,8) wobec 60 L na osobę dziennie'),
+    f0(D.yield) + ' / ' + f0(D.need) + ' m³ · ' + f0(D.need > 0 ? 100 * D.yield / D.need : 0) + ' %', D.yield >= D.need]);
+  rows.push(['L.04', SY('Cistern for the dry months (under 30 mm)', 'Cisterna para os meses secos (abaixo de 30 mm)', 'Zbiornik na suche miesiące (poniżej 30 mm)'),
+    f0(D.dryDays) + ' ' + SY('days', 'dias', 'dni') + ' → ' + f1(D.store) + ' m³', null]);
+  if (sc.ventilation) rows.push(['L.04', SY('Cross-ventilated floor: depth up to 5 × the ceiling height', 'Piso com ventilação cruzada: profundidade até 5 × o pé-direito', 'Podłoga z przewietrzaniem poprzecznym: głębokość do 5 × wysokość'),
+    f0(sc.ventilation['Floor cross-ventilable %']) + ' %', sc.ventilation['Floor cross-ventilable %'] >= 80]);
+  if (sc.roof) rows.push(['L.04', SY('Roof pitch near the best for the low sun and the rain', 'Inclinação da cobertura perto da melhor para o sol baixo e a chuva', 'Nachylenie dachu bliskie najlepszego dla niskiego słońca i deszczu'),
+    fmt(sc.roof['Pitch (°)'], 0) + '° / ' + fmt(sc.roof['Best pitch (°)'], 0) + '°', sc.roof['Pitch, % of the best'] >= 80]);
+  if (sc.site) rows.push(['L.04', SY('Form factor (envelope ÷ volume): the lower the better', 'Fator de forma (envolvente ÷ volume): quanto menor melhor', 'Współczynnik kształtu (przegrody ÷ kubatura): im mniej, tym lepiej'), fmt(sc.site['Form factor'], 2) + ' m⁻¹', null]);
+  if (D.Z) { const zs = SCE_STRAT[D.Z.key], strong = /V3|I3/.test(D.Z.key);
+    rows.push(['L.03', SY('Climatic zone and the inertia it asks (Gonçalves & Graça, 2004)', 'Zona climática e a inércia que pede (Gonçalves & Graça, 2004)', 'Strefa klimatyczna i bezwładność, jakiej wymaga'),
+      D.Z.key.replace('V', '-V') + ' · ' + SY('walls', 'paredes', 'ściany') + ' ' + f0(D.mt.massW) + ' kg/m²' + (strong ? ' · ' + SY('strong inertia asked', 'pede inércia forte', 'wymagana duża bezwładność') : ''), strong ? D.mt.massW >= 300 : null]); }
+  if (D.den != null) { const pt = !(typeof SY_PL !== 'undefined' && SY_PL), need = D.nzKey === 'sensitive' ? 28 : 33;
+    rows.push(['L.09', SY('Loudest wall against the zone limit', 'Parede mais exposta contra o limite da zona', 'Najgłośniejsza ściana wobec limitu strefy'),
+      'L_den ' + f0(D.den) + ' / ' + D.nz.den + ' dB(A)', D.den <= D.nz.den]);
+    if (pt) rows.push(['L.09', SY('Facade insulation the RRAE asks of a dwelling (D2m,nT,w)', 'Isolamento da fachada que o RRAE pede a uma habitação (D2m,nT,w)', ''),
+      '≥ ' + need + ' dB → ' + SY('day indoors', 'interior de dia', '') + ' ≈ ' + f0(D.ld - need) + ' dB(A)', null]); }
+  const ok = D.comfort.filter(c => c.lo != null).length;
+  rows.push(['L.10', SY('Months where the adaptive model applies (running mean ≥ 10 °C)', 'Meses em que se aplica o modelo adaptativo (média ≥ 10 °C)', 'Miesiące, w których stosuje się model adaptacyjny (średnia ≥ 10 °C)'), ok + ' / 12', null]);
+  return rows.map(r => [r[0], r[1], r[2], pass(r[3])].concat([r[3]]));
+}
+/** The SWOT(E) drafted from the readings. */
+function synDraft(D, X) {
+  const S = [], W = [], O = [], T = [], E = [], sc = D.sc, lab = k => { const tb = TABS.find(x => x.key === k); return tb ? t(tb.label) : k; };
+  ['site', 'roof', 'openings', 'ventilation'].forEach(k => { const v = sc[k] && sc[k]['Index /100']; if (v == null) return;
+    (v >= 70 ? S : v < 50 ? W : []).push(lab(k) + ' — ' + SY('index', 'índice', 'indeks') + ' ' + v + '/100'); });
+  synChecks(D).forEach(r => { if (r[4] === true) S.push(r[0] + ' · ' + r[1] + ': ' + r[2].replace(/<[^>]+>/g, '')); else if (r[4] === false) W.push(r[0] + ' · ' + r[1] + ': ' + r[2].replace(/<[^>]+>/g, '')); });
+  if (D.mt.massW >= 300) S.push(SY('Heavy walls', 'Paredes pesadas', 'Ciężkie ściany') + ' (' + fmt(D.mt.massW, 0) + ' kg/m²) — ' + SY('they carry the heat of the day into the night', 'levam o calor do dia para a noite', 'przenoszą ciepło dnia na noc'));
+  if (D.yield > 0) O.push(SY('Rain on the roof', 'Chuva na cobertura', 'Deszcz na dachu') + ': ' + fmt(D.yield, 0) + ' m³/' + SY('year', 'ano', 'rok') + ' (' + fmt(D.P, 0) + ' mm)');
+  const near = D.comfort.filter(c => c.lo != null && c.lo - c.tm <= 1).length, far = D.comfort.filter(c => c.lo == null || c.lo - c.tm > 5).length;
+  if (near) O.push(SY('Months whose outdoor mean is within 1 K of indoor comfort (adaptive)', 'Meses cuja média exterior fica a 1 K ou menos do conforto interior (adaptativo)', 'Miesiące, w których średnia zewnętrzna jest najwyżej 1 K od komfortu (adaptacyjny)') + ': ' + near);
+  if (far) T.push(SY('Months the house must add more than 5 K, or be heated', 'Meses em que a casa tem de juntar mais de 5 K, ou ser aquecida', 'Miesiące, w których dom musi dodać ponad 5 K lub być ogrzewany') + ': ' + far);
+  if (sc.ventilation && sc.ventilation['Summer air changes (1/h)'] > 5) O.push(SY('Summer breeze', 'Brisa de verão', 'Letnia bryza') + ': ' + fmt(sc.ventilation['Summer air changes (1/h)'], 0) + ' ' + SY('air changes an hour through the windows', 'renovações por hora pelas janelas', 'wymian powietrza na godzinę przez okna'));
+  if (D.Z) { T.push(SY('Heating degree-days', 'Graus-dia de aquecimento', 'Stopniodni grzania') + ': ' + fmt(D.Z.GD, 0) + ' °C·' + SY('day', 'dia', 'dzień') + ' (' + D.Z.key.replace('V', '-V') + ')');
+    T.push(SY('Summer mean temperature', 'Temperatura média de verão', 'Średnia temperatura lata') + ': ' + fmt(D.Z.tv, 1) + ' °C'); }
+  if (sc.ventilation && sc.ventilation['Winter wind at the windward walls (m/s)'] > 3) T.push(SY('Winter wind at the windward walls', 'Vento de inverno nas paredes a barlavento', 'Zimowy wiatr na ścianach nawietrznych') + ': ' + fmt(sc.ventilation['Winter wind at the windward walls (m/s)'], 1) + ' m/s');
+  if (D.den != null && D.den > D.nz.den) T.push(SY('Noise on the facade', 'Ruído na fachada', 'Hałas na elewacji') + ': L_den ' + fmt(D.den, 0) + ' dB(A)');
+  if (D.dryDays >= 60) T.push(SY('Dry season', 'Estação seca', 'Pora sucha') + ': ' + fmt(D.dryDays, 0) + ' ' + SY('days under 30 mm a month', 'dias com menos de 30 mm por mês', 'dni poniżej 30 mm na miesiąc'));
+  if (D.Z && SCE_STRAT[D.Z.key]) { const z = SCE_STRAT[D.Z.key]; E.push(SY('Winter', 'Inverno', 'Zima') + ': ' + VL(z.w[0]) + ' ' + VL(z.w[1])); E.push(SY('Summer', 'Verão', 'Lato') + ': ' + VL(z.s[0]) + ' ' + VL(z.s[1])); }
+  W.forEach(w => { if (/L\.08/.test(w)) E.push(SY('Open the darker rooms to the sky: more glass on the facade that the sun does not overheat, light walls inside', 'Abrir ao céu as divisões mais escuras: mais vidro na fachada que o sol não sobreaquece, paredes interiores claras', 'Otworzyć ciemniejsze pomieszczenia na niebo: więcej szkła na elewacji, której słońce nie przegrzewa, jasne ściany wewnątrz'));
+    if (/L\.04 · .*(Rain|Chuva|Deszcz)/.test(w)) E.push(SY('Keep the roof water: a cistern sized for the dry months', 'Guardar a água da cobertura: cisterna dimensionada para os meses secos', 'Zatrzymać wodę z dachu: zbiornik na suche miesiące'));
+    if (/L\.09/.test(w)) E.push(SY('Put the quiet rooms on the far side from the road; better windows on the loud facade', 'Pôr as divisões calmas do lado oposto à estrada; melhores janelas na fachada ruidosa', 'Ciche pomieszczenia po stronie przeciwnej do drogi; lepsze okna na głośnej elewacji')); });
+  const j = a => [...new Set(a)].map(x => '• ' + x).join('\n');
+  return { S:j(S), W:j(W), O:j(O), T:j(T), E:j(E) };
+}
+function buildSynthesis(host) {
+  pageHead(host, 'Synthesis', '');
+  const h = host.querySelector('.pagehead');
+  h.querySelector('h2').textContent = SY('Synthesis — the lectures and the SWOT(E)', 'Síntese — as aulas e o SWOT(E)', 'Synteza — wykłady i SWOT(E)');
+  h.querySelector('p').textContent = SY('The rules of thumb of the lectures read on your model, and a SWOT(E) board drafted from every page — to correct, complete and copy to the dossier of the first exercise.',
+    'As regras práticas das aulas lidas no seu modelo, e um quadro SWOT(E) rascunhado a partir de todas as páginas — para corrigir, completar e copiar para o dossier do 1.º exercício.',
+    'Reguły praktyczne z wykładów odczytane na Twoim modelu oraz tablica SWOT(E) naszkicowana ze wszystkich stron — do poprawienia, uzupełnienia i skopiowania do raportu.');
+  const X = synRead();
+  if (!X) { host.appendChild(el('div', { class:'warn', text:SY('Choose an archetype first.', 'Escolha primeiro um arquétipo.', 'Najpierw wybierz archetyp.') })); return; }
+  const D = synData(X), checks = synChecks(D);
+  /* the lecture checks */
+  host.appendChild(section(SY('What the lectures ask, read on your model', 'O que as aulas pedem, lido no seu modelo', 'Czego wymagają wykłady — odczyt na Twoim modelu'),
+    checks.filter(r => r[4] === true).length + ' / ' + checks.filter(r => r[4] != null).length + ' ✓', 'synthesis-checks',
+    () => checks.map(r => [r[0], r[1], r[2], r[4] == null ? '' : r[4] ? 'ok' : 'no'].map(c => '"' + String(c).replace(/<[^>]+>/g, '').replace(/"/g, '""') + '"').join(',')).join('\n')));
+  host.appendChild(dataTable([SY('Lecture', 'Aula', 'Wykład'), SY('Rule', 'Regra', 'Reguła'), SY('Your model', 'O seu modelo', 'Twój model'), ''], checks.map(r => r.slice(0, 4)), [0, 1]));
+  const occ = numCtl(SY('People in the house', 'Pessoas na casa', 'Osoby w domu'), 1, 20, 1, X.syn.occ, v => { X.syn.occ = v; host.innerHTML = ''; buildSynthesis(host); });
+  host.appendChild(occ);
+  host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
+    'Daylight factor after Littlefair (BRE): DF = T·A<sub>g</sub>·θ / (A·(1 − R²)), with T = 0.70, glass = 75 % of the window, θ = 65°, R = 0.5 and A every inside surface — one figure for the whole house; the rooms differ by their windows. The lux at 0.7 m is what your meter should read in Exercise 3 under a 10 000 lx overcast sky. Rain: 0.8 is the share a roof gives up (L.04).',
+    'Fator de luz diurna segundo Littlefair (BRE): FLD = T·A<sub>v</sub>·θ / (A·(1 − R²)), com T = 0,70, vidro = 75 % da janela, θ = 65°, R = 0,5 e A todas as superfícies interiores — um só número para a casa; as divisões diferem pelas suas janelas. Os lux a 0,7 m são o que o luxímetro deve ler no 3.º exercício sob céu encoberto de 10 000 lx. Chuva: 0,8 é a parte que a cobertura entrega (Aula 04).',
+    'Współczynnik światła dziennego wg Littlefaira (BRE): DF = T·A<sub>g</sub>·θ / (A·(1 − R²)), T = 0,70, szkło = 75 % okna, θ = 65°, R = 0,5, A — wszystkie powierzchnie wewnętrzne; jedna liczba dla całego domu. Luksy na 0,7 m to odczyt miernika przy zachmurzonym niebie 10 000 lx. Deszcz: 0,8 to część, którą oddaje dach.') }));
+  /* adaptive comfort, month by month */
+  const MN = SY('J F M A M J J A S O N D', 'J F M A M J J A S O N D', 'S L M K M C L S W P L G').split(' ');
+  host.appendChild(section(SY('Adaptive comfort, month by month (EN 16798-1, category II)', 'Conforto adaptativo, mês a mês (EN 16798-1, categoria II)', 'Komfort adaptacyjny, miesiąc po miesiącu (EN 16798-1, kategoria II)'), 'L.10'));
+  host.appendChild(dataTable([''].concat(MN), [
+    [SY('Outdoor mean, °C', 'Média exterior, °C', 'Średnia zewn., °C')].concat(D.comfort.map(c => fmt(c.tm, 1))),
+    [SY('Comfort indoors, °C', 'Conforto interior, °C', 'Komfort wewn., °C')].concat(D.comfort.map(c => c.lo == null ? '—' : fmt(c.lo, 0) + '–' + fmt(c.hi, 0))),
+    [SY('Warming the house must give, K', 'Aquecimento que a casa tem de dar, K', 'Ogrzanie, które musi dać dom, K')].concat(D.comfort.map(c => c.lo == null ? '—' : fmt(Math.max(0, c.lo - c.tm), 1)))
+  ], [0]));
+  host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', text:SY('Θc = 0.33·Θrm + 18.8 °C, from −4 to +3 K; the monthly mean stands for the running mean. Below 10 °C the model does not apply: the house is heated to a fixed set point. The warming is what sun, people and mass must add to the outdoor mean before any heater.',
+    'Θc = 0,33·Θrm + 18,8 °C, de −4 a +3 K; a média mensal faz as vezes da média móvel. Abaixo de 10 °C o modelo não se aplica: a casa é aquecida a uma temperatura fixa. O aquecimento é o que o sol, as pessoas e a massa têm de juntar à média exterior antes de qualquer aquecedor.',
+    'Θc = 0,33·Θrm + 18,8 °C, od −4 do +3 K; średnia miesięczna zastępuje średnią kroczącą. Poniżej 10 °C model nie obowiązuje. Ogrzanie to to, co słońce, ludzie i masa muszą dodać do średniej zewnętrznej, zanim włączy się grzejnik.') }));
+  /* the SWOT(E) board */
+  const draft = synDraft(D, X);
+  if (!X.syn.swot) X.syn.swot = draft;
+  const Q = [['S', SY('Strengths — the house', 'Forças — a casa', 'Mocne strony — dom')], ['W', SY('Weaknesses — the house', 'Fraquezas — a casa', 'Słabe strony — dom')],
+    ['O', SY('Opportunities — the place', 'Oportunidades — o lugar', 'Szanse — miejsce')], ['T', SY('Threats — the place', 'Ameaças — o lugar', 'Zagrożenia — miejsce')],
+    ['E', SY('Strategies that follow', 'Estratégias que daí decorrem', 'Strategie, które z tego wynikają')]];
+  host.appendChild(section(SY('SWOT(E) — drafted from the study, yours to edit', 'SWOT(E) — rascunhado a partir do estudo, para editar', 'SWOT(E) — szkic ze studium, do edycji'), SY('Exercise 1', '1.º exercício', 'Ćwiczenie 1')));
+  const grid = host.appendChild(el('div', { class:'synswot', style:'display:grid;grid-template-columns:1fr 1fr;gap:10px' }));
+  Q.forEach(([k, lab]) => { const box = grid.appendChild(el('label', { style:'display:flex;flex-direction:column;gap:4px;font-weight:600' + (k === 'E' ? ';grid-column:1 / -1' : '') }, [el('span', { text:k + ' · ' + lab })]));
+    const ta = box.appendChild(el('textarea', { id:'synSwot' + k, rows:7, style:'font:inherit;font-weight:400;font-size:12.5px;width:100%;box-sizing:border-box' }));
+    ta.value = X.syn.swot[k] || ''; ta.addEventListener('input', () => { X.syn.swot[k] = ta.value; }); });
+  const md = () => Q.map(([k, lab]) => '## ' + k + ' · ' + lab + '\n' + (X.syn.swot[k] || '')).join('\n\n');
+  host.appendChild(el('div', { style:'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap' }, [
+    el('button', { class:'btn', id:'btnSynCopy', text:SY('Copy the board', 'Copiar o quadro', 'Kopiuj tablicę'), onclick:() => { const s = md();
+      const done = () => toast(SY('Copied', 'Copiado', 'Skopiowano'));
+      try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(s).then(done, () => {}); return; } } catch (e) {}
+      const ta = el('textarea'); ta.value = s; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) {} ta.remove(); } }),
+    el('button', { class:'btn', id:'btnSynRedo', text:SY('Draft again from the study', 'Rascunhar de novo a partir do estudo', 'Naszkicuj ponownie'), onclick:() => { X.syn.swot = synDraft(synData(X), X); host.innerHTML = ''; buildSynthesis(host); } })
+  ]));
+  host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', text:SY('S and W are the house as drawn, O and T the place and its climate; E (strategies) crosses them — what to keep, what to change, what to add. The board is kept with the study.',
+    'S e W são a casa desenhada, O e T o lugar e o seu clima; E (estratégias) cruza-os — o que manter, o que mudar, o que acrescentar. O quadro fica guardado com o estudo.',
+    'S i W to dom w rysunku, O i T miejsce i jego klimat; E (strategie) je łączy — co zachować, co zmienić, co dodać. Tablica zapisuje się ze studium.') }));
+}
+
 function continueToConstruction() {
   try { usabMark('ca'); } catch (e) {}
   try { if (studySync()) refreshAll(); } catch (e) { console.error(e); }
