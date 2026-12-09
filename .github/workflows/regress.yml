@@ -1,0 +1,18 @@
+name: regression
+# every saved study opened and compared with the committed baseline (tests/regress.sh)
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  studies:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: sh regress.sh pt
