@@ -34319,6 +34319,66 @@ function synPsychroSVG(G) {
     + '<text transform="translate(11 ' + ((T + H0 - B) / 2) + ') rotate(-90)" text-anchor="middle" fill="#444">' + SY('Humidity ratio, g/kg', 'Humidade absoluta, g/kg', 'Wilgotność właściwa, g/kg') + '</text></svg>';
   return s;
 }
+/* --- daylight room by room (L.08), for Exercise 3: the BRE split-flux method on each room the model holds.
+   A point's daylight factor is the sky component — the CIE overcast sky seen through every window of the
+   room, integrated patch by patch (L = Lz (1 + 2 sin γ) / 3 against the unobstructed 7π/9 Lz) — plus the
+   internally reflected component, IRC = 0.85 W (C Rfw + 5 Rcw) / (A (1 − R)) with C = 39 (no outside
+   obstruction), floor and lower walls 0.3, ceiling and upper walls 0.7, mean 0.5; both through the glass
+   (T 0.70, glass 75 % of the opening). The points stand at 0.7 m, the height Exercise 3 measures at, along
+   the room's middle from its main window wall. Doors are taken as opaque; a glazed balcony door counts. */
+const SY_ROOM = { wp:0.7, Rfw:0.3, Rcw:0.7, R:0.5, C:39, step:0.05, dists:[0.5, 1, 2, 3, 4, 5, 6] };
+function synSC(P, W) {   // P: [x, y, z]; W: { a:[x,y], dir:[x,y], out:[x,y], u0, u1, z0, z1 } — % of the unobstructed horizontal
+  let E = 0; const st = SY_ROOM.step, dA = st * st;
+  for (let u = W.u0 + st / 2; u < W.u1; u += st) for (let z = Math.max(W.z0, P[2]) + st / 2; z < W.z1; z += st) {
+    const qx = W.a[0] + W.dir[0] * u, qy = W.a[1] + W.dir[1] * u, rx = qx - P[0], ry = qy - P[1], rz = z - P[2], r2 = rx * rx + ry * ry + rz * rz, r = Math.sqrt(r2);
+    const cr = rz / r, cw = (rx * W.out[0] + ry * W.out[1]) / r; if (cr <= 0 || cw <= 0) continue;
+    E += (1 + 2 * cr) / 3 * cr * cw * dA / r2; }
+  return 100 * E / (7 * Math.PI / 9);
+}
+const synRoomAim = q => { const n = (q.n && q.n.en) || ''; if (/entrance|corridor|sień|store|byre|loft|shop|cellar|adega|palheiro/i.test(n)) return null;
+  return /kitchen/i.test(n) ? 2 : /bed|chamber|alcov/i.test(n) ? 1 : /hall \(sala\)|living|dining|veranda room|casa de fora|room \(free|parlour|izba/i.test(n) ? 1.5 : null; };
+function synRooms(X) {
+  const vm = X.vm, V = X.R.V || {}, src = V.rooms && V.roomsType === X.R.type ? V.rooms : vmDefaultRooms(vm);
+  const rooms = (src || []).map(q => Object.assign({}, q)); if (!rooms.length) return [];
+  const vs = vmAllVols(vm).filter(v => !v._r && v.kind === 'rect'), out = [];
+  rooms.forEach(q0 => {
+    /* the body holding the room's centre on that floor; a room drawn past its walls is read up to them */
+    const v = vs.find(b => q0.fl < b.fl && Math.abs(q0.x - b.x) <= b.L / 2 + 1e-6 && Math.abs(q0.y - b.y) <= b.D / 2 + 1e-6); if (!v) return;
+    const cx0 = Math.max(q0.x - q0.w / 2, v.x - v.L / 2), cx1 = Math.min(q0.x + q0.w / 2, v.x + v.L / 2), cy0 = Math.max(q0.y - q0.d / 2, v.y - v.D / 2), cy1 = Math.min(q0.y + q0.d / 2, v.y + v.D / 2);
+    if (cx1 - cx0 < 1 || cy1 - cy0 < 1) return;
+    const q = Object.assign({}, q0, { x:(cx0 + cx1) / 2, y:(cy0 + cy1) / 2, w:cx1 - cx0, d:cy1 - cy0 });
+    const x0 = v.x - v.L / 2, x1 = v.x + v.L / 2, y0 = v.y - v.D / 2, y1 = v.y + v.D / 2, h = v.fh;
+    const qx0 = q.x - q.w / 2, qx1 = q.x + q.w / 2, qy0 = q.y - q.d / 2, qy1 = q.y + q.d / 2;
+    const sides = { S:[[x0, y0], [x1, y0], [0, -1]], E:[[x1, y0], [x1, y1], [1, 0]], N:[[x1, y1], [x0, y1], [0, 1]], W:[[x0, y1], [x0, y0], [-1, 0]] };
+    const gap = { S:qy0 - y0, N:y1 - qy1, E:x1 - qx1, W:qx0 - x0 }, wins = [];
+    VM_FACES.forEach(f => { if (v._party && v._party[f]) return; if (gap[f] > 1.0) return;
+      const [a, b, o] = sides[f], len = Math.hypot(b[0] - a[0], b[1] - a[1]), dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+      (v.open[f] || []).filter(op => (op.fl || 0) === q.fl && (op.t === 'w' || op.t === 'v')).forEach(op => {
+        const u = op.pos * len, cx = a[0] + dir[0] * u, cy = a[1] + dir[1] * u;
+        const inside = f === 'S' || f === 'N' ? cx >= qx0 - 0.05 && cx <= qx1 + 0.05 : cy >= qy0 - 0.05 && cy <= qy1 + 0.05; if (!inside) return;
+        const s0 = vmSillOf(op);
+        wins.push({ f, a, dir, out:o, u0:u - op.w / 2, u1:u + op.w / 2, z0:s0, z1:Math.min(h, s0 + op.h), area:op.w * Math.max(0, Math.min(h, s0 + op.h) - s0) }); }); });
+    const A = 2 * q.w * q.d + 2 * (q.w + q.d) * h, Wg = wins.reduce((s, w) => s + w.area, 0) * SY_DF.frame;
+    const avg = SY_DF.T * Wg * SY_DF.theta / (A * (1 - SY_DF.R * SY_DF.R));
+    const irc = Wg > 0 ? 0.85 * Wg * (SY_ROOM.C * SY_ROOM.Rfw + 5 * SY_ROOM.Rcw) / (A * (1 - SY_ROOM.R)) : 0;
+    /* the main wall: the one with most glass; the points run from it across the room, through the room's middle */
+    const byF = {}; wins.forEach(w => { byF[w.f] = (byF[w.f] || 0) + w.area; });
+    const mf = Object.keys(byF).sort((m, n) => byF[n] - byF[m])[0], prof = [];
+    let depth = null, LW = null, head = null;
+    if (mf) {
+      const inward = { S:[0, 1], N:[0, -1], E:[-1, 0], W:[1, 0] }[mf], wallAt = { S:[q.x, y0], N:[q.x, y1], E:[x1, q.y], W:[x0, q.y] }[mf];
+      depth = { S:qy1 - y0, N:y1 - qy0, E:x1 - qx0, W:qx1 - x0 }[mf]; LW = mf === 'S' || mf === 'N' ? q.w : q.d;
+      head = Math.max(...wins.filter(w => w.f === mf).map(w => w.z1));
+      SY_ROOM.dists.forEach(d => { if (d > depth - 0.2) { prof.push(null); return; }
+        const P = [wallAt[0] + inward[0] * d, wallAt[1] + inward[1] * d, SY_ROOM.wp];
+        const sc = wins.reduce((s, w) => s + synSC(P, w), 0) * SY_DF.frame;
+        prof.push(SY_DF.T * (sc + irc)); });
+    }
+    const single = Object.keys(byF).length === 1, lim = single && depth ? depth / LW + depth / head : null;
+    out.push({ q, v, name:VL(q.n), fl:q.fl, area:q.w * q.d, glass:Wg, avg, aim:synRoomAim(q), prof, depth, lim, single, main:mf || null });
+  });
+  return out;
+}
 function synRead() {
   const X = vmRead(); if (!X) return null;
   const V = X.R.V; V.syn = V.syn || {}; if (!(V.syn.occ > 0)) V.syn.occ = 4;
@@ -34344,6 +34404,7 @@ function synData(X) {
   out.G = synClim(S);
   if (out.G.M) { const w = out.G.M.slice().sort((a, b) => b.Tm - a.Tm).slice(0, 3); out.drSummer = w.reduce((a, o) => a + o.dr, 0) / 3;
     out.gv = out.G.M.map(synGivoni); }
+  try { out.rooms = synRooms(X); } catch (e) { console.error(e); out.rooms = []; }
   /* the zone */
   try { out.Z = typeof inPortugal === 'function' && inPortugal(S.lat, S.lon) ? sceZone(S.nuts, S.alt) : null; } catch (e) { out.Z = null; }
   /* noise on the walls, the whole year */
@@ -34363,6 +34424,8 @@ function synChecks(D) {
     f1(D.gf) + ' %', (typeof SY_PL !== 'undefined' && SY_PL) ? D.gf >= 12.5 : D.gf >= 10]);
   rows.push(['L.08', SY('Average daylight factor of the house at least 1.5 % (BS 8206-2: living 1.5, kitchen 2, bedroom 1)', 'Fator de luz diurna médio da casa de pelo menos 1,5 % (BS 8206-2: sala 1,5, cozinha 2, quarto 1)', 'Średni współczynnik światła dziennego domu co najmniej 1,5 % (BS 8206-2: pokój dzienny 1,5, kuchnia 2, sypialnia 1)'),
     fmt(D.DF, 2) + ' % · ≈ ' + f0(D.lux) + ' lx ' + SY('at 0.7 m under a 10 klx overcast sky', 'a 0,7 m sob céu encoberto de 10 klx', 'na 0,7 m przy zachmurzonym niebie 10 klx'), D.DF >= 1.5]);
+  { const R = (D.rooms || []).filter(r => r.aim != null); if (R.length) rows.push(['L.08', SY('Rooms that reach their daylight factor (BS 8206-2)', 'Divisões que atingem o seu fator de luz diurna (BS 8206-2)', 'Pomieszczenia osiągające swój współczynnik światła dziennego (BS 8206-2)'),
+    R.filter(r => r.avg >= r.aim).length + ' / ' + R.length, R.every(r => r.avg >= r.aim)]); }
   rows.push(['L.05', SY('Glass on the facades: start at 30 %, then adjust to the climate', 'Vidro nas fachadas: partir de 30 % e ajustar ao clima', 'Szkło na elewacjach: zacząć od 30 % i dostosować do klimatu'), f1(D.mt.glazePct) + ' %', null]);
   rows.push(['L.04', SY('Rain on the roof (plan × rain × 0.8) against 60 L per person a day', 'Chuva na cobertura (planta × precipitação × 0,8) contra 60 L por pessoa e dia', 'Deszcz na dachu (rzut × opad × 0,8) wobec 60 L na osobę dziennie'),
     f0(D.yield) + ' / ' + f0(D.need) + ' m³ · ' + f0(D.need > 0 ? 100 * D.yield / D.need : 0) + ' %', D.yield >= D.need]);
@@ -34394,6 +34457,7 @@ function synDraft(D, X) {
   ['site', 'roof', 'openings', 'ventilation'].forEach(k => { const v = sc[k] && sc[k]['Index /100']; if (v == null) return;
     (v >= 70 ? S : v < 50 ? W : []).push(lab(k) + ' — ' + SY('index', 'índice', 'indeks') + ' ' + v + '/100'); });
   synChecks(D).forEach(r => { if (r[4] === true) S.push(r[0] + ' · ' + r[1] + ': ' + r[2].replace(/<[^>]+>/g, '')); else if (r[4] === false) W.push(r[0] + ' · ' + r[1] + ': ' + r[2].replace(/<[^>]+>/g, '')); });
+  (D.rooms || []).filter(r => r.aim != null && r.avg < r.aim).forEach(r => W.push('L.08 · ' + r.name + ' (' + SY('floor', 'piso', 'kond.') + ' ' + r.fl + '): ' + SY('DF', 'FLD', 'DF') + ' ' + fmt(r.avg, 2) + ' % < ' + fmt(r.aim, 1) + ' %'));
   if (D.mt.massW >= 300) S.push(SY('Heavy walls', 'Paredes pesadas', 'Ciężkie ściany') + ' (' + fmt(D.mt.massW, 0) + ' kg/m²) — ' + SY('they carry the heat of the day into the night', 'levam o calor do dia para a noite', 'przenoszą ciepło dnia na noc'));
   if (D.yield > 0) O.push(SY('Rain on the roof', 'Chuva na cobertura', 'Deszcz na dachu') + ': ' + fmt(D.yield, 0) + ' m³/' + SY('year', 'ano', 'rok') + ' (' + fmt(D.P, 0) + ' mm)');
   const near = D.comfort.filter(c => c.lo != null && c.lo - c.tm <= 1).length, far = D.comfort.filter(c => c.lo == null || c.lo - c.tm > 5).length;
@@ -34438,6 +34502,24 @@ function buildSynthesis(host) {
     'Daylight factor after Littlefair (BRE): DF = T·A<sub>g</sub>·θ / (A·(1 − R²)), with T = 0.70, glass = 75 % of the window, θ = 65°, R = 0.5 and A every inside surface — one figure for the whole house; the rooms differ by their windows. The lux at 0.7 m is what your meter should read in Exercise 3 under a 10 000 lx overcast sky. Rain: 0.8 is the share a roof gives up (L.04).',
     'Fator de luz diurna segundo Littlefair (BRE): FLD = T·A<sub>v</sub>·θ / (A·(1 − R²)), com T = 0,70, vidro = 75 % da janela, θ = 65°, R = 0,5 e A todas as superfícies interiores — um só número para a casa; as divisões diferem pelas suas janelas. Os lux a 0,7 m são o que o luxímetro deve ler no 3.º exercício sob céu encoberto de 10 000 lx. Chuva: 0,8 é a parte que a cobertura entrega (Aula 04).',
     'Współczynnik światła dziennego wg Littlefaira (BRE): DF = T·A<sub>g</sub>·θ / (A·(1 − R²)), T = 0,70, szkło = 75 % okna, θ = 65°, R = 0,5, A — wszystkie powierzchnie wewnętrzne; jedna liczba dla całego domu. Luksy na 0,7 m to odczyt miernika przy zachmurzonym niebie 10 000 lx. Deszcz: 0,8 to część, którą oddaje dach.') }));
+  /* daylight room by room */
+  const RM = D.rooms || [];
+  host.appendChild(section(SY('Daylight room by room — what your lux meter should read (BRE)', 'Luz natural divisão a divisão — o que o luxímetro deve ler (BRE)', 'Światło dzienne w każdym pomieszczeniu — co powinien pokazać luksomierz (BRE)'),
+    'L.08 · ' + SY('Exercise 3', '3.º exercício', 'Ćwiczenie 3'), 'synthesis-daylight-rooms',
+    () => RM.map(r => [r.name, r.fl, fmt(r.area, 1), fmt(r.glass, 2), fmt(r.avg, 2), r.aim == null ? '' : r.aim].concat(r.prof.map(p => p == null ? '' : Math.round(p * 100))).map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n')));
+  if (!RM.length) host.appendChild(el('p', { style:'font-size:12.5px', text:SY('Place the rooms on the plan in Draw the model to read their light.', 'Coloque as divisões na planta em Desenhar o modelo para ler a sua luz.', 'Rozmieść pomieszczenia na rzucie w Rysuj, aby odczytać ich światło.') }));
+  else {
+    const pill = ok => ok == null ? '—' : '<span class="pill ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓' : '✗') + '</span>';
+    host.appendChild(dataTable([SY('Room', 'Divisão', 'Pomieszczenie'), SY('Floor', 'Piso', 'Kond.'), 'm²', SY('Glass, m²', 'Vidro, m²', 'Szkło, m²'), SY('Mean DF', 'FLD médio', 'Śr. DF'), SY('Aim', 'Meta', 'Cel'), SY('Depth rule', 'Prof.-limite', 'Głębokość')]
+      .concat(SY_ROOM.dists.map(d => fmt(d, d % 1 ? 1 : 0) + ' m')),
+      RM.map(r => [r.name + (r.main ? ' <span style="color:var(--muted)">· ' + ({ S:SY('S', 'S', 'Pd'), N:SY('N', 'N', 'Pn'), E:SY('E', 'E', 'Wsch'), W:SY('W', 'O', 'Zach') }[r.main]) + '</span>' : ''), r.fl, fmt(r.area, 1), fmt(r.glass, 2), fmt(r.avg, 2) + ' %',
+        r.aim == null ? '—' : fmt(r.aim, 1) + ' % ' + pill(r.avg >= r.aim), r.lim == null ? '—' : fmt(r.lim, 1) + ' ' + pill(r.lim <= 4)]
+        .concat(r.prof.map(p => p == null ? '' : Math.round(p * 100) + ' lx'))), [0]));
+    host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
+      'Lux at 0.7 m across the room from its main window wall (the letter after the name), through the room’s middle, under an overcast sky of 10 000 lx — measure at these distances in Exercise 3 and set your readings beside them; divide by the sky you measured to compare. Point by point: the sky component through every window of the room under the CIE overcast sky, plus the reflected component (BRE split flux: C = 39, floor 0.3, ceiling and walls 0.7), through glass of T = 0.70 over 75 % of the opening; no outside obstruction. Mean DF: Littlefair’s formula, as above. Aim, BS 8206-2: kitchen 2 %, living 1.5 %, bedroom 1 %. Depth rule for a room lit from one side: L/W + L/H<sub>w</sub> ≤ 2/(1 − R<sub>b</sub>) = 4.',
+      'Lux a 0,7 m ao longo da divisão a partir da parede da janela principal (a letra a seguir ao nome), pelo meio da divisão, sob céu encoberto de 10 000 lx — meça a estas distâncias no 3.º exercício e ponha as suas leituras ao lado; divida pelo céu que mediu para comparar. Ponto a ponto: a componente de céu por todas as janelas da divisão sob o céu encoberto CIE, mais a componente refletida (fluxo partido do BRE: C = 39, pavimento 0,3, teto e paredes 0,7), por vidro de T = 0,70 em 75 % do vão; sem obstrução exterior. FLD médio: a fórmula de Littlefair, como acima. Meta, BS 8206-2: cozinha 2 %, sala 1,5 %, quarto 1 %. Regra da profundidade para uma divisão iluminada por um só lado: L/W + L/H<sub>j</sub> ≤ 2/(1 − R<sub>b</sub>) = 4.',
+      'Luksy na 0,7 m w głąb pomieszczenia od ściany z głównym oknem (litera po nazwie), przez środek pomieszczenia, przy zachmurzonym niebie 10 000 lx — zmierz w tych odległościach i porównaj. Punkt po punkcie: składowa nieba przez wszystkie okna pomieszczenia przy zachmurzonym niebie CIE plus składowa odbita (BRE: C = 39, podłoga 0,3, sufit i ściany 0,7), przez szkło T = 0,70 na 75 % otworu; bez przesłon zewnętrznych. Cel, BS 8206-2: kuchnia 2 %, pokój dzienny 1,5 %, sypialnia 1 %. Reguła głębokości dla pomieszczenia oświetlonego z jednej strony: L/W + L/H<sub>w</sub> ≤ 4.') }));
+  }
   /* the psychrometric chart */
   host.appendChild(section(SY('The climate on the psychrometric chart (Givoni, 1992)', 'O clima na carta psicrométrica (Givoni, 1992)', 'Klimat na wykresie psychrometrycznym (Givoni, 1992)'), 'L.02'));
   if (!D.G.M) {
