@@ -3625,7 +3625,8 @@ function solarMonth(lat, m) {
   return { d, ws, H0 };
 }
 /** Monthly mean daily irradiation on a plane (MJ/m²) and its year (kWh/m²). */
-function tiltedYear(Hh, lat, tilt, az) {
+function tiltedYear(Hh, lat, tilt, az, HZ) {
+  if (HZ === undefined) HZ = siteHorizon();
   const f = lat * RAD, b = tilt * RAD, g = (az - 180) * RAD, rho = 0.2;
   const mon = [];
   let year = 0;
@@ -3642,6 +3643,8 @@ function tiltedYear(Hh, lat, tilt, az) {
       const ct = Math.sin(d) * Math.sin(f) * Math.cos(b) - Math.sin(d) * Math.cos(f) * Math.sin(b) * Math.cos(g)
         + Math.cos(d) * Math.cos(f) * Math.cos(b) * Math.cos(w) + Math.cos(d) * Math.sin(f) * Math.sin(b) * Math.cos(g) * Math.cos(w)
         + Math.cos(d) * Math.sin(b) * Math.sin(g) * Math.sin(w);
+      if (HZ) { const e = -Math.cos(d) * Math.sin(w), nn = Math.cos(f) * Math.sin(d) - Math.sin(f) * Math.cos(d) * Math.cos(w);
+        if (Math.asin(clamp(cz, -1, 1)) / RAD < siteHorAt(HZ, (Math.atan2(e, nn) / RAD + 360) % 360)) { den += cz; continue; } }
       den += cz; num += Math.max(0, ct);
     }
     const HT = Hb * (den > 0 ? num / den : 0) + Hd * (1 + Math.cos(b)) / 2 + H * rho * (1 - Math.cos(b)) / 2;
@@ -3945,7 +3948,7 @@ function snowFor(site, onReady) {
 const SOLAR_OPT = {};
 function solarOptimum(site, tech, az, Ta, kind) {
   const hm = horizontalMonths(site);
-  const key = [tech, az, site.lat, site.lon, hm.measured, kind || ''].join('|');
+  const key = [tech, az, site.lat, site.lon, hm.measured, kind || '', siteHorizon() ? 'hor' : ''].join('|');
   if (SOLAR_OPT[key]) return SOLAR_OPT[key];
   let best = { tilt:0, y:-1, plane:0 };
   for (let b = 0; b <= 90; b++) {
@@ -8132,7 +8135,7 @@ const DOY_MON = (() => {
  * the eight facade normals. Returns { monthly:12×8, winter:[8], summer:[8],
  * annual:[8] } with the Köppen summer half-year (Apr–Sep north) as summer.
  */
-function facadeSun(lat, lon) {
+function facadeSun(lat, lon, HZ) {
   const tz = lon / 15;
   const monthly = [];
   for (let m = 0; m < 12; m++) monthly.push([0,0,0,0,0,0,0,0]);
@@ -8144,6 +8147,7 @@ function facadeSun(lat, lon) {
     for (let h = 0; h < 24; h += 0.5) {
       const sp = sunPos(doy, h, lat, lon, tz);
       if (sp.alt <= 0) continue;
+      if (HZ && sp.alt < siteHorAt(HZ, sp.azi)) continue;   // behind the hills round the site
       { const sa = Math.sin(sp.alt * RAD), am = 1 / (sa + 0.50572 * Math.pow(sp.alt + 6.07995, -1.6364)), Ib = 1361 * Math.pow(0.7, Math.pow(am, 0.678));
         hH[mo] += 0.5; hE[mo] += Ib * sa * 1.1 * 0.5 / 1000; }
       for (let f = 0; f < 8; f++) {
@@ -9141,7 +9145,7 @@ function buildEnvironment(host) {
 
   /* --- below: what each facade receives, the recommendation, the reading --- */
   const lower = host.appendChild(el('div', { class:'grid g2', style:'margin-top:6px' }));
-  const FS = facadeSun(lat, lon);
+  const FS = facadeSun(lat, lon, siteHorizon()); FS.hor = !!siteHorizon();
   const sumLbl = lat < 0 ? 'Summer half-year (Oct–Mar)' : 'Summer half-year (Apr–Sep)';
   const winLbl = lat < 0 ? 'Winter half-year (Apr–Sep)' : 'Winter half-year (Oct–Mar)';
   makePanel(lower, {
@@ -9176,6 +9180,8 @@ function buildEnvironment(host) {
     },
     csv: () => csvRows([['Month'].concat(ORI_KEYS, ['Horizontal (h)', 'Horizontal clear-sky (kWh/m2)'])].concat(FS.monthly.map((row, m) => [MONTHS_EN[m]].concat(row.map(v => +v.toFixed(1)), [+FS.hz.hours[m].toFixed(1), +FS.hz.kwh[m].toFixed(1)]))))
   });
+  if (FS.hor) { const ptl = lower.lastElementChild && lower.lastElementChild.querySelector('.panel-title');
+    if (ptl) ptl.appendChild(el('p', { class:'hint', text:VMT("Under the site's horizon, as Site reads the ground round it: the sun behind the hills does not count.", "Sob o horizonte do sítio, lido no terreno à volta: o sol atrás dos montes não conta.") })); }
   const rec = lower.appendChild(el('div'));
   rec.appendChild(section('The recommendation for this site', K.code + ' · ' + fmt(Math.abs(lat), 1) + '° ' + (lat < 0 ? 'S' : 'N')));
   const leadId = orientationLead(K.code, K.main);
@@ -11220,8 +11226,10 @@ function sitePlacement(host, S) {
       const [grid, wind] = await Promise.all([terrariumGrid(lat, lon, 1500, 30, o.signal, 13), placeWinterWind(lat, lon)]);
       const P = placeAnalyse(grid, lat, lon, wind ? wind.dir : null);
       P.windSrc = wind ? wind.src : null;
+      const had = !!siteHorizon();
       PLACE_CACHE[key] = P;
       show(P);
+      if (!had && P.HOR && Math.max(...P.HOR) > 0.5) setTimeout(() => { const y = window.scrollY; refreshAll(); requestAnimationFrame(() => window.scrollTo(0, y)); }, 50);
     } catch (e) {
       status.textContent = t('The ground could not be read — check the connection and read it again.');
     }
@@ -31488,8 +31496,8 @@ function sfClimFor(site, onReady) {
 const SF_DAY_CACHE = {};
 function sfDay(m) {
   const S = STATE.site, C = STATE.clim, lat = S.lat, f = lat * RAD;
-  const hm0 = horizontalMonths(S), pw = SF.sel.src === 'power' ? sfPower(S) : null, cr = sfClimFor(S);
-  const hm = pw && pw.H ? { H:pw.H, measured:true } : hm0, key = [S.lat, S.lon, m, hm.measured, !!cr.dr, C.t[m], pw && pw.H ? 'power' : 'era5'].join('|');
+  const hm0 = horizontalMonths(S), pw = SF.sel.src === 'power' ? sfPower(S) : null, cr = sfClimFor(S), HZ = siteHorizon();
+  const hm = pw && pw.H ? { H:pw.H, measured:true } : hm0, key = [S.lat, S.lon, m, hm.measured, !!cr.dr, C.t[m], pw && pw.H ? 'power' : 'era5', HZ ? 'hor' : ''].join('|');
   if (SF_DAY_CACHE[key]) return SF_DAY_CACHE[key];
   const sm = solarMonth(lat, m), ws = sm.ws, d = sm.d, H = hm.H[m], KT = clamp(H / Math.max(0.01, sm.H0), 0, 0.9);
   const wsd = ws / RAD, Hd = H * (wsd <= 81.4 ? 1.391 - 3.560 * KT + 4.189 * KT * KT - 2.137 * KT ** 3 : 1.311 - 3.022 * KT + 3.427 * KT * KT - 1.821 * KT ** 3);
@@ -31503,7 +31511,7 @@ function sfDay(m) {
       const rt = Math.PI / 24 * (a + b * cw) * (cw - Math.cos(ws)) / den, rd = Math.PI / 24 * (cw - Math.cos(ws)) / den;
       gh = Math.max(0, rt * H * 1e6 / 3600); dh = Math.min(gh, Math.max(0, rd * Hd * 1e6 / 3600));
     }
-    const dni = s[2] > 0.035 ? (gh - dh) / s[2] : 0;
+    const dni = s[2] > 0.035 && !(HZ && Math.asin(s[2]) / RAD < siteHorAt(HZ, (Math.atan2(s[0], s[1]) / RAD + 360) % 360)) ? (gh - dh) / s[2] : 0;
     /* hour h + 0.5 sits between the profile's hour-ending h and h + 1 */
     const fr = (SF_ASHRAE[(h + 23) % 24] + SF_ASHRAE[h]) / 2;
     hrs.push({ s, gh, dh:s[2] > 0.035 ? dh : gh, dni, T:Tm + dr * (SF_ASHRAE_MEAN - fr), doy:SF_MDOY[m] });
