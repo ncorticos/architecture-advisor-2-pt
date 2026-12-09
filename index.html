@@ -31861,18 +31861,22 @@ function sfClimFor(site, onReady) {
   const ctrl = {};
   try { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ctrl.signal = AbortSignal.timeout(60000); } catch (e) {}
   fetch('https://archive-api.open-meteo.com/v1/archive?latitude=' + site.lat.toFixed(3) + '&longitude=' + site.lon.toFixed(3)
-    + '&start_date=1991-01-01&end_date=2020-12-31&daily=temperature_2m_max,temperature_2m_min,wind_speed_10m_max&wind_speed_unit=ms&timezone=auto', ctrl)
+    + '&start_date=1991-01-01&end_date=2020-12-31&daily=temperature_2m_max,temperature_2m_min,wind_speed_10m_max,relative_humidity_2m_max,relative_humidity_2m_min&wind_speed_unit=ms&timezone=auto', ctrl)
     .then(r => r.json())
     .then(j => {
       const d = j && j.daily, tt = d && d.time;
       if (!Array.isArray(tt) || tt.length < 3000) throw new Error('clim');
-      const acc = Array.from({ length:12 }, () => [0, 0, 0, 0]);
-      tt.forEach((ds, i) => { const m = +String(ds).slice(5, 7) - 1, a = d.temperature_2m_max[i], b = d.temperature_2m_min[i], w = d.wind_speed_10m_max[i];
+      const acc = Array.from({ length:12 }, () => [0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      tt.forEach((ds, i) => { const m = +String(ds).slice(5, 7) - 1, a = d.temperature_2m_max[i], b = d.temperature_2m_min[i], w = d.wind_speed_10m_max[i],
+          hx = d.relative_humidity_2m_max ? d.relative_humidity_2m_max[i] : null, hn = d.relative_humidity_2m_min ? d.relative_humidity_2m_min[i] : null;
         if (!(m >= 0 && m < 12)) return;
-        if (isFinite(a) && isFinite(b) && a !== null && b !== null) { acc[m][0] += a - b; acc[m][1]++; }
+        if (isFinite(a) && isFinite(b) && a !== null && b !== null) { acc[m][0] += a - b; acc[m][1]++; acc[m][4] += a; acc[m][5] += b; }
+        if (hx !== null && hn !== null && isFinite(hx) && isFinite(hn)) { acc[m][6] += hx; acc[m][7] += hn; acc[m][8]++; }
         if (isFinite(w) && w !== null) { acc[m][2] += w; acc[m][3]++; } });
       if (acc.some(a => a[1] < 100)) throw new Error('clim');
       rec.dr = acc.map(a => a[0] / a[1]); rec.wmax = acc.map(a => a[3] ? a[2] / a[3] : null);
+      /* the month's mean maximum and minimum, and their humidities: the psychrometric chart of the Synthesis */
+      if (acc.every(a => a[8] >= 100)) { rec.tx = acc.map(a => a[4] / a[1]); rec.tn = acc.map(a => a[5] / a[1]); rec.hx = acc.map(a => a[6] / a[8]); rec.hn = acc.map(a => a[7] / a[8]); }
       rec.src = 'ERA5 1991–2020 (Open-Meteo)';
     })
     .catch(() => { rec.failed = true; })
@@ -34238,6 +34242,83 @@ const SY_PL = false;
 PT['Synthesis'] = 'Síntese';
 const SY = (en, pt, pl) => VL({ en, pt:(typeof SY_PL !== 'undefined' && SY_PL) ? pl : pt });
 const SY_DF = { T:0.70, frame:0.75, theta:65, R:0.5 };   // glass transmittance with dirt, glass share of the window, sky angle (°), mean reflectance
+/* --- the climate on the psychrometric chart (L.02): Givoni (1992), the building bioclimatic chart for
+   developed countries. Each month is a line from its mean minimum (with the mean maximum relative
+   humidity) to its mean maximum (with the mean minimum relative humidity) — Givoni's and Milne's way —
+   and a point at its mean. ERA5 1991–2020 through Open-Meteo, the same request the lenses make for the
+   daily range. The zones, in °C and g/kg of dry air:
+     comfort 18–25 °C in winter, 20–27 °C in summer, 4 g/kg to 80 % RH;
+     natural ventilation to 32 °C (about 2 m/s indoors), up to 90 % RH;
+     high mass to 36 °C, high mass with night ventilation to 37 °C, both below 14 g/kg;
+     direct evaporative cooling to a wet bulb of 22 °C, to 42 °C;
+     internal gains down to 15 °C, passive solar heating down to 10 °C; below, heating. */
+const GV_P = z => 101.325 * Math.pow(1 - 2.25577e-5 * (z || 0), 5.2559);                 // kPa at the site's altitude
+const GV_ps = T => 0.61094 * Math.exp(17.625 * T / (T + 243.04));                          // kPa, Magnus–Alduchov
+const GV_W = (T, rh, P) => { const pv = rh / 100 * GV_ps(T); return 622 * pv / (P - pv); };   // g/kg
+const GV_Wwb = (T, Tw, P) => { const ws = GV_W(Tw, 100, P) / 1000;                       // g/kg on a wet-bulb line (ASHRAE)
+  return 1000 * ((2501 - 2.326 * Tw) * ws - 1.006 * (T - Tw)) / (2501 + 1.86 * T - 4.186 * Tw); };
+const GV_TW = (T, W, P) => { let lo = -20, hi = T; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (GV_Wwb(T, m, P) > W) hi = m; else lo = m; } return (lo + hi) / 2; };
+/** The site's twelve months from ERA5: mean max, mean min, their humidities, the daily range. */
+function synClim(S) {
+  const cr = sfClimFor(S);
+  if (!cr || !cr.tx) return { pending:!!(cr && cr.pending), failed:!!(cr && cr.failed) };
+  const P = GV_P(S.alt), M = cr.tx.map((tx, m) => { const tn = cr.tn[m], hx = cr.hx[m], hn = cr.hn[m];
+    const W0 = GV_W(tn, hx, P), W1 = GV_W(tx, hn, P), Tm = (tx + tn) / 2, Wm = (W0 + W1) / 2;
+    return { m, tx, tn, hx, hn, W0, W1, Tm, Wm, dr:tx - tn, twb:GV_TW(tx, W1, P) }; });
+  return { P, M, src:cr.src };
+}
+/** Givoni's strategies for one month: what its line reaches. */
+function synGivoni(o) {
+  const out = [], summer = o.Tm >= 16, lo = summer ? 20 : 18, hi = summer ? 27 : 25, x = (a, b) => o.tn < b && o.tx > a;   // the line crosses [a, b]
+  if (o.tn < 10) out.push('heat');
+  if (x(10, 15)) out.push('solar');
+  if (x(15, lo)) out.push('gains');
+  if (x(lo, hi)) out.push('comfort');
+  if (o.tx > hi) {
+    const fresh = [];
+    if (o.tx > hi && o.tn < 32) fresh.push('vent');
+    if (o.W1 <= 14 && o.dr >= 6) fresh.push(o.tx <= 36 ? 'mass' : o.tx <= 37 && o.tn <= 20 ? 'massnv' : null);
+    if (o.twb <= 22 && o.tx <= 42) fresh.push('evap');
+    fresh.filter(Boolean).forEach(k => out.push(k));
+    if (o.tx > 37 || (o.tx > 32 && !out.some(k => k === 'mass' || k === 'massnv' || k === 'evap'))) out.push('cool');
+  }
+  if (o.W1 > 15 || (o.hx > 90 && o.tn > 20)) out.push('dehum');
+  return out;
+}
+const GV_LAB = {
+  comfort:['Comfort', 'Conforto', 'Komfort', '#5a9a5a'], gains:['Internal gains', 'Ganhos internos', 'Zyski wewnętrzne', '#c9a227'],
+  solar:['Passive solar heating', 'Aquecimento solar passivo', 'Pasywne ogrzewanie słoneczne', '#e08a1e'], heat:['Heating', 'Aquecimento ativo', 'Ogrzewanie', '#c0392b'],
+  vent:['Natural ventilation', 'Ventilação natural', 'Wentylacja naturalna', '#2e86c1'], mass:['High mass', 'Massa térmica elevada', 'Duża masa', '#7d5a3c'],
+  massnv:['Mass with night ventilation', 'Massa com ventilação noturna', 'Masa z nocną wentylacją', '#5d4037'], evap:['Evaporative cooling', 'Arrefecimento evaporativo', 'Chłodzenie ewaporacyjne', '#17a589'],
+  cool:['Cooling', 'Arrefecimento ativo', 'Chłodzenie', '#8e44ad'], dehum:['Dehumidification', 'Desumidificação', 'Osuszanie', '#566573']
+};
+const gvLab = k => SY(GV_LAB[k][0], GV_LAB[k][1], GV_LAB[k][2]);
+/** The chart, as SVG: RH curves, the zones, the twelve months. */
+function synPsychroSVG(G) {
+  const W0 = 640, H0 = 380, L = 44, R = 12, T = 12, B = 34, x0 = -5, x1 = 45, y0 = 0, y1 = 25, P = G.P;
+  const X = t => L + (t - x0) / (x1 - x0) * (W0 - L - R), Y = w => H0 - B - (w - y0) / (y1 - y0) * (H0 - T - B);
+  const pts = a => a.map(p => X(p[0]).toFixed(1) + ',' + Y(Math.min(y1, p[1])).toFixed(1)).join(' ');
+  const rhLine = (rh, ta, tb) => { const a = []; for (let t = ta; t <= tb + 1e-9; t += 0.5) a.push([t, GV_W(t, rh, P)]); return a; };
+  const zone = (ta, tb, wl, wh, col, op) => { const top = []; for (let t = ta; t <= tb + 1e-9; t += 0.5) top.push([t, Math.min(wh(t), y1)]);
+    const bot = [[tb, wl], [ta, wl]]; return '<polygon points="' + pts(top.concat(bot)) + '" fill="' + col + '" fill-opacity="' + op + '" stroke="' + col + '" stroke-width="1"/>'; };
+  let s = '<svg viewBox="0 0 ' + W0 + ' ' + H0 + '" width="100%" style="max-width:760px;font:10px var(--sans,sans-serif)" role="img" aria-label="' + SY('Psychrometric chart', 'Carta psicrométrica', 'Wykres psychrometryczny') + '">';
+  for (let t = 0; t <= 45; t += 5) s += '<line x1="' + X(t) + '" y1="' + T + '" x2="' + X(t) + '" y2="' + (H0 - B) + '" stroke="#ddd"/><text x="' + X(t) + '" y="' + (H0 - B + 13) + '" text-anchor="middle" fill="#666">' + t + '</text>';
+  for (let w = 0; w <= 25; w += 5) s += '<line x1="' + L + '" y1="' + Y(w) + '" x2="' + (W0 - R) + '" y2="' + Y(w) + '" stroke="#eee"/><text x="' + (L - 4) + '" y="' + (Y(w) + 3) + '" text-anchor="end" fill="#666">' + w + '</text>';
+  [20, 40, 60, 80, 100].forEach(rh => { const a = rhLine(rh, x0, x1).filter(p => p[1] <= y1);
+    s += '<polyline points="' + pts(a) + '" fill="none" stroke="' + (rh === 100 ? '#333' : '#bbb') + '" stroke-width="' + (rh === 100 ? 1.2 : 0.7) + '"/>';
+    const e = a[a.length - 1]; if (e) s += '<text x="' + (X(e[0]) - 2) + '" y="' + (Y(e[1]) - 2) + '" text-anchor="end" fill="#999">' + rh + '%</text>'; });
+  const rh = r => t => GV_W(t, r, P), cap = c => () => c;
+  s += zone(10, 18, 0, rh(90), GV_LAB.solar[3], 0.10) + zone(15, 18, 0, rh(90), GV_LAB.gains[3], 0.12);
+  s += zone(27, 32, 4, rh(90), GV_LAB.vent[3], 0.10) + zone(27, 36, 4, cap(14), GV_LAB.mass[3], 0.10) + zone(36, 37, 4, cap(14), GV_LAB.massnv[3], 0.16);
+  { const a = []; for (let t = 22; t <= 42; t += 0.5) a.push([t, Math.max(0, GV_Wwb(t, 22, P))]); s += '<polygon points="' + pts(a.concat([[42, 0], [27, 0], [27, GV_Wwb(27, 22, P)]]).filter(p => p[0] >= 27)) + '" fill="' + GV_LAB.evap[3] + '" fill-opacity="0.08" stroke="' + GV_LAB.evap[3] + '" stroke-dasharray="4 3"/>'; }
+  s += zone(18, 27, 4, t => Math.min(GV_W(t, 80, P), 15), GV_LAB.comfort[3], 0.22);
+  G.M.forEach(o => { const c = o.Tm >= 16 ? '#b03a2e' : '#1f4e79';
+    s += '<line x1="' + X(o.tn) + '" y1="' + Y(o.W0) + '" x2="' + X(o.tx) + '" y2="' + Y(o.W1) + '" stroke="' + c + '" stroke-width="2" stroke-linecap="round"/>'
+      + '<circle cx="' + X(o.Tm) + '" cy="' + Y(o.Wm) + '" r="2.6" fill="' + c + '"/><text x="' + (X(o.tx) + 3) + '" y="' + (Y(o.W1) + 3) + '" fill="' + c + '" font-weight="600">' + (o.m + 1) + '</text>'; });
+  s += '<text x="' + ((L + W0 - R) / 2) + '" y="' + (H0 - 4) + '" text-anchor="middle" fill="#444">' + SY('Dry-bulb temperature, °C', 'Temperatura de bolbo seco, °C', 'Temperatura termometru suchego, °C') + '</text>'
+    + '<text transform="translate(11 ' + ((T + H0 - B) / 2) + ') rotate(-90)" text-anchor="middle" fill="#444">' + SY('Humidity ratio, g/kg', 'Humidade absoluta, g/kg', 'Wilgotność właściwa, g/kg') + '</text></svg>';
+  return s;
+}
 function synRead() {
   const X = vmRead(); if (!X) return null;
   const V = X.R.V; V.syn = V.syn || {}; if (!(V.syn.occ > 0)) V.syn.occ = 4;
@@ -34259,6 +34340,10 @@ function synData(X) {
   out.dryDays = dry; out.store = occ * 60 * dry / 1000;
   /* adaptive comfort, EN 16798-1 category II: Θc = 0.33 Θrm + 18.8, −4/+3 K, for a running mean of 10 °C and over */
   out.comfort = (C && C.t || []).map(tm => tm >= 10 ? { tm, lo:0.33 * tm + 18.8 - 4, hi:0.33 * tm + 18.8 + 3 } : { tm, lo:null, hi:null });
+  /* the climate on Givoni's chart (L.02), and the daily range of the three warmest months (L.04: heavy mass pays above 6 K) */
+  out.G = synClim(S);
+  if (out.G.M) { const w = out.G.M.slice().sort((a, b) => b.Tm - a.Tm).slice(0, 3); out.drSummer = w.reduce((a, o) => a + o.dr, 0) / 3;
+    out.gv = out.G.M.map(synGivoni); }
   /* the zone */
   try { out.Z = typeof inPortugal === 'function' && inPortugal(S.lat, S.lon) ? sceZone(S.nuts, S.alt) : null; } catch (e) { out.Z = null; }
   /* noise on the walls, the whole year */
@@ -34288,6 +34373,9 @@ function synChecks(D) {
   if (sc.roof) rows.push(['L.04', SY('Roof pitch near the best for the low sun and the rain', 'Inclinação da cobertura perto da melhor para o sol baixo e a chuva', 'Nachylenie dachu bliskie najlepszego dla niskiego słońca i deszczu'),
     fmt(sc.roof['Pitch (°)'], 0) + '° / ' + fmt(sc.roof['Best pitch (°)'], 0) + '°', sc.roof['Pitch, % of the best'] >= 80]);
   if (sc.site) rows.push(['L.04', SY('Form factor (envelope ÷ volume): the lower the better', 'Fator de forma (envolvente ÷ volume): quanto menor melhor', 'Współczynnik kształtu (przegrody ÷ kubatura): im mniej, tym lepiej'), fmt(sc.site['Form factor'], 2) + ' m⁻¹', null]);
+  rows.push(['L.04', SY('Heavy mass pays above a 6 K daily swing (three warmest months)', 'A massa pesada compensa acima de 6 K de amplitude diária (três meses mais quentes)', 'Duża masa opłaca się powyżej 6 K dobowej amplitudy (trzy najcieplejsze miesiące)'),
+    D.drSummer == null ? SY('needs the ERA5 climate (online)', 'precisa do clima ERA5 (em linha)', 'wymaga klimatu ERA5 (online)') : fmt(D.drSummer, 1) + ' K · ' + SY('walls', 'paredes', 'ściany') + ' ' + f0(D.mt.massW) + ' kg/m²',
+    D.drSummer == null ? null : D.drSummer >= 6 ? D.mt.massW >= 300 : null]);
   if (D.Z) { const zs = SCE_STRAT[D.Z.key], strong = /V3|I3/.test(D.Z.key);
     rows.push(['L.03', SY('Climatic zone and the inertia it asks (Gonçalves & Graça, 2004)', 'Zona climática e a inércia que pede (Gonçalves & Graça, 2004)', 'Strefa klimatyczna i bezwładność, jakiej wymaga'),
       D.Z.key.replace('V', '-V') + ' · ' + SY('walls', 'paredes', 'ściany') + ' ' + f0(D.mt.massW) + ' kg/m²' + (strong ? ' · ' + SY('strong inertia asked', 'pede inércia forte', 'wymagana duża bezwładność') : ''), strong ? D.mt.massW >= 300 : null]); }
@@ -34317,6 +34405,11 @@ function synDraft(D, X) {
   if (sc.ventilation && sc.ventilation['Winter wind at the windward walls (m/s)'] > 3) T.push(SY('Winter wind at the windward walls', 'Vento de inverno nas paredes a barlavento', 'Zimowy wiatr na ścianach nawietrznych') + ': ' + fmt(sc.ventilation['Winter wind at the windward walls (m/s)'], 1) + ' m/s');
   if (D.den != null && D.den > D.nz.den) T.push(SY('Noise on the facade', 'Ruído na fachada', 'Hałas na elewacji') + ': L_den ' + fmt(D.den, 0) + ' dB(A)');
   if (D.dryDays >= 60) T.push(SY('Dry season', 'Estação seca', 'Pora sucha') + ': ' + fmt(D.dryDays, 0) + ' ' + SY('days under 30 mm a month', 'dias com menos de 30 mm por mês', 'dni poniżej 30 mm na miesiąc'));
+  if (D.gv) { const MN = SY('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', 'Jan Fev Mar Abr Mai Jun Jul Ago Set Out Nov Dez', 'sty lut mar kwi maj cze lip sie wrz paź lis gru').split(' ');
+    const when = k => D.gv.map((a, m) => a.indexOf(k) >= 0 ? MN[m] : null).filter(Boolean);
+    ['comfort', 'gains', 'solar', 'vent', 'mass', 'massnv', 'evap'].forEach(k => { const w = when(k); if (w.length) O.push('Givoni · ' + gvLab(k) + ': ' + w.join(', ')); });
+    ['heat', 'cool', 'dehum'].forEach(k => { const w = when(k); if (w.length) T.push('Givoni · ' + gvLab(k) + ': ' + w.join(', ')); });
+    ['solar', 'vent', 'mass', 'massnv', 'evap'].forEach(k => { const w = when(k); if (w.length) E.push(gvLab(k) + ' (' + w.join(', ') + ')'); }); }
   if (D.Z && SCE_STRAT[D.Z.key]) { const z = SCE_STRAT[D.Z.key]; E.push(SY('Winter', 'Inverno', 'Zima') + ': ' + VL(z.w[0]) + ' ' + VL(z.w[1])); E.push(SY('Summer', 'Verão', 'Lato') + ': ' + VL(z.s[0]) + ' ' + VL(z.s[1])); }
   W.forEach(w => { if (/L\.08/.test(w)) E.push(SY('Open the darker rooms to the sky: more glass on the facade that the sun does not overheat, light walls inside', 'Abrir ao céu as divisões mais escuras: mais vidro na fachada que o sol não sobreaquece, paredes interiores claras', 'Otworzyć ciemniejsze pomieszczenia na niebo: więcej szkła na elewacji, której słońce nie przegrzewa, jasne ściany wewnątrz'));
     if (/L\.04 · .*(Rain|Chuva|Deszcz)/.test(w)) E.push(SY('Keep the roof water: a cistern sized for the dry months', 'Guardar a água da cobertura: cisterna dimensionada para os meses secos', 'Zatrzymać wodę z dachu: zbiornik na suche miesiące'));
@@ -34345,6 +34438,29 @@ function buildSynthesis(host) {
     'Daylight factor after Littlefair (BRE): DF = T·A<sub>g</sub>·θ / (A·(1 − R²)), with T = 0.70, glass = 75 % of the window, θ = 65°, R = 0.5 and A every inside surface — one figure for the whole house; the rooms differ by their windows. The lux at 0.7 m is what your meter should read in Exercise 3 under a 10 000 lx overcast sky. Rain: 0.8 is the share a roof gives up (L.04).',
     'Fator de luz diurna segundo Littlefair (BRE): FLD = T·A<sub>v</sub>·θ / (A·(1 − R²)), com T = 0,70, vidro = 75 % da janela, θ = 65°, R = 0,5 e A todas as superfícies interiores — um só número para a casa; as divisões diferem pelas suas janelas. Os lux a 0,7 m são o que o luxímetro deve ler no 3.º exercício sob céu encoberto de 10 000 lx. Chuva: 0,8 é a parte que a cobertura entrega (Aula 04).',
     'Współczynnik światła dziennego wg Littlefaira (BRE): DF = T·A<sub>g</sub>·θ / (A·(1 − R²)), T = 0,70, szkło = 75 % okna, θ = 65°, R = 0,5, A — wszystkie powierzchnie wewnętrzne; jedna liczba dla całego domu. Luksy na 0,7 m to odczyt miernika przy zachmurzonym niebie 10 000 lx. Deszcz: 0,8 to część, którą oddaje dach.') }));
+  /* the psychrometric chart */
+  host.appendChild(section(SY('The climate on the psychrometric chart (Givoni, 1992)', 'O clima na carta psicrométrica (Givoni, 1992)', 'Klimat na wykresie psychrometrycznym (Givoni, 1992)'), 'L.02'));
+  if (!D.G.M) {
+    host.appendChild(el('p', { style:'font-size:12.5px', text:D.G.failed ? SY('The chart needs the site’s daily temperatures and humidity from ERA5 (Open-Meteo): connect to the internet and open this page again.', 'A carta precisa das temperaturas e humidades diárias do local, do ERA5 (Open-Meteo): ligue-se à internet e volte a abrir esta página.', 'Wykres wymaga dobowych temperatur i wilgotności z ERA5 (Open-Meteo): połącz się z internetem i otwórz stronę ponownie.')
+      : SY('Reading 30 years of daily temperatures and humidity for this site (ERA5)…', 'A ler 30 anos de temperaturas e humidades diárias deste local (ERA5)…', 'Wczytuję 30 lat dobowych temperatur i wilgotności (ERA5)…') }));
+    if (!D.G.failed) { const t0 = Date.now(), poll = () => { if (!host.isConnected) return; const g = synClim(STATE.site || {}); if (g.M || g.failed) { host.innerHTML = ''; buildSynthesis(host); } else if (Date.now() - t0 < 90000) setTimeout(poll, 1500); }; setTimeout(poll, 1500); }
+  } else {
+    host.appendChild(el('div', { class:'synpsy', html:synPsychroSVG(D.G) }));
+    const used = [...new Set([].concat(...D.gv))];
+    host.appendChild(el('p', { style:'font-size:12px;display:flex;flex-wrap:wrap;gap:4px 12px', html:Object.keys(GV_LAB).filter(k => used.indexOf(k) >= 0 || ['comfort', 'vent', 'mass', 'evap', 'solar'].indexOf(k) >= 0)
+      .map(k => '<span><span style="display:inline-block;width:10px;height:10px;background:' + GV_LAB[k][3] + ';opacity:.6;margin-right:4px;vertical-align:-1px"></span>' + gvLab(k) + '</span>').join('') }));
+    const MN = SY('J F M A M J J A S O N D', 'J F M A M J J A S O N D', 'S L M K M C L S W P L G').split(' ');
+    host.appendChild(dataTable([''].concat(MN.map((x, i) => x + '<sub>' + (i + 1) + '</sub>')), [
+      [SY('Mean max / min, °C', 'Máx. / mín. médias, °C', 'Śr. maks. / min., °C')].concat(D.G.M.map(o => fmt(o.tx, 0) + ' / ' + fmt(o.tn, 0))),
+      [SY('Daily range, K', 'Amplitude diária, K', 'Amplituda dobowa, K')].concat(D.G.M.map(o => fmt(o.dr, 1))),
+      [SY('RH max / min, %', 'HR máx. / mín., %', 'RH maks. / min., %')].concat(D.G.M.map(o => fmt(o.hx, 0) + ' / ' + fmt(o.hn, 0))),
+      [SY('Strategies', 'Estratégias', 'Strategie')].concat(D.gv.map(a => a.map(k => '<span title="' + gvLab(k) + '" style="display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 1px;background:' + GV_LAB[k][3] + '"></span>').join('')))
+    ], [0]));
+    host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', text:SY(
+      'Each month is a line from its mean minimum, at its highest humidity, to its mean maximum, at its lowest (Givoni; Milne): the zones it crosses are the strategies that month offers. Zones for developed countries, after Givoni (1992): comfort 18–25 °C in winter and 20–27 °C in summer, 4 g/kg to 80 % RH; ventilation to 32 °C; high mass to 36 °C with a daily swing of 6 K or more (L.04), with night ventilation to 37 °C; evaporative cooling to a 22 °C wet bulb; internal gains to 15 °C, passive solar to 10 °C. ERA5 1991–2020 (Open-Meteo); only the coordinates leave the browser.',
+      'Cada mês é uma linha da mínima média, com a humidade mais alta, à máxima média, com a mais baixa (Givoni; Milne): as zonas que atravessa são as estratégias que esse mês oferece. Zonas para países desenvolvidos, segundo Givoni (1992): conforto 18–25 °C no inverno e 20–27 °C no verão, de 4 g/kg a 80 % de HR; ventilação até 32 °C; massa elevada até 36 °C com amplitude diária de 6 K ou mais (Aula 04), com ventilação noturna até 37 °C; arrefecimento evaporativo até 22 °C de bolbo húmido; ganhos internos até 15 °C, solar passivo até 10 °C. ERA5 1991–2020 (Open-Meteo); só as coordenadas saem do navegador.',
+      'Każdy miesiąc to linia od średniego minimum, przy najwyższej wilgotności, do średniego maksimum, przy najniższej (Givoni; Milne): strefy, które przecina, to strategie danego miesiąca. Strefy dla krajów rozwiniętych wg Givoniego (1992): komfort 18–25 °C zimą i 20–27 °C latem, od 4 g/kg do 80 % RH; wentylacja do 32 °C; duża masa do 36 °C przy amplitudzie dobowej co najmniej 6 K, z nocną wentylacją do 37 °C; chłodzenie ewaporacyjne do 22 °C termometru mokrego; zyski wewnętrzne do 15 °C, pasywne słońce do 10 °C. ERA5 1991–2020 (Open-Meteo).') }));
+  }
   /* adaptive comfort, month by month */
   const MN = SY('J F M A M J J A S O N D', 'J F M A M J J A S O N D', 'S L M K M C L S W P L G').split(' ');
   host.appendChild(section(SY('Adaptive comfort, month by month (EN 16798-1, category II)', 'Conforto adaptativo, mês a mês (EN 16798-1, categoria II)', 'Komfort adaptacyjny, miesiąc po miesiącu (EN 16798-1, kategoria II)'), 'L.10'));
@@ -34358,7 +34474,7 @@ function buildSynthesis(host) {
     'Θc = 0,33·Θrm + 18,8 °C, od −4 do +3 K; średnia miesięczna zastępuje średnią kroczącą. Poniżej 10 °C model nie obowiązuje. Ogrzanie to to, co słońce, ludzie i masa muszą dodać do średniej zewnętrznej, zanim włączy się grzejnik.') }));
   /* the SWOT(E) board */
   const draft = synDraft(D, X);
-  if (!X.syn.swot) X.syn.swot = draft;
+  if (!X.syn.swot || !X.syn.edited) X.syn.swot = draft;   // the draft follows the study until the student writes in it
   const Q = [['S', SY('Strengths — the house', 'Forças — a casa', 'Mocne strony — dom')], ['W', SY('Weaknesses — the house', 'Fraquezas — a casa', 'Słabe strony — dom')],
     ['O', SY('Opportunities — the place', 'Oportunidades — o lugar', 'Szanse — miejsce')], ['T', SY('Threats — the place', 'Ameaças — o lugar', 'Zagrożenia — miejsce')],
     ['E', SY('Strategies that follow', 'Estratégias que daí decorrem', 'Strategie, które z tego wynikają')]];
@@ -34366,14 +34482,14 @@ function buildSynthesis(host) {
   const grid = host.appendChild(el('div', { class:'synswot', style:'display:grid;grid-template-columns:1fr 1fr;gap:10px' }));
   Q.forEach(([k, lab]) => { const box = grid.appendChild(el('label', { style:'display:flex;flex-direction:column;gap:4px;font-weight:600' + (k === 'E' ? ';grid-column:1 / -1' : '') }, [el('span', { text:k + ' · ' + lab })]));
     const ta = box.appendChild(el('textarea', { id:'synSwot' + k, rows:7, style:'font:inherit;font-weight:400;font-size:12.5px;width:100%;box-sizing:border-box' }));
-    ta.value = X.syn.swot[k] || ''; ta.addEventListener('input', () => { X.syn.swot[k] = ta.value; }); });
+    ta.value = X.syn.swot[k] || ''; ta.addEventListener('input', () => { X.syn.swot[k] = ta.value; X.syn.edited = true; }); });
   const md = () => Q.map(([k, lab]) => '## ' + k + ' · ' + lab + '\n' + (X.syn.swot[k] || '')).join('\n\n');
   host.appendChild(el('div', { style:'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap' }, [
     el('button', { class:'btn', id:'btnSynCopy', text:SY('Copy the board', 'Copiar o quadro', 'Kopiuj tablicę'), onclick:() => { const s = md();
       const done = () => toast(SY('Copied', 'Copiado', 'Skopiowano'));
       try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(s).then(done, () => {}); return; } } catch (e) {}
       const ta = el('textarea'); ta.value = s; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) {} ta.remove(); } }),
-    el('button', { class:'btn', id:'btnSynRedo', text:SY('Draft again from the study', 'Rascunhar de novo a partir do estudo', 'Naszkicuj ponownie'), onclick:() => { X.syn.swot = synDraft(synData(X), X); host.innerHTML = ''; buildSynthesis(host); } })
+    el('button', { class:'btn', id:'btnSynRedo', text:SY('Draft again from the study', 'Rascunhar de novo a partir do estudo', 'Naszkicuj ponownie'), onclick:() => { X.syn.swot = synDraft(synData(X), X); X.syn.edited = false; host.innerHTML = ''; buildSynthesis(host); } })
   ]));
   host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', text:SY('S and W are the house as drawn, O and T the place and its climate; E (strategies) crosses them — what to keep, what to change, what to add. The board is kept with the study.',
     'S e W são a casa desenhada, O e T o lugar e o seu clima; E (estratégias) cruza-os — o que manter, o que mudar, o que acrescentar. O quadro fica guardado com o estudo.',
