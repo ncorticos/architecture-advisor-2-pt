@@ -34358,6 +34358,44 @@ function synSabine(v, q, h, outer, glass, door) {
   const Af = A + al.furn * fl;
   return { vol:Vol, sab:A, T0:0.161 * Vol / Math.max(0.1, A), Tf:0.161 * Vol / Math.max(0.1, Af) };
 }
+/* --- the REH inertia class (Despacho n.º 15793-K/2013): It = Σ Msi r Si / Ap, the mass each element lends the rooms per m²
+   of useful floor; weak under 150 kg/m², medium to 400, strong above. No popular house is insulated, so an envelope
+   element (EL1: outer wall, ground floor, roof) and a party wall (EL2) lend half their mass, at most 150 kg/m²; an inner
+   element (EL3: partition, timber floor between storeys) its whole mass, at most 300. r = 1 for a lining under
+   0.14 m²K/W, 0 over 0.3 (thatch seen from below). Masses: the wall as the modeller has it (thickness × density); a
+   ground floor of stone, tile or beaten earth 300 kg/m², of boards 30; a timber floor between storeys 40; partitions of
+   lath and lime plaster (tabique) 100, of boards 25; the roof seen from below: channel tile on boards 70, Marseille tile
+   45, slate or schist slabs 60, stone slabs 150, tarred boards 15, earth and turf or a lime terrace 300. */
+const SY_IT = { cap1:150, cap3:300, ground:300, groundT:30, mid:40, part:100, partT:25, roof:{ tile:70, marseille:45, slate:60, stone:150, timber:15, earth:300, lime:300 }, roofDef:60 };
+function synInertia(X, rooms) {
+  const vs = vmAllVols(X.vm).filter(v => !v._r), E = [], add = (k, Si, m, el, r) => { if (!(Si > 0)) return;
+    const Msi = el === 3 ? Math.min(SY_IT.cap3, m) : Math.min(SY_IT.cap1, m / 2), o = E.find(e => e.k === k && e.m === m && e.r === r);
+    if (o) { o.Si += Si; o.v += Msi * r * Si; } else E.push({ k, Si, m, el, Msi, r, v:Msi * r * Si }); };
+  let Ap = 0;
+  vs.forEach(v => {
+    const A = vmArea(v), P = vmPerim(v), hh = v.fh * v.fl, timber = v.wall.mat === 'timber', W = VM_WALL[v.wall.mat] || VM_WALL.whitewash, mw = vmWallT(v) * W.rho;
+    Ap += A * v.fl;
+    let party = 0; if (v._party) ['E', 'W', 'N', 'S'].forEach(f => { if (v._party[f]) party += (f === 'E' || f === 'W' ? v.D : v.L) * hh; });
+    let op = 0; VM_FACES.forEach(f => { if (v._party && v._party[f]) return; (v.open[f] || []).filter(o => o.fl < v.fl).forEach(o => { op += o.w * o.h; }); });
+    add('outer', Math.max(0, P * hh - party - op), mw, 1, 1);
+    add('party', party, mw, 2, 1);
+    add('ground', A, timber ? SY_IT.groundT : SY_IT.ground, 1, 1);
+    if (v.fl > 1) add('mid', A * (v.fl - 1), SY_IT.mid, 3, 1);
+    const rm = v.roof.type === 'flat' ? 'lime' : v.roof.mat;
+    add('roof', A, SY_IT.roof[rm] != null ? SY_IT.roof[rm] : SY_IT.roofDef, 1, rm === 'thatch' ? 0 : 1);
+  });
+  /* the partitions: the sides of the rooms on no outer wall, each shared by two rooms */
+  let part = 0, partT = 0;
+  (rooms || []).forEach(r => { const len = { S:r.q.w, N:r.q.w, E:r.q.d, W:r.q.d }; VM_FACES.forEach(f => { if (r.outer && r.outer[f]) return; const a = len[f] * r.v.fh / 2; if (r.v.wall.mat === 'timber') partT += a; else part += a; }); });
+  add('part', part, SY_IT.part, 3, 1); add('part', partT, SY_IT.partT, 3, 1);
+  const It = Ap > 0 ? E.reduce((s, e) => s + e.v, 0) / Ap : 0;
+  return { E, Ap, It, cls:It > 400 ? 'strong' : It >= 150 ? 'medium' : 'weak' };
+}
+const SY_ITLAB = { outer:['Outer walls (EL1)', 'Paredes exteriores (EL1)', 'Ściany zewnętrzne (EL1)'], party:['Party walls (EL2)', 'Paredes de meação (EL2)', 'Ściany wspólne (EL2)'],
+  ground:['Ground floor (EL1)', 'Pavimento térreo (EL1)', 'Podłoga na gruncie (EL1)'], mid:['Floors between storeys (EL3)', 'Pavimentos entre pisos (EL3)', 'Stropy międzykondygnacyjne (EL3)'],
+  roof:['Roof seen from below (EL1)', 'Cobertura vista de baixo (EL1)', 'Dach od spodu (EL1)'], part:['Partitions (EL3)', 'Divisórias (EL3)', 'Ścianki działowe (EL3)'],
+  weak:['weak', 'fraca', 'słaba'], medium:['medium', 'média', 'średnia'], strong:['strong', 'forte', 'silna'] };
+const syIt = k => SY(SY_ITLAB[k][0], SY_ITLAB[k][1], SY_ITLAB[k][2]);
 const synRoomAim = q => { const n = (q.n && q.n.en) || ''; if (/entrance|corridor|sień|store|byre|loft|shop|cellar|adega|palheiro/i.test(n)) return null;
   return /kitchen/i.test(n) ? 2 : /bed|chamber|alcov/i.test(n) ? 1 : /hall \(sala\)|living|dining|veranda room|casa de fora|room \(free|parlour|izba/i.test(n) ? 1.5 : null; };
 function synRooms(X) {
@@ -34399,7 +34437,7 @@ function synRooms(X) {
     }
     const single = Object.keys(byF).length === 1, lim = single && depth ? depth / LW + depth / head : null;
     const ac = synSabine(v, q, h, outer, wins.reduce((s, w) => s + w.area, 0), doors.reduce((s, d) => s + d, 0));
-    out.push(Object.assign({ q, v, name:VL(q.n), fl:q.fl, area:q.w * q.d, glass:Wg, avg, aim:synRoomAim(q), prof, depth, lim, single, main:mf || null }, ac));
+    out.push(Object.assign({ q, v, outer, name:VL(q.n), fl:q.fl, area:q.w * q.d, glass:Wg, avg, aim:synRoomAim(q), prof, depth, lim, single, main:mf || null }, ac));
   });
   return out;
 }
@@ -34429,6 +34467,7 @@ function synData(X) {
   if (out.G.M) { const w = out.G.M.slice().sort((a, b) => b.Tm - a.Tm).slice(0, 3); out.drSummer = w.reduce((a, o) => a + o.dr, 0) / 3;
     out.gv = out.G.M.map(synGivoni); }
   try { out.rooms = synRooms(X); } catch (e) { console.error(e); out.rooms = []; }
+  try { out.it = synInertia(X, out.rooms); } catch (e) { console.error(e); out.it = null; }
   /* the zone */
   try { out.Z = typeof inPortugal === 'function' && inPortugal(S.lat, S.lon) ? sceZone(S.nuts, S.alt) : null; } catch (e) { out.Z = null; }
   /* noise on the walls, the whole year */
@@ -34465,7 +34504,7 @@ function synChecks(D) {
     D.drSummer == null ? null : D.drSummer >= 6 ? D.mt.massW >= 300 : null]);
   if (D.Z) { const zs = SCE_STRAT[D.Z.key], strong = /V3|I3/.test(D.Z.key);
     rows.push(['L.03', SY('Climatic zone and the inertia it asks (Gonçalves & Graça, 2004)', 'Zona climática e a inércia que pede (Gonçalves & Graça, 2004)', 'Strefa klimatyczna i bezwładność, jakiej wymaga'),
-      D.Z.key.replace('V', '-V') + ' · ' + SY('walls', 'paredes', 'ściany') + ' ' + f0(D.mt.massW) + ' kg/m²' + (strong ? ' · ' + SY('strong inertia asked', 'pede inércia forte', 'wymagana duża bezwładność') : ''), strong ? D.mt.massW >= 300 : null]); }
+      D.Z.key.replace('V', '-V') + ' · ' + (D.it ? 'It ' + f0(D.it.It) + ' kg/m², ' + syIt(D.it.cls) : SY('walls', 'paredes', 'ściany') + ' ' + f0(D.mt.massW) + ' kg/m²') + (strong ? ' · ' + SY('strong inertia asked', 'pede inércia forte', 'wymagana duża bezwładność') : ''), strong ? (D.it ? D.it.cls === 'strong' : D.mt.massW >= 300) : null]); }
   if (D.den != null) { const pt = !(typeof SY_PL !== 'undefined' && SY_PL), need = D.nzKey === 'sensitive' ? 28 : 33;
     rows.push(['L.09', SY('Loudest wall against the zone limit', 'Parede mais exposta contra o limite da zona', 'Najgłośniejsza ściana wobec limitu strefy'),
       'L_den ' + f0(D.den) + ' / ' + D.nz.den + ' dB(A)', D.den <= D.nz.den]);
@@ -34560,6 +34599,19 @@ function buildSynthesis(host) {
       'T<sub>60</sub> = 0.161 V / Σ α S (L.09), at 500 Hz. α: the outer walls’ inside face by the archetype’s wall (plastered lime 0.02, dressed stone 0.03, rubble, schist or earth 0.04, boards 0.10), partitions plastered (boards in a timber house), a ground floor 0.02, a timber floor 0.10, the roof seen from below 0.10 (thatch 0.30), glass 0.18, a timber door 0.08. Furnished: bed, sofa, curtains and rug as 0.5 m² of absorption per m² of floor. Speech wants under 1.0 s (L.09). Clap once in each room in Exercise 3 and listen to the tail: an empty room of stone and lime rings for seconds.',
       'T<sub>60</sub> = 0,161 V / Σ α S (aula 09), a 500 Hz. α: face interior das paredes exteriores segundo a parede do arquétipo (reboco de cal 0,02, cantaria 0,03, alvenaria de pedra, xisto ou taipa 0,04, tabuado 0,10), divisórias rebocadas (tabuado numa casa de madeira), pavimento térreo 0,02, soalho 0,10, o telhado visto de baixo 0,10 (colmo 0,30), vidro 0,18, porta de madeira 0,08. Mobilada: cama, sofá, cortinas e tapete como 0,5 m² de absorção por m² de pavimento. A fala pede menos de 1,0 s (aula 09). No 3.º exercício, bata uma palma em cada divisão e escute a cauda: uma divisão vazia de pedra e cal soa durante segundos.',
       'T<sub>60</sub> = 0,161 V / Σ α S (wykład 09), przy 500 Hz. α: wewnętrzna strona ścian zewnętrznych według ściany archetypu (tynk wapienny 0,02, kamień ciosany 0,03, kamień łamany, łupek lub glina 0,04, deski 0,10), ścianki działowe tynkowane (deski w domu drewnianym), podłoga na gruncie 0,02, podłoga drewniana 0,10, dach widziany od spodu 0,10 (strzecha 0,30), szkło 0,18, drzwi drewniane 0,08. Umeblowany: łóżko, sofa, zasłony i dywan jako 0,5 m² chłonności na m² podłogi. Mowa wymaga poniżej 1,0 s (wykład 09). W ćwiczeniu 3 klaśnij raz w każdym pomieszczeniu i posłuchaj wybrzmienia.') }));
+  }
+  /* the REH inertia class */
+  if (D.it && D.it.Ap > 0) {
+    const I = D.it;
+    host.appendChild(section(SY('Thermal inertia class (REH method)', 'Classe de inércia térmica (REH)', 'Klasa bezwładności cieplnej (metoda REH)'), 'L.03 · L.04', 'synthesis-inertia',
+      () => I.E.map(e => [e.k, e.el, fmt(e.Si, 1), fmt(e.m, 0), fmt(e.Msi, 0), e.r, fmt(e.v, 0)].map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n')));
+    host.appendChild(dataTable([SY('Element', 'Elemento', 'Element'), 'S<sub>i</sub>, m²', SY('Mass, kg/m²', 'Massa, kg/m²', 'Masa, kg/m²'), 'M<sub>si</sub>, kg/m²', 'r', 'M<sub>si</sub>·r·S<sub>i</sub>, kg'],
+      I.E.map(e => [syIt(e.k), fmt(e.Si, 1), fmt(e.m, 0), fmt(e.Msi, 0), fmt(e.r, 1), fmt(e.v, 0)])
+        .concat([['<b>I<sub>t</sub> = Σ / A<sub>p</sub></b>', '', '', '', '', '<b>' + fmt(I.It, 0) + ' kg/m²</b> · A<sub>p</sub> ' + fmt(I.Ap, 1) + ' m² · <b>' + syIt(I.cls) + '</b>']]), [0]));
+    host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
+      'Despacho n.º 15793-K/2013: I<sub>t</sub> = Σ M<sub>si</sub> r S<sub>i</sub> / A<sub>p</sub> — weak under 150 kg/m², medium 150–400, strong above 400. With no insulation, an envelope element or a party wall lends half its mass (at most 150 kg/m²), an inner element its whole mass (at most 300). Masses: the walls as modelled; a ground floor of stone, tile or earth 300 kg/m² (boards 30); a timber floor between storeys 40; partitions of lath and lime plaster 100 (boards 25), their area read from the rooms; the roof from below: channel tile 70, Marseille tile 45, slate 60, stone slabs 150, boards 15, earth or a lime terrace 300; thatch, a lining over 0.3 m²K/W, r = 0.',
+      'Despacho n.º 15793-K/2013: I<sub>t</sub> = Σ M<sub>si</sub> r S<sub>i</sub> / A<sub>p</sub> — fraca abaixo de 150 kg/m², média de 150 a 400, forte acima de 400. Sem isolamento, um elemento da envolvente ou uma parede de meação dá metade da sua massa (no máximo 150 kg/m²), um elemento interior a massa toda (no máximo 300). Massas: as paredes como estão no modelo; pavimento térreo de pedra, ladrilho ou terra 300 kg/m² (soalho 30); soalho entre pisos 40; divisórias de tabique 100 (tabuado 25), com a área lida das divisões; a cobertura vista de baixo: telha de canudo 70, telha marselha 45, lousa 60, lajes de pedra 150, tabuado 15, terra ou açoteia 300; o colmo, revestimento acima de 0,3 m²K/W, r = 0.',
+      'Metoda portugalskiego REH (Despacho n.º 15793-K/2013), do nauki: I<sub>t</sub> = Σ M<sub>si</sub> r S<sub>i</sub> / A<sub>p</sub> — słaba poniżej 150 kg/m², średnia 150–400, silna powyżej 400. Bez izolacji element przegrody zewnętrznej lub ściana wspólna daje połowę swojej masy (najwyżej 150 kg/m²), element wewnętrzny całą (najwyżej 300). Masy: ściany jak w modelu; podłoga na gruncie z kamienia, płytek lub gliny 300 kg/m² (deski 30); strop drewniany 40; ścianki działowe tynkowane 100 (z desek 25), z powierzchnią z pomieszczeń; dach od spodu: dachówka 45–70, łupek 60, płyty kamienne 150, deski 15, ziemia 300; strzecha (opór ponad 0,3 m²K/W) r = 0.') }));
   }
   /* the psychrometric chart */
   host.appendChild(section(SY('The climate on the psychrometric chart (Givoni, 1992)', 'O clima na carta psicrométrica (Givoni, 1992)', 'Klimat na wykresie psychrometrycznym (Givoni, 1992)'), 'L.02'));
