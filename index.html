@@ -1125,13 +1125,15 @@ const APP = {
    with no entry in the dictionary falls through unchanged, so an untranslated
    phrase appears in English instead of breaking the page. */
 let LANG = 'en';
-const PT = {};                       // European Portuguese, filled in at the foot of this script
+const PT = {};
+const AIRX_TR = {"Air and water (L.05)": "Ar e água (aula 05)", "Add a wind tower": "Juntar uma torre de vento", "Height above the ridge": "Altura acima da cumeeira", "Shaft section": "Secção da conduta", "Water at its base (evaporation)": "Água na base (evaporação)", "Add an earth tube": "Juntar um tubo enterrado", "Intake on the side": "Tomada de ar do lado", "Buried length": "Comprimento enterrado", "Pipe diameter": "Diâmetro do tubo", "Air flow (fan)": "Caudal de ar (ventilador)", "Add terracotta cones at an inlet": "Juntar cones de terracota numa entrada de ar", "On the side": "Do lado", "hottest afternoon": "tarde mais quente", "wet bulb": "bolbo húmido", "Wind tower": "Torre de vento", "by day an inlet": "de dia entra", "at its mouth": "na boca", "by night an exhaust": "de noite sai", "water at its base": "água na base", "air in at": "o ar entra a", "Earth tube": "Tubo enterrado", "needs the monthly temperatures of the site": "precisa das temperaturas mensais do local", "ground at": "solo a", "Terracotta cones": "Cones de terracota", "summer air in at": "o ar de verão entra a", "this side is not where the summer air comes in — move them to the inlet": "este lado não é por onde entra o ar de verão — passe-os para a entrada", "humid air: evaporation barely cools": "ar húmido: a evaporação quase não arrefece", "wind tower": "torre de vento", "water": "água", "earth tube": "tubo enterrado", "terracotta cones": "cones de terracota"};                       // European Portuguese, filled in at the foot of this script
 const STATIC_PT = {};                // static markup blocks, keyed by data-t
 const I18N_MISSING = new Set();      // anything asked for but not translated
 /* Numbers are abstracted out before lookup, so one entry covers every value a
    caption can take: "Range 4.3 to 21.7 °C" is keyed as "Range {} to {} °C". */
 const NUM_RE = /-?\d+(?:[ ., ]\d+)*/g;
 function t(s) {
+  if (AIRX_TR[s] && !PT[s]) PT[s] = AIRX_TR[s];
   if (LANG === 'en' || typeof s !== 'string' || !s) return s;
   const direct = PT[s];
   if (direct !== undefined) return direct;
@@ -1573,7 +1575,7 @@ let PANELS = [];
    the roof pitch, and the roof's south-collector area follows the plan's
    footprint — so both tabs read and write the same two objects, reset
    fresh each time a site is mounted. */
-let MASS = null, ROOF = null, OPEN = null, SUNSP = null, RWIN = null, TURB = null;
+let MASS = null, ROOF = null, OPEN = null, SUNSP = null, RWIN = null, TURB = null, AIRX = null, AIRX_OUT = null;
 /* The Environmental tab's view: the day and solar hour driven on its sun
    path, the base map, the camera, and where the building stands on its plot
    (null: on the site's own coordinates). */
@@ -1838,6 +1840,18 @@ const wetBulbC = (T, RH) => T * Math.atan(0.151977 * Math.sqrt(RH + 8.313659)) +
  *  · Downwind the layer deepens about 0.1 m for every metre, so both
  *    effects fall as 1.5 / (1.5 + 0.1 x).
  */
+/** L.05's air-and-water elements drawn in Outdoors: a wind tower on the roof (with water at its base or not), an
+    earth tube under the garden, terracotta cones at an inlet. One of each; off until the student adds it. */
+const airxDefaults = () => ({ tower:{ on:false, x:NaN, y:NaN, h:2.5, a:1.0, water:false }, tube:{ on:false, f:'N', L:30, z:2.0, d:0.2, q:150 }, cone:{ on:false, f:'S' } });
+const airxRestore = o => {
+  const A = airxDefaults(), num = (v, a, b, d) => isFinite(+v) && v !== null && v !== '' ? clamp(+v, a, b) : d, F = f => ['S', 'N', 'E', 'W'].includes(f);
+  if (!o || typeof o !== 'object') return A;
+  const T = o.tower || {}, U = o.tube || {}, K = o.cone || {};
+  Object.assign(A.tower, { on:!!T.on, x:num(T.x, -60, 60, NaN), y:num(T.y, -60, 60, NaN), h:num(T.h, 1, 6, 2.5), a:num(T.a, 0.25, 4, 1), water:!!T.water });
+  Object.assign(A.tube, { on:!!U.on, f:F(U.f) ? U.f : 'N', L:num(U.L, 10, 60, 30), z:num(U.z, 1, 4, 2), d:num(U.d, 0.1, 0.4, 0.2), q:num(U.q, 50, 400, 150) });
+  Object.assign(A.cone, { on:!!K.on, f:F(K.f) ? K.f : 'S' });
+  return A;
+};
 function waterEffect(w, E) {
   const A = waterArea(w), dep = clamp(+w.depth || 0, 0.05, 5);
   const lag = Math.max(0, E.Tmean - E.Tann) * Math.min(0.3, dep / 6);
@@ -16842,6 +16856,53 @@ function buildVentilation(host) {
     return { E, list, Lday:list.reduce((a2, o) => a2 + o.R.Lday, 0), vol:list.reduce((a2, o) => a2 + o.R.vol, 0),
       house:reach.length ? { dT, de, dAT:-dT + 0.33 * de * 10, RH0:100 * pa / psatKPa(E.Ta), RH1:100 * Math.min(1, (pa + de) / psatKPa(E.Ta - dT)), x:Math.min.apply(null, reach.map(o => o.xh)) } : null };
   };
+  /* ---- L.05, carry the heat away: a wind tower, an earth tube, terracotta cones ----
+     Answered on the same hot afternoon as the water (the warmest month's mean plus half its daily range, at the
+     humidity set for the water). Wind tower: by day an inlet, Q = 0.61 · A_e · U(top) · √0.9, A_e its mouth in series with the openable windows, (the tower's windward
+     mouth against the house's lee, ΔCp ≈ 0.9), U by the same terrain, exposure and power law as at the eaves; by night
+     an exhaust, Q = 0.61 · A_e · √(2 g H ΔT / T) with ΔT the stack's indoor excess; with water at its base, direct
+     evaporation takes the air 70 % of the way to the wet bulb. Earth tube: the ground at its depth by Kusuda and
+     Achenbach (1965), soil diffusivity 0.043 m²/day; the pipe's film by Dittus–Boelter; the air leaves at
+     T_g + (T_in − T_g) · e^(−hπDL / ṁc_p). Terracotta cones: water on porous clay at an inlet, 50 % of the way to
+     the wet bulb, on the summer air that comes in through that face. */
+  const airxNow = () => {
+    const E = waterAirNow(), tt = C && C.t && C.t.length === 12 ? C.t : null, rho = airDensity(), cp = 1006;
+    const Twb = wetBulbC(E.Ta, clamp(E.RH, 5, 100)), dep = Math.max(0, E.Ta - Twb), V = Math.max(1, formFactor(G, RF).V);
+    const out = { Ta:E.Ta, RH:E.RH, Twb, dep, mi:E.mi, g2:null, tower:null, tube:null, cone:null };
+    const ridge = roofModel(G, RF).ridge, sw = seasonWind('summer'), a = ALPHA[terrainKey] != null ? ALPHA[terrainKey] : 0.18;
+    /* the ground by Kusuda and Achenbach: the annual wave of the monthly means, damped and delayed with depth */
+    let TgAt = null;
+    if (tt) {
+      const Tm = tt.reduce((s, v) => s + v, 0) / 12, mx = Math.max.apply(null, tt), mn = Math.min.apply(null, tt), mc = tt.indexOf(mn), al = 0.043;
+      TgAt = (z, m) => Tm - (mx - mn) / 2 * Math.exp(-z * Math.sqrt(Math.PI / (365 * al))) * Math.cos(2 * Math.PI / 365 * (MID_DOY[m] - MID_DOY[mc] - z / 2 * Math.sqrt(365 / (Math.PI * al))));
+      out.g2 = { hot:TgAt(2, E.mi), cold:TgAt(2, mc), mc, mn };
+    }
+    /* the tower's air also has to leave through the house: its mouth in series with all the openable windows */
+    const Aw = ['S', 'N', 'E', 'W'].reduce((s, f) => s + openArea(f), 0);
+    const T = AIRX.tower;
+    if (T.on) {
+      const Ae = Aw > 0 ? 1 / Math.sqrt(1 / (T.a * T.a) + 1 / (Aw * Aw)) : 0;
+      const top = ridge + T.h, Ut = sw.spd * (TERRAIN_WIND[terrainKey] || 1) * (EXPOSURE_WIND[windKey] || 1) * Math.pow(Math.max(2, top) / 10, a);
+      const Qd = 0.61 * Ae * Ut * Math.sqrt(0.9), H = Math.max(1, top - 1.2), dTs = SCENE.stackDT || 3, Tn = E.Tmean - E.dtr / 2;
+      const Qn = 0.61 * Ae * Math.sqrt(2 * 9.81 * H * dTs / (273.15 + Tn + dTs)), dTe = T.water ? 0.7 * dep : 0;
+      out.tower = { top, Ut, Ae, Aw, Qd, achD:Qd * 3600 / V, Qn, achN:Qn * 3600 / V, H, Tn, dTe, sup:E.Ta - dTe, kW:rho * cp * Qd * dTe / 1000 };
+    }
+    const U = AIRX.tube;
+    if (U.on && TgAt) {
+      const mn = out.g2.mn, mc = out.g2.mc, Tg = m => TgAt(U.z, m);
+      const q = U.q / 3600, vel = q / (Math.PI * U.d * U.d / 4), Re = vel * U.d / 1.5e-5, h = 0.023 * Math.pow(Re, 0.8) * Math.pow(0.71, 0.4) * 0.026 / U.d;
+      const eff = 1 - Math.exp(-h * Math.PI * U.d * U.L / (rho * q * cp));
+      const run = (Tin, m) => { const g = Tg(m), To = Tin - eff * (Tin - g); return { Tin, Tg:g, To, W:rho * q * cp * (Tin - To) }; };
+      const hot = run(E.Ta, E.mi), cold = run(mn - E.dtr / 2, mc);
+      out.tube = { eff, vel, h, Tg:tt.map((v, m) => Tg(m)), months:tt.map((v, m) => run(v, m)), hot, cold, mc, ach:U.q / V };
+    }
+    const K = AIRX.cone;
+    if (K.on) {
+      const sa = summerAir(), Q = (sa.SN.inlet === K.f ? sa.SN.Q : 0) + (sa.EW.inlet === K.f ? sa.EW.Q : 0), dTe = 0.5 * dep;
+      out.cone = { f:K.f, Q, dTe, sup:E.Ta - dTe, kW:rho * cp * Q * dTe / 1000, inlet:Q > 0 };
+    }
+    return out;
+  };
   const waterNew = (kind, x, y) => kind === 'pond'
     ? { kind:'pond', shape:'oval', a:6, b:4, depth:0.8, x:+x.toFixed(1), y:+y.toFixed(1) }
     : { kind:'pool', shape:'rect', a:8, b:4, depth:1.5, x:+x.toFixed(1), y:+y.toFixed(1) };
@@ -16860,6 +16921,7 @@ function buildVentilation(host) {
   const summerBand = s => s.v >= 1.0 ? 'ok' : s.v >= 0.5 ? 'empty' : 'bad';
   SCORES.ventilation = () => {
     const fv = formVerdicts(), fr = fv.reach, ww = winterWind(), sa = summerAir();
+    let ax = null; try { ax = airxNow(); } catch (e) { console.error(e); } AIRX_OUT = ax;
     return { 'Winter wind, open ground at eaves (m/s)':+ww.U.toFixed(2), 'Winter wind at the windward walls (m/s)':+ww.Uwall.toFixed(2), 'Winter wind cut (%)':Math.round(100 * ww.cut),
       'Summer air speed at the inlet windows (m/s)':+sa.v.toFixed(2), 'Summer cross flow (m³/h)':Math.round(sa.Qwind * 3600), 'Summer air changes (1/h)':+sa.ach.toFixed(1),
       'Roof windows in the stack':sa.stack.n, 'Summer stack flow through the roof windows (m³/h)':Math.round(sa.stack.Q * 3600), 'Stack height inlets to roof windows (m)':+sa.stack.dh.toFixed(2),
@@ -16870,6 +16932,7 @@ function buildVentilation(host) {
       'Floor cross-ventilable %':Math.round(100 * fr.cross / Math.max(1e-9, fr.total)), 'Floor single-sided %':Math.round(100 * fr.single / Math.max(1e-9, fr.total)),
       'Floor beyond reach %':Math.round(100 * fr.none / Math.max(1e-9, fr.total)),
       'Glass facing the winter wind unsheltered %':Math.round(100 * fv.glassShare), 'Windward wall self-sheltered %':Math.round(100 * fv.wm.share),
+      'Wind tower on':!!(ax && ax.tower), 'Wind tower day air changes (1/h)':ax && ax.tower ? +ax.tower.achD.toFixed(1) : null, 'Wind tower night air changes (1/h)':ax && ax.tower ? +ax.tower.achN.toFixed(1) : null, 'Wind tower evaporative drop (K)':ax && ax.tower ? +ax.tower.dTe.toFixed(1) : null, 'Earth tube on':!!(ax && ax.tube), 'Earth tube outlet, hottest afternoon (°C)':ax && ax.tube ? +ax.tube.hot.To.toFixed(1) : null, 'Earth tube outlet, coldest month (°C)':ax && ax.tube ? +ax.tube.cold.To.toFixed(1) : null, 'Terracotta cones on':!!(ax && ax.cone), 'Terracotta cones drop at the inlet (K)':ax && ax.cone && ax.cone.inlet ? +ax.cone.dTe.toFixed(1) : null,
       'Turbine on':!!(TURB && TURB.on), 'Turbine rotor diameter (m)':TURB ? +TURB.diam.toFixed(1) : null,
       'Turbine hub height (m)':TURB ? +TURB.hub.toFixed(1) : null,
       'Turbine hub mean wind (m/s)':TURB && TURB.on ? +turbAnnual(TURB, WIND_M, S.alt).hubMean.toFixed(2) : null,
@@ -17461,6 +17524,59 @@ function buildVentilation(host) {
     turbBox.appendChild(turbSays);
   }
   buildTurbUI();
+
+  /* ---- L.05, carry the heat away: wind tower, earth tube, terracotta cones ---- */
+  props.appendChild(el('div', { class:'gh', text:'Air and water (L.05)' }));
+  const airxBox = props.appendChild(el('div'));
+  const airxSays = el('p', { class:'hint' });
+  const airxBB = () => planModel(G).bbox;
+  const airxClampTower = () => { const b = airxBB(), T = AIRX.tower;
+    if (!isFinite(T.x) || !isFinite(T.y) || T.x < b[0] + 0.5 || T.x > b[2] - 0.5 || T.y < b[1] + 0.5 || T.y > b[3] - 0.5) {
+      T.x = isFinite(T.x) ? clamp(T.x, b[0] + 0.5, b[2] - 0.5) : (b[0] + b[2]) / 2; T.y = isFinite(T.y) ? clamp(T.y, b[1] + 0.5, b[3] - 0.5) : (b[1] + b[3]) / 2; } };
+  const faceOpts = () => FACES.map(f => ({ value:f, label:t(FACE_NAME[f]) }));
+  function buildAirxUI() {
+    airxBox.innerHTML = "";
+    if (AIRX.tower.on) airxClampTower();
+    const T = AIRX.tower, U = AIRX.tube, K = AIRX.cone;
+    airxBox.appendChild(checkCtl('Add a wind tower', T.on, v => { T.on = v === true; if (T.on) airxClampTower(); buildAirxUI(); refresh(); }));
+    if (T.on) {
+      const b = airxBB();
+      airxBox.appendChild(rangeCtl('Height above the ridge', 1, 6, 0.5, T.h, v => { T.h = +(+v).toFixed(1); refresh(); }, v => fmt(v, 1) + ' m'));
+      airxBox.appendChild(rangeCtl('Shaft section', 0.25, 4, 0.25, T.a, v => { T.a = +(+v).toFixed(2); refresh(); }, v => fmt(v, 2) + ' m²'));
+      airxBox.appendChild(rangeCtl('Position east', Math.ceil(b[0] + 0.5), Math.floor(b[2] - 0.5), 0.5, T.x, v => { T.x = +v; refresh(); }, v => fmt(v, 1) + ' m'));
+      airxBox.appendChild(rangeCtl('Position north', Math.ceil(b[1] + 0.5), Math.floor(b[3] - 0.5), 0.5, T.y, v => { T.y = +v; refresh(); }, v => fmt(v, 1) + ' m'));
+      airxBox.appendChild(checkCtl('Water at its base (evaporation)', T.water, v => { T.water = v === true; refresh(); }));
+    }
+    airxBox.appendChild(checkCtl('Add an earth tube', U.on, v => { U.on = v === true; buildAirxUI(); refresh(); }));
+    if (U.on) {
+      airxBox.appendChild(segCtl('Intake on the side', faceOpts(), U.f, v => { U.f = v; refresh(); }));
+      airxBox.appendChild(rangeCtl('Buried length', 10, 60, 5, U.L, v => { U.L = +v; refresh(); }, v => fmt(v, 0) + ' m'));
+      airxBox.appendChild(rangeCtl('Depth', 1, 4, 0.5, U.z, v => { U.z = +v; refresh(); }, v => fmt(v, 1) + ' m'));
+      airxBox.appendChild(rangeCtl('Pipe diameter', 0.1, 0.4, 0.05, U.d, v => { U.d = +(+v).toFixed(2); refresh(); }, v => fmt(v * 100, 0) + ' cm'));
+      airxBox.appendChild(rangeCtl('Air flow (fan)', 50, 400, 25, U.q, v => { U.q = +v; refresh(); }, v => fmt(v, 0) + ' m³/h'));
+    }
+    airxBox.appendChild(checkCtl('Add terracotta cones at an inlet', K.on, v => { K.on = v === true; buildAirxUI(); refresh(); }));
+    if (K.on) airxBox.appendChild(segCtl('On the side', faceOpts(), K.f, v => { K.f = v; refresh(); }));
+    airxBox.appendChild(airxSays);
+  }
+  const syncAirxUI = () => {
+    let o = null; try { o = airxNow(); } catch (e) { console.error(e); }
+    if (!o) { airxSays.innerHTML = ''; return; }
+    const L = [];
+    const hot = t('hottest afternoon') + ' ' + fmt(o.Ta, 1) + ' °C, ' + t('wet bulb') + ' ' + fmt(o.Twb, 1) + ' °C';
+    if (o.tower) L.push('<b>' + t('Wind tower') + '</b>: ' + t('by day an inlet') + ' <b>' + fmt(o.tower.Qd * 3600, 0) + ' m³/h</b> (' + fmt(o.tower.achD, 1) + ' ' + t('air changes/h') + ', ' + fmt(o.tower.Ut, 1) + ' m/s ' + t('at its mouth') + ')'
+      + ' · ' + t('by night an exhaust') + ' <b>' + fmt(o.tower.Qn * 3600, 0) + ' m³/h</b> (' + fmt(o.tower.achN, 1) + ' ' + t('air changes/h') + ')'
+      + (AIRX.tower.water ? '<br>' + t('water at its base') + ': ' + t('air in at') + ' <b>' + fmt(o.tower.sup, 1) + ' °C</b> (−' + fmt(o.tower.dTe, 1) + ' K, ' + fmt(o.tower.kW, 1) + ' kW)' : ''));
+    if (AIRX.tube.on && !o.tube) L.push('<b>' + t('Earth tube') + '</b>: ' + t('needs the monthly temperatures of the site'));
+    if (o.tube) L.push('<b>' + t('Earth tube') + '</b>: ' + t('ground at') + ' ' + fmt(AIRX.tube.z, 1) + ' m ' + fmt(Math.min.apply(null, o.tube.Tg), 1) + '–' + fmt(Math.max.apply(null, o.tube.Tg), 1) + ' °C · '
+      + t('summer') + ' ' + fmt(o.tube.hot.Tin, 1) + ' → <b>' + fmt(o.tube.hot.To, 1) + ' °C</b> · ' + t('winter') + ' ' + fmt(o.tube.cold.Tin, 1) + ' → <b>' + fmt(o.tube.cold.To, 1) + ' °C</b> · '
+      + fmt(o.tube.ach, 2) + ' ' + t('air changes/h'));
+    if (o.cone) L.push('<b>' + t('Terracotta cones') + '</b>: ' + (o.cone.inlet ? t('summer air in at') + ' <b>' + fmt(o.cone.sup, 1) + ' °C</b> (−' + fmt(o.cone.dTe, 1) + ' K, ' + fmt(o.cone.kW, 1) + ' kW)'
+      : t('this side is not where the summer air comes in — move them to the inlet')));
+    if (L.length) L.push('<span style="color:var(--muted)">' + hot + (o.dep < 4 ? ' — ' + t('humid air: evaporation barely cools') : '') + '</span>');
+    airxSays.innerHTML = L.join('<br>');
+  };
+  buildAirxUI();
   rail.appendChild(siteHead); rail.appendChild(siteBox);
   const placeHint = el('span', { class:'hint', text:'' });
 
@@ -18382,6 +18498,46 @@ function buildVentilation(host) {
         });
       }
     });
+
+    /* ---- L.05: the wind tower on the roof, the earth tube under the garden, terracotta cones at an inlet ---- */
+    if (AIRX && (AIRX.tower.on || AIRX.tube.on || AIRX.cone.on)) {
+      const axB = planModel(G).bbox, axN = { S:[0, -1], N:[0, 1], E:[1, 0], W:[-1, 0] };
+      const axMid = f => f === 'S' ? [(axB[0] + axB[2]) / 2, axB[1]] : f === 'N' ? [(axB[0] + axB[2]) / 2, axB[3]] : f === 'E' ? [axB[2], (axB[1] + axB[3]) / 2] : [axB[0], (axB[1] + axB[3]) / 2];
+      const axBox = (x0, y0, z0, x1, y1, z1, fill, mark) => {
+        const F = [[[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 'S'], [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1], 'N'],
+          [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], 'E'], [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], 'W'],
+          [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 'T']];
+        F.map(q => ({ q, d:q.slice(0, 4).reduce((s, p) => s + camDepth(p[0], p[1], p[2]), 0) / 4 })).sort((p, q) => q.d - p.d).forEach(o => {
+          poly(o.q.slice(0, 4), fill, CH.ink, 1);
+          if (mark && mark.f === o.q[4]) poly(mark.pts, '#3a3f45', CH.ink, 0.8);
+        });
+      };
+      if (AIRX.tower.on) {
+        const T = AIRX.tower, s = Math.sqrt(T.a) / 2, rg = roofModel(G, RF).ridge, zt = rg + T.h, zb = rg - 1.0;
+        const wd = localDir((tunedWind().dir + 180) % 360), up = [-wd[0], -wd[1]];
+        const wf = Math.abs(up[0]) > Math.abs(up[1]) ? (up[0] > 0 ? 'E' : 'W') : (up[1] > 0 ? 'N' : 'S');
+        const x0 = T.x - s, x1 = T.x + s, y0 = T.y - s, y1 = T.y + s, m0 = zt - Math.min(1.2, T.h * 0.45), m1 = zt - 0.15, e = 0.12;
+        const mouth = { S:[[x0 + e, y0, m0], [x1 - e, y0, m0], [x1 - e, y0, m1], [x0 + e, y0, m1]], N:[[x1 - e, y1, m0], [x0 + e, y1, m0], [x0 + e, y1, m1], [x1 - e, y1, m1]],
+          E:[[x1, y0 + e, m0], [x1, y1 - e, m0], [x1, y1 - e, m1], [x1, y0 + e, m1]], W:[[x0, y1 - e, m0], [x0, y0 + e, m0], [x0, y0 + e, m1], [x0, y1 - e, m1]] }[wf];
+        axBox(x0, y0, zb, x1, y1, zt, T.water ? '#DCEFF7' : '#EFE9DF', { f:wf, pts:mouth });
+        const lp = proj(T.x, T.y, zt + 0.9);
+        label(ctx, t('wind tower') + (T.water ? ' · ' + t('water') : ''), lp[0], lp[1], '#1D4ED8', FM(10), 'center', 'middle');
+      }
+      if (AIRX.tube.on) {
+        const U = AIRX.tube, m = axMid(U.f), n = axN[U.f], d = Math.min(U.L, 14), P = [m[0] + n[0] * d, m[1] + n[1] * d];
+        const gW = 0, gP = terraAt(P[0], P[1]);
+        poly([[m[0], m[1], gW], [m[0], m[1], gW - U.z], [P[0], P[1], gP - U.z], [P[0], P[1], gP]], null, '#8B5E3C', 1.8, [6, 4]);
+        axBox(P[0] - 0.2, P[1] - 0.2, gP, P[0] + 0.2, P[1] + 0.2, gP + 1.0, '#C9B79C');
+        const lp = proj(P[0], P[1], gP + 1.6);
+        label(ctx, t('earth tube') + ' ' + fmt(U.L, 0) + ' m · −' + fmt(U.z, 1) + ' m', lp[0], lp[1], '#8B5E3C', FM(10), 'center', 'middle');
+      }
+      if (AIRX.cone.on) {
+        const K = AIRX.cone, m = axMid(K.f), n = axN[K.f], c = [m[0] + n[0] * 0.7, m[1] + n[1] * 0.7], g = terraAt(c[0], c[1]);
+        axBox(c[0] - 0.4, c[1] - 0.4, g, c[0] + 0.4, c[1] + 0.4, g + 1.3, '#C8714A');
+        const lp = proj(c[0], c[1], g + 1.9);
+        label(ctx, t('terracotta cones'), lp[0], lp[1], '#9A4A2A', FM(10), 'center', 'middle');
+      }
+    }
 
     /* ---- a garden turbine: mast and three blades facing the wind ---- */
     if (TURB && TURB.on) {
@@ -19371,6 +19527,7 @@ function buildVentilation(host) {
     syncWindCtls();
     syncWaterUI();
     syncStackUI();
+    syncAirxUI();
     vegCount.textContent = VEGETATION.length + '/10';
     /* exposure follows the surroundings every refresh: the relief names the
        terrain, the mapped neighbours name the shelter */
@@ -33822,7 +33979,7 @@ function studyJSON() {
     clim:{ t:C.t.slice(), p:C.p.slice(), source:C.source || '', mode:C.mode || '' },
     env:{ plot:ENV.plot ? { lat:ENV.plot.lat, lon:ENV.plot.lon } : null, doy:ENV.doy, h:ENV.h,
       map:ENV.map, view:ENV.view, az:isFinite(+ENV.az) ? +(+ENV.az).toFixed(1) : 225, wide:!!ENV.wide, nb:ENV.nb !== false },
-    mass:MASS, roof:ROOF, open:OPEN, sunsp:SUNSP, rwin:RWIN, turb:TURB, veg:SCENE.veg, walls:SCENE.walls, water:SCENE.water, waterAir:SCENE.waterAir || null, stackDT:SCENE.stackDT,
+    mass:MASS, roof:ROOF, open:OPEN, sunsp:SUNSP, rwin:RWIN, turb:TURB, airx:AIRX, veg:SCENE.veg, walls:SCENE.walls, water:SCENE.water, waterAir:SCENE.waterAir || null, stackDT:SCENE.stackDT,
     render:{ prompt:RENDER_PROMPT },
     surf:{ sel:SF.sel, noise:SF.noise },
     vern:STATE.vern || null,
@@ -34564,6 +34721,7 @@ function synData(X) {
   const mt = vmMetrics(X.vm), C = loadNormals(), S = STATE.site || {}, out = { mt, rows:[] };
   const sc = {}; for (const k in SCORES) { try { sc[k] = SCORES[k](); } catch (e) { sc[k] = null; } }
   out.sc = sc;
+  out.ax = typeof AIRX_OUT !== 'undefined' && AIRX_OUT ? AIRX_OUT : null;
   /* daylight: glazing over floor (RGEU art. 71, 1/10), and the average daylight factor */
   const vs = vmAllVols(X.vm); let inner = 0; vs.forEach(v => { inner += 2 * vmArea(v) * v.fl + vmPerim(v) * vmH(v); });
   const Ag = mt.glaze * SY_DF.frame, DF = inner > 0 ? SY_DF.T * Ag * SY_DF.theta / (inner * (1 - SY_DF.R * SY_DF.R)) : 0;
@@ -34606,6 +34764,17 @@ function synChecks(D) {
   { const R = (D.rooms || []).filter(r => r.aim != null); if (R.length) rows.push(['L.08', SY('Rooms that reach their daylight factor (BS 8206-2)', 'Divisões que atingem o seu fator de luz diurna (BS 8206-2)', 'Pomieszczenia osiągające swój współczynnik światła dziennego (BS 8206-2)'),
     R.filter(r => r.avg >= r.aim).length + ' / ' + R.length, R.every(r => r.avg >= r.aim)]); }
   rows.push(['L.05', SY('Glass on the facades: start at 30 %, then adjust to the climate', 'Vidro nas fachadas: partir de 30 % e ajustar ao clima', 'Szkło na elewacjach: zacząć od 30 % i dostosować do klimatu'), f1(D.mt.glazePct) + ' %', null]);
+  if (D.ax) { const A = D.ax;
+    rows.push(['L.05', SY('Evaporation needs dry air: wet-bulb depression on the hottest afternoon', 'A evaporação pede ar seco: depressão do bolbo húmido na tarde mais quente', 'Parowanie wymaga suchego powietrza: obniżenie termometru mokrego w najgorętsze popołudnie'),
+      fmt(A.dep, 1) + ' K (' + fmt(A.Ta, 1) + ' → ' + fmt(A.Twb, 1) + ' °C)', null]);
+    if (A.g2) rows.push(['L.05', SY('The ground at 2 m in the hottest month, for an earth tube', 'O solo a 2 m no mês mais quente, para um tubo enterrado', 'Grunt na 2 m w najcieplejszym miesiącu, dla wymiennika gruntowego'),
+      fmt(A.g2.hot, 1) + ' °C ' + SY('against', 'contra', 'wobec') + ' ' + fmt(A.Ta, 1) + ' °C ' + SY('of air', 'de ar', 'powietrza'), null]);
+    if (A.tower) rows.push(['L.05', SY('Wind tower: air changes by day, 5 an hour or more', 'Torre de vento: renovações de dia, 5 por hora ou mais', 'Wieża wiatrowa: wymiany powietrza w dzień, 5 na godzinę lub więcej'),
+      fmt(A.tower.achD, 1) + ' /h · ' + SY('night', 'noite', 'noc') + ' ' + fmt(A.tower.achN, 1) + ' /h' + (A.tower.dTe > 0 ? ' · −' + fmt(A.tower.dTe, 1) + ' K' : ''), A.tower.achD >= 5]);
+    if (A.tube) rows.push(['L.05', SY('Earth tube: the air it brings in, summer and winter', 'Tubo enterrado: o ar que traz, verão e inverno', 'Wymiennik gruntowy: powietrze, które dostarcza, latem i zimą'),
+      fmt(A.tube.hot.Tin, 1) + ' → ' + fmt(A.tube.hot.To, 1) + ' °C · ' + fmt(A.tube.cold.Tin, 1) + ' → ' + fmt(A.tube.cold.To, 1) + ' °C', null]);
+    if (A.cone) rows.push(['L.05', SY('Terracotta cones at the summer inlet', 'Cones de terracota na entrada do ar de verão', 'Stożki z terakoty przy letnim nawiewie'),
+      A.cone.inlet ? '−' + fmt(A.cone.dTe, 1) + ' K · ' + fmt(A.cone.kW, 1) + ' kW' : SY('not on the inlet side', 'fora do lado da entrada', 'nie po stronie nawiewu'), A.cone.inlet]); }
   rows.push(['L.04', SY('Rain on the roof (plan × rain × 0.8) against 60 L per person a day', 'Chuva na cobertura (planta × precipitação × 0,8) contra 60 L por pessoa e dia', 'Deszcz na dachu (rzut × opad × 0,8) wobec 60 L na osobę dziennie'),
     f0(D.yield) + ' / ' + f0(D.need) + ' m³ · ' + f0(D.need > 0 ? 100 * D.yield / D.need : 0) + ' %', D.yield >= D.need]);
   rows.push(['L.04', SY('Cistern for the dry months (under 30 mm)', 'Cisterna para os meses secos (abaixo de 30 mm)', 'Zbiornik na suche miesiące (poniżej 30 mm)'),
@@ -34669,6 +34838,14 @@ function synDraft(D, X) {
     ['solar', 'vent', 'mass', 'massnv', 'evap'].forEach(k => { const w = when(k); if (w.length) E.push(gvLab(k) + ' (' + w.join(', ') + ')'); }); }
   if (D.Z && SCE_STRAT[D.Z.key]) { const z = SCE_STRAT[D.Z.key]; E.push(SY('Winter', 'Inverno', 'Zima') + ': ' + VL(z.w[0]) + ' ' + VL(z.w[1])); E.push(SY('Summer', 'Verão', 'Lato') + ': ' + VL(z.s[0]) + ' ' + VL(z.s[1])); }
   if (D.zn && D.zn.k < D.zn.n) E.push('L.04 · ' + SY('Turn the plan round the compass by hour of use: living to the south, bedrooms and the kitchen to the morning sun, stores, stairs and the entrance to the north and the wind as the buffer', 'Rodar a planta pela bússola conforme a hora de uso: estar a sul, quartos e cozinha ao sol da manhã, arrumos, escadas e entrada a norte e ao vento, como tampão', 'Ułożyć rzut według pory użytkowania: pokój dzienny na południe, sypialnie i kuchnię do porannego słońca, schowki, schody i wejście na północ i od wiatru, jako bufor'));
+  if (D.ax) { const A = D.ax, evapOn = (A.tower && A.tower.dTe > 0) || (A.cone && A.cone.inlet);
+    if (A.dep >= 8) O.push('L.05 · ' + SY('Dry summer air: evaporation can take', 'Ar de verão seco: a evaporação pode tirar', 'Suche letnie powietrze: parowanie może odjąć') + ' ' + fmt(0.7 * A.dep, 1) + ' K');
+    if (A.dep < 4) T.push('L.05 · ' + SY('Humid summer air: evaporation barely cools', 'Ar de verão húmido: a evaporação quase não arrefece', 'Wilgotne letnie powietrze: parowanie prawie nie chłodzi') + ' (' + fmt(A.dep, 1) + ' K)');
+    if (A.g2 && A.Ta - A.g2.hot >= 6) O.push('L.05 · ' + SY('Cool ground: at 2 m it is', 'Solo fresco: a 2 m está a', 'Chłodny grunt: na 2 m ma') + ' ' + fmt(A.g2.hot, 1) + ' °C ' + SY('in the hottest month', 'no mês mais quente', 'w najcieplejszym miesiącu'));
+    if (A.tower && A.tower.achD < 5) W.push('L.05 · ' + SY('Wind tower', 'Torre de vento', 'Wieża wiatrowa') + ': ' + fmt(A.tower.achD, 1) + ' ' + SY('air changes an hour by day', 'renovações por hora de dia', 'wymian na godzinę w dzień'));
+    if (A.cone && !A.cone.inlet) W.push('L.05 · ' + SY('Terracotta cones on a side the summer air does not come in by', 'Cones de terracota num lado por onde não entra o ar de verão', 'Stożki z terakoty po stronie, którą nie wchodzi letnie powietrze'));
+    if (A.dep >= 8 && !evapOn) E.push('L.05 · ' + SY('Cool the air with water where it comes in: a pond upwind, a wind tower with water at its base, terracotta cones at the inlet', 'Arrefecer o ar com água onde entra: um tanque a barlavento, uma torre de vento com água na base, cones de terracota na entrada', 'Chłodzić powietrze wodą tam, gdzie wchodzi: staw od strony wiatru, wieża wiatrowa z wodą u podstawy, stożki z terakoty przy nawiewie'));
+    if (A.g2 && A.Ta - A.g2.hot >= 6 && !A.tube) E.push('L.05 · ' + SY('Draw the fresh air through an earth tube, 2 m down: the ground is', 'Fazer entrar o ar novo por um tubo enterrado a 2 m: o solo está a', 'Prowadzić świeże powietrze przez wymiennik gruntowy na 2 m: grunt ma') + ' ' + fmt(A.g2.hot, 1) + ' °C'); }
   (D.plmv || []).filter(r => !r[2]).forEach(r => E.push((r[0] === 'warsaw' ? 'L.05 · ' : 'L.03 · ') + syMv(r[0], 2)));
   W.forEach(w => { if (/L\.08/.test(w)) E.push(SY('Open the darker rooms to the sky: more glass on the facade that the sun does not overheat, light walls inside', 'Abrir ao céu as divisões mais escuras: mais vidro na fachada que o sol não sobreaquece, paredes interiores claras', 'Otworzyć ciemniejsze pomieszczenia na niebo: więcej szkła na elewacji, której słońce nie przegrzewa, jasne ściany wewnątrz'));
     if (/L\.04 · .*(Rain|Chuva|Deszcz)/.test(w)) E.push(SY('Keep the roof water: a cistern sized for the dry months', 'Guardar a água da cobertura: cisterna dimensionada para os meses secos', 'Zatrzymać wodę z dachu: zbiornik na suche miesiące'));
@@ -34770,6 +34947,26 @@ function buildSynthesis(host) {
       'UTCI (Bröde et al., 2012), °C of equivalent air, at 15 h solar on the month’s mean day — the lecture’s levers: shade cuts the radiant load most, wind cools in summer and chills in winter. Air: the normals swung by the ERA5 daily range; humidity: the ERA5 mean daily minimum; open wind 0.6 × the ERA5 mean daily maximum at 10 m, sheltered 0.5 m/s. T<sub>mrt</sub>: the air plus the sun on a standing body, ASHRAE 55 SolarCal (direct, diffuse and ground-reflected at 0.25; in the shade no direct and half the sky); the ground and walls taken at air temperature. Clear-sky months read hotter, overcast ones cooler.',
       'UTCI (Bröde et al., 2012), °C de ar equivalente, às 15 h solares no dia médio do mês — as alavancas da aula: a sombra corta a carga radiante, o vento arrefece no verão e gela no inverno. Ar: as normais com a amplitude diária do ERA5; humidade: a mínima diária média do ERA5; vento aberto 0,6 × a máxima diária média do ERA5 a 10 m, abrigado 0,5 m/s. T<sub>mrt</sub>: o ar mais o sol sobre um corpo de pé, ASHRAE 55 SolarCal (direta, difusa e refletida pelo chão a 0,25; à sombra sem direta e com meio céu); chão e paredes à temperatura do ar.',
       'UTCI (Bröde i in., 2012), °C powietrza równoważnego, o 15:00 czasu słonecznego w przeciętnym dniu miesiąca — dźwignie z wykładu: cień tnie obciążenie promieniowaniem, wiatr chłodzi latem i wychładza zimą. Powietrze: normy z dobową amplitudą ERA5; wilgotność: średnie dobowe minimum ERA5; wiatr na otwartej przestrzeni 0,6 × średnie dobowe maksimum ERA5 na 10 m, w osłonie 0,5 m/s. T<sub>mrt</sub>: powietrze plus słońce na stojącym ciele, ASHRAE 55 SolarCal; podłoże i ściany w temperaturze powietrza.') }));
+  }
+  /* L.05: carry the heat away — wind tower, earth tube, evaporation */
+  if (D.ax) {
+    const A = D.ax, MO = SY('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', 'jan fev mar abr mai jun jul ago set out nov dez', 'sty lut mar kwi maj cze lip sie wrz paź lis gru').split(' '), R = [];
+    if (A.tower) R.push([SY('Wind tower', 'Torre de vento', 'Wieża wiatrowa'), SY('an inlet by day, an exhaust by night; with water at its base the air comes in cooled', 'entrada de dia, saída de noite; com água na base o ar entra arrefecido', 'w dzień nawiew, w nocy wywiew; z wodą u podstawy powietrze wchodzi schłodzone'),
+      fmt(A.tower.Qd * 3600, 0) + ' m³/h (' + fmt(A.tower.achD, 1) + ' /h) · ' + SY('night', 'noite', 'noc') + ' ' + fmt(A.tower.Qn * 3600, 0) + ' m³/h' + (A.tower.dTe > 0 ? ' · ' + SY('in at', 'entra a', 'wchodzi z') + ' ' + fmt(A.tower.sup, 1) + ' °C, ' + fmt(A.tower.kW, 1) + ' kW' : '')]);
+    if (A.tube) R.push([SY('Earth tube', 'Tubo enterrado', 'Wymiennik gruntowy'), SY('the air reaches the ground’s steady temperature before it enters', 'o ar chega à temperatura estável do solo antes de entrar', 'powietrze osiąga stałą temperaturę gruntu, zanim wejdzie'),
+      fmt(A.tube.hot.Tin, 1) + ' → ' + fmt(A.tube.hot.To, 1) + ' °C · ' + fmt(A.tube.cold.Tin, 1) + ' → ' + fmt(A.tube.cold.To, 1) + ' °C · ' + fmt(A.tube.eff * 100, 0) + ' % ' + SY('of the way', 'do caminho', 'drogi')]);
+    if (A.cone) R.push([SY('Terracotta cones', 'Cones de terracota', 'Stożki z terakoty'), SY('water on porous clay cools the air drawn through it', 'a água no barro poroso arrefece o ar que passa', 'woda na porowatej glinie chłodzi przepływające powietrze'),
+      A.cone.inlet ? SY('in at', 'entra a', 'wchodzi z') + ' ' + fmt(A.cone.sup, 1) + ' °C · ' + fmt(A.cone.kW, 1) + ' kW' : SY('not on the side the summer air comes in by', 'fora do lado por onde entra o ar de verão', 'nie po stronie, którą wchodzi letnie powietrze')]);
+    host.appendChild(section(SY('Carry the heat away: wind tower, earth tube, evaporation', 'Levar o calor: torre de vento, tubo enterrado, evaporação', 'Odprowadzić ciepło: wieża wiatrowa, wymiennik gruntowy, parowanie'), 'L.05', 'synthesis-air-water',
+      () => (A.tube ? A.tube.months.map((o, m) => [MO[m], fmt(o.Tin, 1), fmt(o.Tg, 1), fmt(o.To, 1)].map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n') : '')));
+    if (R.length) host.appendChild(dataTable([SY('Element', 'Elemento', 'Element'), SY('What it does', 'O que faz', 'Co robi'), SY('Your model, hottest afternoon', 'O seu modelo, tarde mais quente', 'Twój model, najgorętsze popołudnie')], R, [0, 1]));
+    else host.appendChild(el('p', { style:'font-size:12.5px', text:SY('Draw a wind tower, an earth tube or terracotta cones in Draw › Outdoors to read them here.', 'Desenhe uma torre de vento, um tubo enterrado ou cones de terracota em Desenhar › Exterior para os ler aqui.', 'Narysuj wieżę wiatrową, wymiennik gruntowy lub stożki z terakoty w Rysuj › Na zewnątrz, aby je tu odczytać.') }));
+    if (A.tube) host.appendChild(dataTable([''].concat(MO), [[SY('Air in, °C', 'Ar à entrada, °C', 'Powietrze na wlocie, °C')].concat(A.tube.months.map(o => fmt(o.Tin, 1))),
+      [SY('Ground at', 'Solo a', 'Grunt na') + ' ' + fmt(AIRX.tube.z, 1) + ' m, °C'].concat(A.tube.months.map(o => fmt(o.Tg, 1))), [SY('Air out, °C', 'Ar à saída, °C', 'Powietrze na wylocie, °C')].concat(A.tube.months.map(o => '<b>' + fmt(o.To, 1) + '</b>'))], [0]));
+    host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
+      'L.05. The hottest afternoon is the warmest month’s mean plus half its daily range, at the humidity set for the water in Outdoors. Wind tower: by day Q = 0.61 · A<sub>e</sub> · U · √0.9, U at its mouth by the terrain, exposure and power law of the eaves, A<sub>e</sub> its section in series with the openable windows; by night the stack, Q = 0.61 · A<sub>e</sub> · √(2gHΔT/T); with water, direct evaporation 70 % of the way to the wet bulb. Earth tube: the ground by Kusuda and Achenbach (1965), soil diffusivity 0.043 m²/day; the pipe by Dittus–Boelter; the air leaves at T<sub>g</sub> + (T<sub>in</sub> − T<sub>g</sub>)·e<sup>−hπDL/ṁc<sub>p</sub></sup>; monthly means in the table. Terracotta cones: 50 % of the way to the wet bulb, on the summer air through that side. Teaching estimates, not a design.',
+      'Aula 05. A tarde mais quente é a média do mês mais quente mais metade da amplitude diária, à humidade definida para a água no Exterior. Torre de vento: de dia Q = 0,61 · A<sub>e</sub> · U · √0,9, U na boca pelo terreno, exposição e lei de potência do beirado, A<sub>e</sub> a sua secção em série com as janelas que abrem; de noite a chaminé, Q = 0,61 · A<sub>e</sub> · √(2gHΔT/T); com água, evaporação direta a 70 % do caminho até ao bolbo húmido. Tubo enterrado: o solo segundo Kusuda e Achenbach (1965), difusividade 0,043 m²/dia; o tubo por Dittus–Boelter; o ar sai a T<sub>g</sub> + (T<sub>in</sub> − T<sub>g</sub>)·e<sup>−hπDL/ṁc<sub>p</sub></sup>; na tabela, as médias mensais. Cones de terracota: 50 % do caminho até ao bolbo húmido, no ar de verão que entra por esse lado. Estimativas de aula, não um projeto.',
+      'Wykład 05. Najgorętsze popołudnie to średnia najcieplejszego miesiąca plus połowa dobowej amplitudy, przy wilgotności ustawionej dla wody w zakładce Na zewnątrz. Wieża wiatrowa: w dzień Q = 0,61 · A<sub>e</sub> · U · √0,9, U u wlotu według terenu, ekspozycji i prawa potęgowego okapu, A<sub>e</sub> jej przekrój szeregowo z otwieranymi oknami; w nocy ciąg kominowy, Q = 0,61 · A<sub>e</sub> · √(2gHΔT/T); z wodą bezpośrednie parowanie do 70 % drogi do termometru mokrego. Wymiennik gruntowy: grunt według Kusudy i Achenbacha (1965), dyfuzyjność 0,043 m²/dobę; rura według Dittusa–Boeltera; powietrze wychodzi z T<sub>g</sub> + (T<sub>in</sub> − T<sub>g</sub>)·e<sup>−hπDL/ṁc<sub>p</sub></sup>; w tabeli średnie miesięczne. Stożki z terakoty: 50 % drogi do termometru mokrego, dla letniego powietrza wchodzącego tą stroną. Szacunki dydaktyczne, nie projekt.') }));
   }
   /* the Polish strand: the six moves of the vernacular, and Warsaw */
   if (D.plmv) {
@@ -34902,7 +35099,7 @@ function undoObj() {
   return { site:{ place:S.place, nuts:S.nuts, lat:S.lat, lon:S.lon, alt:S.alt, use:S.use, operation:S.operation, method:S.method || 'olgyay' },
     clim:{ t:C.t.slice(), p:C.p.slice(), source:C.source || '', mode:C.mode || '' },
     env:{ plot:ENV.plot ? { lat:ENV.plot.lat, lon:ENV.plot.lon } : null, doy:ENV.doy, h:ENV.h, map:ENV.map, view:ENV.view, az:ENV.az, wide:!!ENV.wide, nb:ENV.nb !== false },
-    mass:MASS, roof:ROOF, open:OPEN, sunsp:SUNSP, rwin:RWIN, turb:TURB, veg:SCENE.veg, walls:SCENE.walls, water:SCENE.water, waterAir:SCENE.waterAir || null, stackDT:SCENE.stackDT,
+    mass:MASS, roof:ROOF, open:OPEN, sunsp:SUNSP, rwin:RWIN, turb:TURB, airx:AIRX, veg:SCENE.veg, walls:SCENE.walls, water:SCENE.water, waterAir:SCENE.waterAir || null, stackDT:SCENE.stackDT,
     render:{ prompt:RENDER_PROMPT }, surf:{ sel:SF.sel, noise:SF.noise }, vern:STATE.vern || null };
 }
 /** One photograph: the study as text, and its key — the same without the clock and the cameras, which are not steps. */
@@ -35088,6 +35285,7 @@ function applyStudy(o) {
   if (isFinite(+T0.x)) TURB.x = clamp(+T0.x, -30, 30);
   if (isFinite(+T0.y)) TURB.y = clamp(+T0.y, -30, 30);
   { const c = turbClamp(TURB.x, TURB.y); TURB.x = +c.x.toFixed(1); TURB.y = +c.y.toFixed(1); }
+  AIRX = airxRestore(o.airx);
   const W0 = o.rwin || {};
   ['s', 'n', 'e', 'w'].forEach(k => { if (isFinite(+W0[k]) && +W0[k] >= 0 && +W0[k] <= 4) RWIN[k] = Math.round(+W0[k]); });
   ['sF', 'nF', 'eF', 'wF'].forEach(k => { if (isFinite(+W0[k])) RWIN[k] = clamp(+W0[k], 0, 1); });
@@ -36511,6 +36709,7 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   SUNSP = { on:false, face:'S', depth:2.2, widthFrac:0.6 };
   RWIN = { size:'78x140', cw:0.78, ch:1.40, per:{}, s:0, n:0, e:0, w:0, sF:0.5, nF:0.5, eF:0.35, wF:0.35, fX:0 };
   TURB = { on:false, diam:2.0, hub:9, x:16, y:10 };
+  AIRX = airxDefaults();
   if (STUDY) {
     try { applyStudy(STUDY); }
     catch (err) { console.error(err); STATE.note = t('That study could not be fully restored — starting from the defaults.'); }
