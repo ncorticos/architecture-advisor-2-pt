@@ -1034,6 +1034,7 @@ details.more[open] > summary{color:var(--ink)}
         <p class="tag" data-t="footTag">A bioclimatic design advisor for architecture students, written for the
            decisions that are made before a regulation has anything to say about them.</p>
         <p class="tag" data-t="footInstall">To use it as an app: in Chrome or Edge, the install icon in the address bar; on Android, menu ⋮ → Install app; on iPhone or iPad, Safari → Share → Add to Home Screen.</p>
+        <p class="tag"><a href="?medir" id="lnkMeasure">Measure with five students (usability round)</a></p>
         <p class="tag" data-t="footV2">This is version 2, in development. Version 1 stays where it was: <a href="https://ncorticos.github.io/architecture-advisor-pt/">ncorticos.github.io/architecture-advisor-pt</a>; a study saved in either opens in the other.</p>
       </div>
       <div>
@@ -33990,7 +33991,234 @@ function collectConstructionHandoff() {
    shared localStorage key stays as a second route, and Save study's file
    carries the same hand-off for later. */
 const CA_URL = 'https://ncorticos.github.io/construction-advisor-pt/';
+/* ===================== MEASURE: a round with five students =====================
+   Phase 4 of the studio plan: the same six tasks and the System Usability Scale (Brooke, 1996) in each round,
+   five students a round. Five users find most of the problems a design has (Nielsen, 2000) — a rule of thumb,
+   not a guarantee. Opened with ?medir (or ?measure, ?pomiar) or from the footer. Each task is timed from Start;
+   the application checks it by itself and records the moment it first holds. A participant is a code, never a
+   name; the results stay in this browser (localStorage) until they are downloaded as JSON or CSV. The summary
+   reads the files of a round back and gives each task's success and times and the SUS with its 95 % interval. */
+const USAB_LS = 'aa2-measure';
+const USAB_TASKS = [
+  { id:'win', en:'Put two windows on the south façade, one of them 50 cm from the corner.', pt:'Ponha duas janelas na fachada sul, uma delas a 50 cm da esquina.', pl:'Umieść dwa okna na elewacji południowej, jedno z nich 50 cm od narożnika.' },
+  { id:'pv', en:'Place about 3 kWp of photovoltaic panels on the best roof slope.', pt:'Coloque cerca de 3 kWp de painéis fotovoltaicos na melhor vertente da cobertura.', pl:'Umieść około 3 kWp paneli fotowoltaicznych na najlepszej połaci dachu.' },
+  { id:'tilt', en:'Set the roof slope to 35°.', pt:'Ponha a cobertura com 35° de inclinação.', pl:'Ustaw nachylenie dachu na 35°.' },
+  { id:'tree', en:'Plant a tree that shades the setting sun in summer.', pt:'Plante uma árvore que faça sombra ao sol poente de verão.', pl:'Posadź drzewo, które zacieni zachodzące słońce latem.' },
+  { id:'cmp', en:'Compare the winter radiation of your design with that of the archetype.', pt:'Compare a radiação de inverno do seu projeto com a do arquétipo.', pl:'Porównaj zimowe promieniowanie swojego projektu z promieniowaniem archetypu.' },
+  { id:'ca', en:'Save the study and continue in the Construction Advisor.', pt:'Guarde o estudo e continue no Construction Advisor.', pl:'Zapisz studium i kontynuuj w Construction Advisor.' }
+];
+/* the SUS: Brooke (1996); Portuguese after Martins, Rosa, Queirós, Silva and Rocha (2015); Polish after Borkowska and Jach (2016) */
+const USAB_SUS = [
+  { en:'I think that I would like to use this system frequently.', pt:'Acho que gostaria de utilizar este sistema com frequência.', pl:'Myślę, że chciałbym często korzystać z tego systemu.' },
+  { en:'I found the system unnecessarily complex.', pt:'Considerei o sistema mais complexo do que necessário.', pl:'Uważam, że system jest niepotrzebnie złożony.' },
+  { en:'I thought the system was easy to use.', pt:'Achei o sistema fácil de utilizar.', pl:'Uważam, że system jest łatwy w użyciu.' },
+  { en:'I think that I would need the support of a technical person to be able to use this system.', pt:'Acho que necessitaria de ajuda de um técnico para conseguir utilizar este sistema.', pl:'Myślę, że potrzebowałbym pomocy osoby technicznej, aby korzystać z tego systemu.' },
+  { en:'I found the various functions in this system were well integrated.', pt:'Considerei que as várias funcionalidades deste sistema estavam bem integradas.', pl:'Uważam, że różne funkcje tego systemu są dobrze zintegrowane.' },
+  { en:'I thought there was too much inconsistency in this system.', pt:'Achei que este sistema tinha muitas inconsistências.', pl:'Uważam, że w tym systemie jest zbyt wiele niespójności.' },
+  { en:'I would imagine that most people would learn to use this system very quickly.', pt:'Suponho que a maioria das pessoas aprenderia a utilizar rapidamente este sistema.', pl:'Wyobrażam sobie, że większość ludzi bardzo szybko nauczyłaby się korzystać z tego systemu.' },
+  { en:'I found the system very cumbersome to use.', pt:'Considerei o sistema muito complicado de utilizar.', pl:'Uważam, że system jest bardzo uciążliwy w użyciu.' },
+  { en:'I felt very confident using the system.', pt:'Senti-me muito confiante a utilizar este sistema.', pl:'Czułem się bardzo pewnie, korzystając z tego systemu.' },
+  { en:'I needed to learn a lot of things before I could get going with this system.', pt:'Tive que aprender muito antes de conseguir lidar com este sistema.', pl:'Musiałem nauczyć się wielu rzeczy, zanim mogłem zacząć korzystać z tego systemu.' }
+];
+const UML = {
+  title:{ en:'Measure — a round with five students', pt:'Medir — uma ronda com cinco alunos', pl:'Pomiar — runda z pięcioma studentami' },
+  link:{ en:'Measure with five students (usability round)', pt:'Medir com cinco alunos (ronda de usabilidade)', pl:'Pomiar z pięcioma studentami (runda użyteczności)' },
+  code:{ en:'Participant code (P1…P5 — never a name)', pt:'Código do participante (P1…P5 — nunca o nome)', pl:'Kod uczestnika (P1…P5 — nigdy imię)' },
+  round:{ en:'Round', pt:'Ronda', pl:'Runda' },
+  rounds:{ en:['1 · before', '2 · after the first changes', '3 · after the second changes'], pt:['1 · antes', '2 · depois das primeiras alterações', '3 · depois das segundas alterações'], pl:['1 · przed', '2 · po pierwszych zmianach', '3 · po drugich zmianach'] },
+  begin:{ en:'Begin', pt:'Começar', pl:'Rozpocznij' },
+  task:{ en:'Task', pt:'Tarefa', pl:'Zadanie' },
+  of:{ en:'of', pt:'de', pl:'z' },
+  start:{ en:'Start the task', pt:'Começar a tarefa', pl:'Rozpocznij zadanie' },
+  next:{ en:'Done — next', pt:'Feita — seguinte', pl:'Gotowe — dalej' },
+  give:{ en:'Give up', pt:'Desisto', pl:'Rezygnuję' },
+  help:{ en:'+ help given', pt:'+ ajuda dada', pl:'+ udzielona pomoc' },
+  ok:{ en:'✓ The application sees it done.', pt:'✓ A aplicação vê-a cumprida.', pl:'✓ Aplikacja widzi je jako wykonane.' },
+  notyet:{ en:'Not yet seen done — carry on, or give up.', pt:'Ainda não se vê cumprida — continue, ou desista.', pl:'Jeszcze nie wykonane — kontynuuj lub zrezygnuj.' },
+  pre:{ en:'It already held when the task began.', pt:'Já estava cumprida quando a tarefa começou.', pl:'Było spełnione już na początku zadania.' },
+  susH:{ en:'Questionnaire (SUS): 1 strongly disagree · 5 strongly agree', pt:'Questionário (SUS): 1 discordo totalmente · 5 concordo totalmente', pl:'Kwestionariusz (SUS): 1 zdecydowanie się nie zgadzam · 5 zdecydowanie się zgadzam' },
+  finish:{ en:'Finish', pt:'Terminar', pl:'Zakończ' },
+  answerAll:{ en:'Answer all ten.', pt:'Responda às dez.', pl:'Odpowiedz na wszystkie dziesięć.' },
+  done:{ en:'Thank you. The results stay in this browser until downloaded.', pt:'Obrigado. Os resultados ficam neste navegador até serem descarregados.', pl:'Dziękujemy. Wyniki pozostają w tej przeglądarce, dopóki nie zostaną pobrane.' },
+  json:{ en:'Download JSON', pt:'Descarregar JSON', pl:'Pobierz JSON' },
+  csv:{ en:'Download CSV', pt:'Descarregar CSV', pl:'Pobierz CSV' },
+  again:{ en:'Next participant', pt:'Participante seguinte', pl:'Następny uczestnik' },
+  close:{ en:'Close', pt:'Fechar', pl:'Zamknij' },
+  sum:{ en:'Summary of a round', pt:'Síntese de uma ronda', pl:'Podsumowanie rundy' },
+  sumHint:{ en:'Choose the JSON files of the participants (several at once).', pt:'Escolha os ficheiros JSON dos participantes (vários de uma vez).', pl:'Wybierz pliki JSON uczestników (kilka naraz).' },
+  success:{ en:'success', pt:'sucesso', pl:'sukces' },
+  median:{ en:'median time', pt:'tempo mediano', pl:'mediana czasu' },
+  clicks:{ en:'clicks', pt:'cliques', pl:'kliknięcia' },
+  helps:{ en:'helps', pt:'ajudas', pl:'pomoc' },
+  susScore:{ en:'SUS score', pt:'Pontuação SUS', pl:'Wynik SUS' },
+  avg:{ en:'68 is the average of hundreds of studies (Bangor, Kortum and Miller, 2009); above 80 is good.', pt:'68 é a média de centenas de estudos (Bangor, Kortum e Miller, 2009); acima de 80 é bom.', pl:'68 to średnia z setek badań (Bangor, Kortum i Miller, 2009); powyżej 80 to dobry wynik.' },
+  nielsen:{ en:'Five students find most of the problems (Nielsen, 2000) — a rule of thumb, not a guarantee; the SUS of five has a wide interval.', pt:'Cinco alunos encontram a maior parte dos problemas (Nielsen, 2000) — uma regra prática, não uma garantia; o SUS de cinco tem um intervalo largo.', pl:'Pięciu studentów znajduje większość problemów (Nielsen, 2000) — reguła praktyczna, nie gwarancja; SUS z pięciu osób ma szeroki przedział.' },
+  fresh:{ en:'Open the same starting study for every participant (Save ▾ → open a study) before Begin.', pt:'Abra o mesmo estudo de partida para cada participante (Guardar ▾ → abrir um estudo) antes de Começar.', pl:'Przed rozpoczęciem otwórz to samo studium startowe dla każdego uczestnika (Zapisz ▾ → otwórz studium).' },
+  privacy:{ en:'Nothing is uploaded: results stay in this browser until downloaded.', pt:'Nada é enviado: os resultados ficam neste navegador até serem descarregados.', pl:'Nic nie jest wysyłane: wyniki pozostają w tej przeglądarce, dopóki nie zostaną pobrane.' },
+  pending:{ en:'unfinished', pt:'por terminar', pl:'niedokończone' }
+};
+const USAB = { on:false, run:null, lang:null, sumRows:null };
+const usabEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const usabV = o => o == null ? '' : (LANG === 'pt' ? (o.pt || o.en) : LANG === 'pl' ? (o.pl || o.en) : o.en);
+const usabClock = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+/** Does the design now do what the task asks? (null: cannot tell here) */
+const USAB_CHECK = {
+  win:() => { const M = roofModel(MASS, ROOF), us = new Set(); let near = false;
+    M.walls.forEach(wl => { const sg = wl.sg; if (segFace(sg) !== 'S') return; const wn = segWindow(sg, MASS); if (!wn) return;
+      unitRects(sg, wn, MASS, M.H0).forEach(r => { us.add(sg.a.map(v => v.toFixed(2)).join() + '|' + r.a.toFixed(2)); if (Math.abs(Math.min(r.a, sg.len - r.b) - 0.5) <= 0.1) near = true; }); });
+    return us.size >= 2 && near; },
+  pv:() => { if (!ROOF || !ROOF.sol || !ROOF.sol.pv || !ROOF.sol.pv.on) return false; const E = solarEval(MASS, ROOF, STATE.site, STATE.clim, 'pv'); if (!E || !E.kWp) return false;
+    const eq = STATE.site.lat >= 0 ? 180 : 0, dAz = E.az == null ? 999 : Math.abs(((E.az - eq + 540) % 360) - 180);
+    return E.kWp >= 2.5 && E.kWp <= 3.6 && (dAz <= 45 || E.ratio >= 0.9); },
+  tilt:() => { const z = ROOF && ROOF.zones || [], roof = ROOF && ROOF.n > 0 && (z.length ? z.every(q => Math.abs(q.th - 35) <= 1) : Math.abs(ROOF.th - 35) <= 1);
+    let pv = false; try { const E = ROOF.sol.pv.on && solarEval(MASS, ROOF, STATE.site, STATE.clim, 'pv'); pv = !!(E && Math.abs(E.tilt - 35) <= 1); } catch (e) {}
+    return !!(roof || pv); },
+  tree:() => { const b = (MASS.rot - 180) * RAD, cb = Math.cos(b), sb = Math.sin(b), lo = STATE.site.lat >= 0 ? [225, 320] : [220, 315];
+    return (SCENE.veg || []).some(v => { const H = +v.height || 4; if (H < 2.5) return false; const w = [v.x * cb + v.y * sb, -v.x * sb + v.y * cb];
+      const az = (Math.atan2(w[0], w[1]) / RAD + 360) % 360, d = Math.hypot(w[0], w[1]);
+      return az >= lo[0] && az <= lo[1] && d <= Math.max(MASS.L, MASS.D) / 2 + 3 * H; }); },
+  cmp:() => { const W = SF_SEASON(STATE.site.lat).winter, has = m => (m || []).length && W.every(x => m.indexOf(x) >= 0);
+    return STATE.tab === 'sunrad' && !!SF.sel.compare && !!CMP.held && (has(SF.sel.months) || has(SF.sel.monthsB)); },
+  ca:() => !!(USAB.run && USAB.run.caAt)
+};
+function usabCheck(id) { try { return !!USAB_CHECK[id](); } catch (e) { return false; } }
+function usabSave() { try { localStorage.setItem(USAB_LS, JSON.stringify(USAB.run)); } catch (e) {} }
+function usabNew() {
+  USAB.run = { app:((document.querySelector('.appname') || {}).textContent || 'Architecture Advisor 2'), ver:(document.getElementById('footVer') || {}).textContent || '', lang:LANG,
+    code:'', round:'1', started:null, cur:-1, tasks:USAB_TASKS.map(q => ({ id:q.id, start:null, okAt:null, end:null, ok:false, gaveUp:false, pre:false, helps:0, clicks:0 })), sus:new Array(10).fill(null), susScore:null, finished:null };
+}
+/** A done check from the Construction Advisor's button. */
+function usabMark(k) { if (USAB.run && k === 'ca') { USAB.run.caAt = Date.now(); usabTick(); } }
+function usabSusScore(a) { if (a.some(v => !(v >= 1 && v <= 5))) return null; return a.reduce((s, v, i) => s + (i % 2 === 0 ? v - 1 : 5 - v), 0) * 2.5; }
+function usabPanel() {
+  let P = document.getElementById('usabPanel');
+  if (!P) { P = document.createElement('div'); P.id = 'usabPanel';
+    P.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:9999;width:min(380px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;background:var(--paper,#fff);color:var(--ink,#1e1b18);border:1px solid rgba(0,0,0,.18);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:12px 14px;font:13px/1.45 system-ui,sans-serif';
+    document.body.appendChild(P);
+    P.addEventListener('click', usabClick); P.addEventListener('change', usabChange); }
+  return P;
+}
+function usabDraw() {
+  if (!USAB.on) { const P = document.getElementById('usabPanel'); if (P) P.remove(); return; }
+  const P = usabPanel(), R = USAB.run, B = (a, txt, solid) => `<button type="button" class="btn small${solid ? ' solid' : ''}" data-a="${a}" style="margin:4px 6px 0 0">${usabEsc(txt)}</button>`;
+  USAB.lang = LANG;
+  let h = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>${usabEsc(usabV(UML.title))}</b>${B('close', '×')}</div>`;
+  if (USAB.sumRows) h += usabSumHTML();
+  else if (!R.started) {
+    h += `<label style="display:block;margin-top:8px">${usabEsc(usabV(UML.code))}<br><input data-f="code" value="${usabEsc(R.code)}" maxlength="12" style="width:100%;margin-top:3px" autocomplete="off"></label>`;
+    h += `<label style="display:block;margin-top:8px">${usabEsc(usabV(UML.round))}<br><select data-f="round" style="width:100%;margin-top:3px">${usabV(UML.rounds).map((t2, i) => `<option value="${i + 1}"${R.round === String(i + 1) ? ' selected' : ''}>${usabEsc(t2)}</option>`).join('')}</select></label>`;
+    h += `<div style="margin-top:8px">${B('begin', usabV(UML.begin), true)}${B('sum', usabV(UML.sum))}</div><p style="color:var(--muted,#6b6560);font-size:12px;margin:8px 0 0">${usabEsc(usabV(UML.fresh))} ${usabEsc(usabV(UML.privacy))}</p>`;
+  } else if (R.cur < USAB_TASKS.length) {
+    const k = R.cur, T = R.tasks[k], q = USAB_TASKS[k];
+    h += `<div style="margin-top:6px;color:var(--muted,#6b6560)">${usabEsc(usabV(UML.task))} ${k + 1} ${usabEsc(usabV(UML.of))} ${USAB_TASKS.length} · ${usabEsc(R.code)}</div>`;
+    h += `<p style="margin:6px 0;font-size:15px"><b>${usabEsc(usabV(q))}</b></p>`;
+    if (!T.start) h += B('start', usabV(UML.start), true);
+    else {
+      h += `<div style="font:600 20px ui-monospace,monospace" data-clock>${usabClock((T.okAt || Date.now()) - T.start)}</div>`;
+      h += `<p data-st style="margin:4px 0">${usabEsc(T.okAt ? usabV(UML.ok) : usabV(UML.notyet))}</p>` + (T.pre ? `<p style="color:var(--muted,#6b6560);font-size:12px;margin:2px 0">${usabEsc(usabV(UML.pre))}</p>` : '');
+      h += B('next', usabV(UML.next), true) + B('give', usabV(UML.give)) + B('help', usabV(UML.help) + (T.helps ? ' (' + T.helps + ')' : ''));
+    }
+  } else if (!R.finished) {
+    h += `<p style="margin:8px 0 4px"><b>${usabEsc(usabV(UML.susH))}</b></p>`;
+    USAB_SUS.forEach((q, i) => { h += `<div style="margin:6px 0"><div>${i + 1}. ${usabEsc(usabV(q))}</div><div style="display:flex;gap:10px;margin-top:2px">`
+      + [1, 2, 3, 4, 5].map(v => `<label><input type="radio" name="usabSus${i}" data-sus="${i}" value="${v}"${R.sus[i] === v ? ' checked' : ''}> ${v}</label>`).join('') + '</div></div>'; });
+    h += B('finish', usabV(UML.finish), true) + '<span data-warn style="color:#DC2626;font-size:12px"></span>';
+  } else {
+    h += `<p style="margin:8px 0">${usabEsc(usabV(UML.done))}</p><table style="width:100%;border-collapse:collapse">`;
+    R.tasks.forEach((T, i) => { h += `<tr><td>${i + 1}</td><td>${T.ok ? '✓' : '✗'}</td><td style="text-align:right">${T.start ? usabClock((T.okAt || T.end) - T.start) : '—'}</td><td style="text-align:right">${T.clicks} ${usabEsc(usabV(UML.clicks))}</td></tr>`; });
+    h += `</table><p style="margin:8px 0"><b>${usabEsc(usabV(UML.susScore))}: ${R.susScore}</b></p>`;
+    h += B('json', usabV(UML.json), true) + B('csv', usabV(UML.csv)) + B('again', usabV(UML.again)) + B('sum', usabV(UML.sum));
+  }
+  P.innerHTML = h;
+}
+function usabTick() {
+  if (!USAB.on) return;
+  if (USAB.lang !== LANG) { usabDraw(); return; }
+  const R = USAB.run; if (!R || !R.started || R.cur < 0 || R.cur >= USAB_TASKS.length) return;
+  const T = R.tasks[R.cur]; if (!T.start || T.end) return;
+  if (!T.okAt && usabCheck(T.id)) { T.okAt = Date.now(); usabSave(); usabDraw(); return; }
+  const c = document.querySelector('#usabPanel [data-clock]'); if (c) c.textContent = usabClock((T.okAt || Date.now()) - T.start);
+}
+function usabDownload(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+function usabCSV(runs) {
+  const rows = [['code', 'round', 'version', 'lang', 'task', 'ok', 'gave_up', 'pre', 'seconds', 'clicks', 'helps', 'sus']];
+  runs.forEach(R => R.tasks.forEach(T => rows.push([R.code, R.round, R.ver, R.lang, T.id, T.ok ? 1 : 0, T.gaveUp ? 1 : 0, T.pre ? 1 : 0, T.start ? (((T.okAt || T.end || T.start) - T.start) / 1000).toFixed(1) : '', T.clicks, T.helps, R.susScore == null ? '' : R.susScore])));
+  return rows.map(r => r.map(v => /[",;\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')).join('\n') + '\n';
+}
+function usabFile(R, ext) { return 'aa2-measure-' + (R.code || 'P') .replace(/[^\w-]/g, '') + '-round' + R.round + '-' + new Date(R.started || Date.now()).toISOString().slice(0, 10) + '.' + ext; }
+function usabClick(ev) {
+  const a = ev.target.closest && ev.target.closest('[data-a]'); if (!a) return; ev.stopPropagation();
+  const R = USAB.run, k = a.dataset.a, now = Date.now();
+  if (k === 'close') { USAB.on = false; USAB.sumRows = null; usabDraw(); return; }
+  if (k === 'begin') { const c = (document.querySelector('#usabPanel [data-f="code"]') || {}).value || ''; if (!c.trim()) { const f = document.querySelector('#usabPanel [data-f="code"]'); if (f) f.focus(); return; }
+    R.code = c.trim(); R.started = now; R.cur = 0; R.lang = LANG; }
+  if (k === 'start') { const T = R.tasks[R.cur]; T.start = now; T.pre = usabCheck(T.id); if (T.pre) T.okAt = now; }
+  if (k === 'next' || k === 'give') { const T = R.tasks[R.cur]; if (!T.okAt && k === 'next' && usabCheck(T.id)) T.okAt = now; T.end = now; T.ok = !!T.okAt && k === 'next'; T.gaveUp = k === 'give'; R.cur++; }
+  if (k === 'help') R.tasks[R.cur].helps++;
+  if (k === 'finish') { const s = usabSusScore(R.sus); if (s == null) { const w = document.querySelector('#usabPanel [data-warn]'); if (w) w.textContent = ' ' + usabV(UML.answerAll); return; } R.susScore = s; R.finished = now; }
+  if (k === 'json') { usabDownload(usabFile(R, 'json'), JSON.stringify(R, null, 1), 'application/json'); return; }
+  if (k === 'csv') { usabDownload(usabFile(R, 'csv'), usabCSV([R]), 'text/csv'); return; }
+  if (k === 'again') usabNew();
+  if (k === 'sum') { USAB.sumRows = []; }
+  if (k === 'sumback') { USAB.sumRows = null; }
+  if (k === 'sumcsv') { usabDownload('aa2-measure-round.csv', usabCSV(USAB.sumRows), 'text/csv'); return; }
+  usabSave(); usabDraw();
+}
+function usabChange(ev) {
+  const R = USAB.run, f = ev.target;
+  if (f.dataset.f === 'code') R.code = f.value.trim();
+  if (f.dataset.f === 'round') R.round = f.value;
+  if (f.dataset.sus !== undefined) R.sus[+f.dataset.sus] = +f.value;
+  if (f.dataset.f === 'files') { const fl = [...f.files]; Promise.all(fl.map(x => x.text().then(s => { try { const o = JSON.parse(s); return o && o.tasks ? o : null; } catch (e) { return null; } })))
+    .then(rs => { USAB.sumRows = rs.filter(Boolean); usabDraw(); }); return; }
+  usabSave();
+}
+/** Each round's success and times per task, and its SUS: mean and its 95 % interval (Student's t). */
+function usabSummary(runs) {
+  const tq = [0, 12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14, 2.13, 2.12, 2.11, 2.10, 2.09, 2.09];
+  const med = a => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const byR = new Map(); runs.forEach(R => { const k = String(R.round); if (!byR.has(k)) byR.set(k, []); byR.get(k).push(R); });
+  return [...byR.entries()].sort().map(([round, rs]) => {
+    const tasks = USAB_TASKS.map(q => { const T = rs.map(R => R.tasks.find(x => x.id === q.id)).filter(Boolean), ok = T.filter(x => x.ok);
+      return { id:q.id, n:T.length, ok:ok.length, med:med(ok.map(x => (x.okAt - x.start) / 1000)), clicks:T.length ? T.reduce((a, x) => a + x.clicks, 0) / T.length : 0, helps:T.reduce((a, x) => a + x.helps, 0) }; });
+    const S = rs.map(R => R.susScore).filter(v => v != null), n = S.length, m = n ? S.reduce((a, v) => a + v, 0) / n : null;
+    const sd = n > 1 ? Math.sqrt(S.reduce((a, v) => a + (v - m) * (v - m), 0) / (n - 1)) : null, ci = n > 1 ? (tq[Math.min(n - 1, 20)] || 1.96) * sd / Math.sqrt(n) : null;
+    return { round, n:rs.length, tasks, sus:{ n, m, sd, ci } };
+  });
+}
+function usabSumHTML() {
+  const rows = USAB.sumRows, B = (a, txt, solid) => `<button type="button" class="btn small${solid ? ' solid' : ''}" data-a="${a}" style="margin:4px 6px 0 0">${usabEsc(txt)}</button>`;
+  let h = `<p style="margin:8px 0 4px"><b>${usabEsc(usabV(UML.sum))}</b></p><p style="color:var(--muted,#6b6560);font-size:12px;margin:0 0 4px">${usabEsc(usabV(UML.sumHint))}</p><input type="file" data-f="files" accept=".json" multiple>`;
+  usabSummary(rows).forEach(Rn => {
+    h += `<p style="margin:10px 0 2px"><b>${usabEsc(usabV(UML.round))} ${usabEsc(Rn.round)}</b> · n = ${Rn.n}</p><table style="width:100%;border-collapse:collapse;font-size:12px">`
+      + `<tr style="color:var(--muted,#6b6560)"><td></td><td>${usabEsc(usabV(UML.success))}</td><td>${usabEsc(usabV(UML.median))}</td><td>${usabEsc(usabV(UML.clicks))}</td><td>${usabEsc(usabV(UML.helps))}</td></tr>`;
+    Rn.tasks.forEach((T, i) => { h += `<tr><td title="${usabEsc(usabV(USAB_TASKS[i]))}">${i + 1}</td><td>${T.ok}/${T.n}</td><td>${T.med == null ? '—' : usabClock(T.med * 1000)}</td><td>${fmt(T.clicks, 0)}</td><td>${T.helps}</td></tr>`; });
+    const s = Rn.sus;
+    h += `</table><p style="margin:4px 0">${usabEsc(usabV(UML.susScore))}: ${s.m == null ? '—' : fmt(s.m, 1) + (s.ci == null ? '' : ' ± ' + fmt(s.ci, 1) + ' (95 %, n = ' + s.n + ')')}</p>`;
+  });
+  if (rows.length) h += `<p style="color:var(--muted,#6b6560);font-size:12px;margin:6px 0 0">${usabEsc(usabV(UML.avg))}</p>`;
+  h += `<p style="color:var(--muted,#6b6560);font-size:12px;margin:6px 0 0">${usabEsc(usabV(UML.nielsen))}</p>`;
+  return h + (rows.length ? B('sumcsv', usabV(UML.csv)) : '') + B('sumback', '←');
+}
+function usabOpen() {
+  USAB.on = true;
+  if (!USAB.run) { try { const o = JSON.parse(localStorage.getItem(USAB_LS) || 'null'); if (o && o.tasks && !o.finished) USAB.run = o; } catch (e) {} }
+  if (!USAB.run) usabNew();
+  usabDraw();
+}
+function usabInit() {
+  /* clicks while a task runs, outside this panel */
+  document.addEventListener('click', ev => { const R = USAB.run; if (!USAB.on || !R || R.cur < 0 || R.cur >= USAB_TASKS.length) return;
+    const T = R.tasks[R.cur]; if (!T.start || T.end || (ev.target.closest && ev.target.closest('#usabPanel'))) return; T.clicks++; }, true);
+  setInterval(usabTick, 1000);
+  const ln = document.getElementById('lnkMeasure');
+  if (ln) { const sync = () => { ln.textContent = usabV(UML.link); }; sync(); setInterval(() => { if (ln.dataset.lang !== LANG) { ln.dataset.lang = LANG; sync(); } }, 1500);
+    ln.addEventListener('click', e => { e.preventDefault(); usabOpen(); }); }
+  if (/[?&](medir|measure|pomiar)\b/.test(location.search)) usabOpen();
+}
+setTimeout(usabInit, 0);
 function continueToConstruction() {
+  try { usabMark('ca'); } catch (e) {}
   try { if (studySync()) refreshAll(); } catch (e) { console.error(e); }
   const r = collectConstructionHandoff();
   if (!r.ok) { toast('Open a study first — set the site, then continue'); return; }
