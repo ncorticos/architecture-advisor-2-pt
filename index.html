@@ -10928,6 +10928,19 @@ function buildSite(host) {
    facing south, about half way up, sheltered from the winter wind and clear of the flood plain. Read from the Terrarium
    elevation tiles (EU-DEM in Europe) over 3 km round the site at 30 m; the winter wind from ERA5 via Open-Meteo. */
 const PLACE_CACHE = {};
+/** The ground's horizon round the site, as Site read it: 72 angles over the level, every 5° from north — kept apart from the
+    reading so a saved study brings it back without reading the ground again. */
+const SITE_HOR = {};
+function siteHorizon() {
+  const S = STATE.site; if (!S || !isFinite(S.lat) || !isFinite(S.lon)) return null;
+  const key = S.lat.toFixed(5) + ',' + S.lon.toFixed(5), P = PLACE_CACHE[key];
+  if (P && Array.isArray(P.HOR) && P.HOR.length === 72) return P.HOR;
+  const H = SITE_HOR[key]; return Array.isArray(H) && H.length === 72 ? H : null;
+}
+/** The horizon's angle toward az (° from north), between its 5° readings. */
+const siteHorAt = (H, az) => { const f = (((az % 360) + 360) % 360) / 5, i = Math.floor(f) % 72, u = f - Math.floor(f); return H[i] * (1 - u) + H[(i + 1) % 72] * u; };
+/** The horizon in front of a side facing az: its mean over ±15° of the normal, nothing where the ground falls away. */
+const siteHorFace = (H, az) => { let a = 0, n = 0; for (let d = -15; d <= 15; d += 5) { a += siteHorAt(H, az + d); n++; } return Math.max(0, a / n); };
 const PLACE_POS = { valley:10, lower:55, mid:100, upper:80, crest:35, terrace:75, plain:65 };
 const PLACE_CLASS = { valley:'valley floor', lower:'foot of the slope', mid:'mid-slope', upper:'upper slope', crest:'crest',
   terrace:'level ground at mid-height', plain:'plain' };
@@ -14352,6 +14365,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     if (f === 'C') return null;
     const rects = shadeRects(f); if (!rects.length) return null;
     const o8 = ori8(faceAz(f)), acc = { Fh:0, Foi:0, Fov:0, Ffi:0, Ffv:0, Fsi:0, Fsv:0, a:0, bL:0, bR:0, g:0, A:0, aP:0, tw:0, ts:0, AP:0 };
+    const HZ = siteHorizon(), gS = HZ ? siteHorFace(HZ, faceAz(f)) : 0;
     rects.forEach(rc => {
       const tc = rc.pts.reduce((a, q) => a + q[0], 0) / rc.pts.length, zc = rc.pts.reduce((a, q) => a + q[1], 0) / rc.pts.length, E = rc.els, sg = E.sg;
       let a = 0, aP = 0, perC = null, bL = 0, bR = 0, g = 0;
@@ -14367,6 +14381,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       /* the sloping ground: its rise in front of the glass, seen over the plot's run, as the obstruction's angle */
       if (E.blocks && E.blocks.gnd) { const Gd = E.blocks.gnd, tx = (sg.b[0] - sg.a[0]) / sg.len, ty = (sg.b[1] - sg.a[1]) / sg.len, px = sg.a[0] + tx * tc, py = sg.a[1] + ty * tc;
         const gn = Gd.gx * sg.n[0] + Gd.gy * sg.n[1]; g = Math.max(g, Math.atan2(Gd.gx * px + Gd.gy * py + gn * Gd.run - zc, Gd.run) / RAD); }
+      g = Math.max(g, gS);
       let k = shadeStdFactors(o8, a, bL, bR, g, STATE.site);
       /* a pergola is an overhang that lets part of the beam through — its leaves or mat by season: the factor
          is the open one and the closed one mixed by the share it lets pass in each season */
@@ -14380,6 +14395,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
       acc.a += a * rc.area; acc.bL += bL * rc.area; acc.bR += bR * rc.area; acc.g += g * rc.area; acc.A += rc.area; });
     const out = { ori:o8 }; ['Fh', 'Foi', 'Fov', 'Ffi', 'Ffv', 'Fsi', 'Fsv', 'a', 'bL', 'bR', 'g'].forEach(q => { out[q] = acc[q] / acc.A; });
     out.per = acc.AP > 0 ? { a:acc.aP / acc.AP, tw:acc.tw / acc.AP, ts:acc.ts / acc.AP } : null;
+    out.gSite = gS > 0.5 && gS >= out.g - 0.5 ? gS : 0;
     return out;
   }
   /** Every window rectangle of a side, storey by storey, with its devices and the points that sample its glass. */
@@ -14430,11 +14446,13 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     }));
     if (!rects.length) return { pct:0, unshadedFrac:1 };
     let tot = 0, lit = 0;
+    const HZ = siteHorizon();
     doys.forEach(doy => {
       const noon = sunriseSunset(doy, lat, lon, tz).noon;
       SHADE_SAMPLE_OFFSETS.forEach(dh => {
         const sun = sunPos(doy, noon + dh, lat, lon, tz);
         if (sun.alt <= 0.5) return;
+        const behindHill = !!HZ && sun.alt < siteHorAt(HZ, sun.azi);
         const phi = ((sun.azi - wallAz + 540) % 360) - 180;
         if (Math.abs(phi) >= 89.5) return;   // sun behind this wall at this hour
         const ca = Math.cos(sun.alt * RAD), dn = ca * Math.cos(phi * RAD), dz = Math.sin(sun.alt * RAD), dl = ca * Math.sin(phi * RAD);
@@ -14442,7 +14460,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
         rects.forEach(rc => {
           const dt = rc.sgnT * dl;
           let seen = 0;
-          rc.pts.forEach(q => { seen += rayTrans(rc.els, q[0], q[1], dt, dn, dz, doy); });
+          if (!behindHill) rc.pts.forEach(q => { seen += rayTrans(rc.els, q[0], q[1], dt, dn, dz, doy); });
           tot += wgt * rc.area; lit += wgt * rc.area * seen / rc.pts.length;
         });
       });
@@ -14489,7 +14507,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     const CB = vmCompanion();
     if (!faceUnits(f).some(u => u.on)) return null;
     const hasDev = !(o.ovD === 0 && o.finD === 0 && !balcOnFace(f) && !eaveOnFace(f) && !canopyOnFace(f) && !CB.blocks.length && !CB.blocks.gnd);
-    const key = [f, heating, lat, lon, tz, h0(), JSON.stringify(o), JSON.stringify(RF), JSON.stringify(G), CB.key].join('|');
+    const key = [f, heating, lat, lon, tz, h0(), JSON.stringify(o), JSON.stringify(RF), JSON.stringify(G), CB.key, siteHorizon() ? 'hor' : ''].join('|');
     if (SHADE_MEMO.has(key)) return SHADE_MEMO.get(key);
     /* the national method: what the devices cut of the cooling season's sun (1 − Fs,v), weighed by how much of the
        year wants cooling, against what they cost of the heating season's (1 − Fs,i) — 50 is a wash; summer counts
@@ -14525,7 +14543,7 @@ const gelCount = f => { const us = faceUnits(f); return winsOf(f).reduce((a, x) 
     const sc = shadingScore(curFace), K = sc === null ? null : shadeFactors(curFace);
     const kTxt = K ? ' · ' + SHADE_STD_NAME + ': Fh ' + fmt(K.Fh, 2) + ' · Fo ' + fmt(K.Foi, 2) + '/' + fmt(K.Fov, 2) + ' · Ff ' + fmt(K.Ffi, 2) + '/' + fmt(K.Ffv, 2)
       + ' → Fs ' + t('winter') + ' ' + fmt(K.Fsi, 2) + ' (' + t('loses') + ' ' + Math.round(100 * (1 - K.Fsi)) + ' %) · Fs ' + t('summer') + ' ' + fmt(K.Fsv, 2) + ' (' + t('cuts') + ' ' + Math.round(100 * (1 - K.Fsv)) + ' %)'
-      + ' · α ' + Math.round(K.a) + '° βL ' + Math.round(K.bL) + '° βR ' + Math.round(K.bR) + '°' + (K.g > 0.5 ? ' · ' + t('horizon') + ' ' + Math.round(K.g) + '°' : '')
+      + ' · α ' + Math.round(K.a) + '° βL ' + Math.round(K.bL) + '° βR ' + Math.round(K.bR) + '°' + (K.g > 0.5 ? ' · ' + t('horizon') + ' ' + Math.round(K.g) + '°' + (K.gSite ? ' (' + VMT("the ground round the site", "o relevo do sítio") + ')' : '') : '')
       + (K.per ? ' · ' + t('pergola') + ' α ' + Math.round(K.per.a) + '° (' + t('lets through') + ' ' + Math.round(100 * K.per.tw) + ' % ' + t('winter') + ', ' + Math.round(100 * K.per.ts) + ' % ' + t('summer') + ')' : '')
       + (SHADE_BEST[curFace] ? ' · ' + t('best on this side by the SCE') + ': α ' + SHADE_BEST[curFace].a + '°' + (SHADE_BEST[curFace].b ? ' β ' + SHADE_BEST[curFace].b + '°' : '') : '') : '';
     const SI = SHADE_INFO[curFace] || {}, BE = SHADE_BEST[curFace];
@@ -33223,7 +33241,8 @@ function studyJSON() {
   const S = STATE.site, C = STATE.clim;
   return JSON.stringify({
     app:APP.name, kind:'architecture-advisor-study', version:APP.version, exported:new Date().toISOString(),
-    site:{ place:S.place, nuts:S.nuts, lat:S.lat, lon:S.lon, alt:S.alt, use:S.use, operation:S.operation, method:S.method || 'olgyay' },
+    site:Object.assign({ place:S.place, nuts:S.nuts, lat:S.lat, lon:S.lon, alt:S.alt, use:S.use, operation:S.operation, method:S.method || 'olgyay' },
+      (H => H ? { hor:{ k:S.lat.toFixed(5) + ',' + S.lon.toFixed(5), h:H.map(v => Math.round(v * 10) / 10) } } : {})(siteHorizon())),
     clim:{ t:C.t.slice(), p:C.p.slice(), source:C.source || '', mode:C.mode || '' },
     env:{ plot:ENV.plot ? { lat:ENV.plot.lat, lon:ENV.plot.lon } : null, doy:ENV.doy, h:ENV.h,
       map:ENV.map, view:ENV.view, az:isFinite(+ENV.az) ? +(+ENV.az).toFixed(1) : 225, wide:!!ENV.wide, nb:ENV.nb !== false },
@@ -34922,6 +34941,8 @@ function initSetup() {
       }
       STUDY = o;
       const S = o.site, C = o.clim, fire = n => { try { n.dispatchEvent(new Event('input', { bubbles:true })); } catch (e) {} };
+      /* the horizon Site read, saved with the study */
+      if (S.hor && typeof S.hor.k === 'string' && Array.isArray(S.hor.h) && S.hor.h.length === 72 && S.hor.h.every(v => typeof v === 'number' && isFinite(v))) SITE_HOR[S.hor.k] = S.hor.h.slice();
       conc.value = S.place || '';
       { const n = nutsOfPlace(S.place, S.nuts); if (NUTS_LIST.indexOf(n) >= 0) { sel.value = n; fillConc(n); } }
       C.t.forEach((v, i) => { inputs.t[i].value = v === null || v === undefined ? '' : v; fire(inputs.t[i]); });
