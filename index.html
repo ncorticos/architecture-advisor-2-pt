@@ -34437,6 +34437,50 @@ function synUtci(G) {
 }
 const SY_UTPL = [['eira', ['Eira — sun, wind', 'Eira — sol, vento', 'Klepisko — słońce, wiatr']], ['varanda', ['Veranda — shade, wind', 'Varanda — sombra, vento', 'Weranda — cień, wiatr']],
   ['patioSun', ['Courtyard — sun, sheltered', 'Pátio — sol, abrigado', 'Podwórze — słońce, osłonięte']], ['patioSh', ['Courtyard — shade, sheltered', 'Pátio — sombra, abrigado', 'Podwórze — cień, osłonięte']]];
+/* --- the Polish strand (L.03, L.05): the six moves of the Polish vernacular against a long, cold winter, as the lecture
+   lists them, each read on the model — compact volume, steep roof, clay-sealed log walls, the unheated sień, the central
+   masonry stove, small openings turned south — and the Warsaw brief of L.05 (40–50 % glass on the south). The design
+   temperatures of the five Polish zones (PN-EN 12831, −16 to −24 °C) are under revision on the 1991–2020 data, and
+   their county map is not carried here: the moves are read on the house, the climate on the site's own data. */
+function synPLmoves(X, D) {
+  const vs = vmAllVols(X.vm).filter(v => !v._r), v0 = X.vm.vols[0], mt = D.mt, out = [];
+  const cube = 6 / Math.cbrt(Math.max(1, mt.vol)), comp = mt.sv / cube;
+  out.push(['compact', fmt(mt.sv, 2) + ' m⁻¹ · ' + SY('a cube of the same volume', 'um cubo do mesmo volume', 'sześcian tej samej objętości') + ' ' + fmt(cube, 2) + ' (×' + fmt(comp, 2) + ')', comp <= 1.5]);
+  const th = v0 && v0.roof ? (v0.roof.type === 'flat' ? 0 : +v0.roof.th || 0) : 0;
+  out.push(['roof', fmt(th, 0) + '°', th >= 45]);
+  const wm = v0 && v0.wall ? v0.wall.mat : '', W = VM_WALL[wm];
+  out.push(['walls', W ? VL(W) : wm, wm === 'timber' || wm === 'earth']);
+  const sien = (D.rooms || []).find(r => /sień|vestib|entrance|hall \(sie/i.test((r.q.n && r.q.n.en) || '') || /sień/i.test(r.name));
+  out.push(['sien', sien ? sien.name : SY('none among the rooms', 'nenhuma entre as divisões', 'brak wśród pomieszczeń'), !!sien]);
+  const ch = (X.vm.els || []).filter(e => e.t === 'chimney'), mid = ch.find(e => Math.abs((e.u === undefined ? 0.75 : e.u) - 0.5) <= 0.2 && Math.abs((e.v === undefined ? 0.5 : e.v) - 0.5) <= 0.25);
+  out.push(['stove', !ch.length ? SY('no chimney', 'sem chaminé', 'brak komina') : mid ? SY('chimney in the middle of the plan', 'chaminé no meio da planta', 'komin w środku rzutu') : SY('chimney off the middle', 'chaminé fora do meio', 'komin poza środkiem'), !!mid]);
+  /* the glass by the way each face looks: the model's S face turned to the study's orientation */
+  let rot = 180; try { rot = modelRot(); } catch (e) { }
+  const az = { S:rot, E:rot - 90, N:rot + 180, W:rot + 90 }, south = f => { const a = ((az[f] % 360) + 360) % 360; return a >= 135 && a <= 225; };
+  let gS = 0, gAll = 0, wS = 0;
+  vs.forEach(v => { const hh = v.fh * v.fl; VM_FACES.forEach(f => { if (v._party && v._party[f]) return; const g = (v.open[f] || []).filter(o => o.fl < v.fl && (o.t === 'w' || o.t === 'v')).reduce((s, o) => s + o.w * o.h, 0);
+    gAll += g; if (south(f)) { gS += g; wS += (f === 'S' || f === 'N' ? v.L : v.D) * hh; } }); });
+  const share = gAll > 0 ? 100 * gS / gAll : 0, wwrS = wS > 0 ? 100 * gS / wS : 0;
+  out.push(['small', fmt(mt.glazePct, 1) + ' % ' + SY('of the walls', 'das paredes', 'ścian') + ' · ' + fmt(share, 0) + ' % ' + SY('of the glass to the south', 'do vidro a sul', 'szkła na południe'), mt.glazePct <= 15 && share >= 40]);
+  out.push(['warsaw', fmt(wwrS, 1) + ' %', wwrS >= 40 && wwrS <= 50]);
+  return out;
+}
+const SY_PLMV = {
+  compact:[['Compact volume (L.03)', 'Volume compacto (aula 03)', 'Zwarta bryła (wykład 03)'], ['less surface to lose heat through — form factor A/V against a cube of the same volume (×1.5 or less)', 'menos superfície para perder calor — fator de forma A/V contra um cubo do mesmo volume (×1,5 ou menos)', 'mniej powierzchni do strat ciepła — współczynnik kształtu A/V wobec sześcianu tej samej objętości (najwyżej ×1,5)'],
+    ['Pull the plan together: fewer wings and set-backs, the house under one roof', 'Juntar a planta: menos alas e recuos, a casa debaixo de um só telhado', 'Zwartość: mniej skrzydeł i uskoków, dom pod jednym dachem']],
+  roof:[['Steep roof (L.03)', 'Cobertura inclinada (aula 03)', 'Stromy dach (wykład 03)'], ['sheds snow and rain — 45° or more, as the Polish cottages build it', 'escoa a neve e a chuva — 45° ou mais, como as casas polacas', 'zrzuca śnieg i deszcz — 45° lub więcej, jak w polskich chałupach'],
+    ['Steepen the roof to 45° or more, so the snow slides off', 'Inclinar a cobertura a 45° ou mais, para a neve escorregar', 'Zwiększyć spadek dachu do 45° lub więcej, by śnieg się zsuwał']],
+  walls:[['Clay-sealed log walls (L.03)', 'Paredes de troncos calafetadas com barro (aula 03)', 'Ściany z bali uszczelnione gliną (wykład 03)'], ['timber mass; clay stops the draughts', 'massa de madeira; o barro trava as correntes de ar', 'masa drewna; glina zatrzymuje przeciągi'],
+    ['Seal the walls against draughts: clay or moss in the joints, an airtight layer inside', 'Calafetar as paredes contra as correntes de ar: barro ou musgo nas juntas, uma camada estanque por dentro', 'Uszczelnić ściany przed przeciągami: glina lub mech w szparach, warstwa szczelna od wewnątrz']],
+  sien:[['Unheated vestibule, the sień (L.03)', 'Vestíbulo sem aquecimento, a sień (aula 03)', 'Nieogrzewana sień (wykład 03)'], ['a buffer between cold and warm', 'um tampão entre o frio e o quente', 'bufor między zimnem a ciepłem'],
+    ['Enter through a sień: an unheated room between the door and the heated rooms, on the north or the windward side', 'Entrar por uma sień: uma divisão sem aquecimento entre a porta e as divisões aquecidas, a norte ou do lado do vento', 'Wejście przez sień: nieogrzewane pomieszczenie między drzwiami a pokojami, od północy lub od wiatru']],
+  stove:[['Central masonry stove (L.03)', 'Fogão de alvenaria ao centro (aula 03)', 'Centralny piec murowany (wykład 03)'], ['stores heat and warms every room', 'armazena o calor e aquece todas as divisões', 'magazynuje ciepło i ogrzewa każde pomieszczenie'],
+    ['Put the stove and its chimney in the middle of the plan, where every room touches it', 'Pôr o fogão e a chaminé no meio da planta, onde todas as divisões lhe tocam', 'Umieścić piec i komin w środku rzutu, by każdy pokój go dotykał']],
+  small:[['Small openings, turned south (L.03)', 'Vãos pequenos, virados a sul (aula 03)', 'Małe otwory od południa (wykład 03)'], ['sun and light in, little heat out — glass 15 % of the walls or less, 40 % of it or more facing south', 'entra o sol e a luz, sai pouco calor — vidro até 15 % das paredes, 40 % ou mais dele a sul', 'słońce i światło do środka, mało ciepła na zewnątrz — szkło do 15 % ścian, z czego 40 % lub więcej od południa'],
+    ['Move the glass to the south and keep the north blind', 'Passar o vidro para sul e manter o norte cego', 'Przenieść szkło na południe, północ pozostawić ślepą']],
+  warsaw:[['Warsaw: let the winter sun in (L.05)', 'Varsóvia: deixar entrar o sol de inverno (aula 05)', 'Warszawa: wpuścić zimowe słońce (wykład 05)'], ['today’s house — 40–50 % glass on the south, triple glazing U ≤ 0.9 W/(m²·K) (WT 2021), SHGC about 0.5, shading that retracts', 'a casa de hoje — 40–50 % de vidro a sul, vidro triplo U ≤ 0,9 W/(m²·K) (WT 2021), fator solar cerca de 0,5, sombreamento recolhível', 'dom dzisiejszy — 40–50 % szkła od południa, szyby potrójne U ≤ 0,9 W/(m²·K) (WT 2021), g około 0,5, zacienienie zwijane'],
+    ['Open 40–50 % of the south wall in triple glazing (U ≤ 0.9, g ≈ 0.5) with shading that retracts in winter', 'Abrir 40–50 % da fachada sul em vidro triplo (U ≤ 0,9, g ≈ 0,5) com sombreamento que recolhe no inverno', 'Otworzyć 40–50 % ściany południowej szybami potrójnymi (U ≤ 0,9, g ≈ 0,5) z zacienieniem zwijanym zimą']] };
+const syMv = (k, i) => SY(SY_PLMV[k][i][0], SY_PLMV[k][i][1], SY_PLMV[k][i][2]);
 const synRoomAim = q => { const n = (q.n && q.n.en) || ''; if (/entrance|corridor|sień|store|byre|loft|shop|cellar|adega|palheiro/i.test(n)) return null;
   return /kitchen/i.test(n) ? 2 : /bed|chamber|alcov/i.test(n) ? 1 : /hall \(sala\)|living|dining|veranda room|casa de fora|room \(free|parlour|izba/i.test(n) ? 1.5 : null; };
 function synRooms(X) {
@@ -34510,6 +34554,7 @@ function synData(X) {
   try { out.rooms = synRooms(X); } catch (e) { console.error(e); out.rooms = []; }
   try { out.it = synInertia(X, out.rooms); } catch (e) { console.error(e); out.it = null; }
   try { out.ut = synUtci(out.G); } catch (e) { console.error(e); out.ut = null; }
+  try { out.plmv = typeof SY_PL !== 'undefined' && SY_PL ? synPLmoves(X, out) : null; } catch (e) { console.error(e); out.plmv = null; }
   /* the zone */
   try { out.Z = typeof inPortugal === 'function' && inPortugal(S.lat, S.lon) ? sceZone(S.nuts, S.alt) : null; } catch (e) { out.Z = null; }
   /* noise on the walls, the whole year */
@@ -34591,6 +34636,7 @@ function synDraft(D, X) {
     ['heat', 'cool', 'dehum'].forEach(k => { const w = when(k); if (w.length) T.push('Givoni · ' + gvLab(k) + ': ' + w.join(', ')); });
     ['solar', 'vent', 'mass', 'massnv', 'evap'].forEach(k => { const w = when(k); if (w.length) E.push(gvLab(k) + ' (' + w.join(', ') + ')'); }); }
   if (D.Z && SCE_STRAT[D.Z.key]) { const z = SCE_STRAT[D.Z.key]; E.push(SY('Winter', 'Inverno', 'Zima') + ': ' + VL(z.w[0]) + ' ' + VL(z.w[1])); E.push(SY('Summer', 'Verão', 'Lato') + ': ' + VL(z.s[0]) + ' ' + VL(z.s[1])); }
+  (D.plmv || []).filter(r => !r[2]).forEach(r => E.push((r[0] === 'warsaw' ? 'L.05 · ' : 'L.03 · ') + syMv(r[0], 2)));
   W.forEach(w => { if (/L\.08/.test(w)) E.push(SY('Open the darker rooms to the sky: more glass on the facade that the sun does not overheat, light walls inside', 'Abrir ao céu as divisões mais escuras: mais vidro na fachada que o sol não sobreaquece, paredes interiores claras', 'Otworzyć ciemniejsze pomieszczenia na niebo: więcej szkła na elewacji, której słońce nie przegrzewa, jasne ściany wewnątrz'));
     if (/L\.04 · .*(Rain|Chuva|Deszcz)/.test(w)) E.push(SY('Keep the roof water: a cistern sized for the dry months', 'Guardar a água da cobertura: cisterna dimensionada para os meses secos', 'Zatrzymać wodę z dachu: zbiornik na suche miesiące'));
     if (/L\.09/.test(w)) E.push(SY('Put the quiet rooms on the far side from the road; better windows on the loud facade', 'Pôr as divisões calmas do lado oposto à estrada; melhores janelas na fachada ruidosa', 'Ciche pomieszczenia po stronie przeciwnej do drogi; lepsze okna na głośnej elewacji')); });
@@ -34676,6 +34722,18 @@ function buildSynthesis(host) {
       'UTCI (Bröde et al., 2012), °C of equivalent air, at 15 h solar on the month’s mean day — the lecture’s levers: shade cuts the radiant load most, wind cools in summer and chills in winter. Air: the normals swung by the ERA5 daily range; humidity: the ERA5 mean daily minimum; open wind 0.6 × the ERA5 mean daily maximum at 10 m, sheltered 0.5 m/s. T<sub>mrt</sub>: the air plus the sun on a standing body, ASHRAE 55 SolarCal (direct, diffuse and ground-reflected at 0.25; in the shade no direct and half the sky); the ground and walls taken at air temperature. Clear-sky months read hotter, overcast ones cooler.',
       'UTCI (Bröde et al., 2012), °C de ar equivalente, às 15 h solares no dia médio do mês — as alavancas da aula: a sombra corta a carga radiante, o vento arrefece no verão e gela no inverno. Ar: as normais com a amplitude diária do ERA5; humidade: a mínima diária média do ERA5; vento aberto 0,6 × a máxima diária média do ERA5 a 10 m, abrigado 0,5 m/s. T<sub>mrt</sub>: o ar mais o sol sobre um corpo de pé, ASHRAE 55 SolarCal (direta, difusa e refletida pelo chão a 0,25; à sombra sem direta e com meio céu); chão e paredes à temperatura do ar.',
       'UTCI (Bröde i in., 2012), °C powietrza równoważnego, o 15:00 czasu słonecznego w przeciętnym dniu miesiąca — dźwignie z wykładu: cień tnie obciążenie promieniowaniem, wiatr chłodzi latem i wychładza zimą. Powietrze: normy z dobową amplitudą ERA5; wilgotność: średnie dobowe minimum ERA5; wiatr na otwartej przestrzeni 0,6 × średnie dobowe maksimum ERA5 na 10 m, w osłonie 0,5 m/s. T<sub>mrt</sub>: powietrze plus słońce na stojącym ciele, ASHRAE 55 SolarCal; podłoże i ściany w temperaturze powietrza.') }));
+  }
+  /* the Polish strand: the six moves of the vernacular, and Warsaw */
+  if (D.plmv) {
+    host.appendChild(section(SY('Against the long winter: the six moves of the Polish vernacular', 'Contra o inverno longo: os seis movimentos do vernáculo polaco', 'Przeciw długiej zimie: sześć ruchów polskiej architektury ludowej'), 'L.03 · L.05', 'synthesis-pl-moves',
+      () => D.plmv.map(r => [r[0], r[1], r[2] ? 'ok' : 'no'].map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n')));
+    const pill = ok => '<span class="pill ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓' : '✗') + '</span>';
+    host.appendChild(dataTable([SY('Move', 'Movimento', 'Ruch'), SY('Why', 'Porquê', 'Dlaczego'), SY('Your model', 'O seu modelo', 'Twój model'), ''],
+      D.plmv.map(r => [syMv(r[0], 0), syMv(r[0], 1), r[1], pill(r[2])]), [0, 1]));
+    host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
+      'The six moves as L.03 lists them (deccoria.pl, the Sanok open-air museum) and the Warsaw brief of L.05; the moves the model misses become strategies in the E of the SWOT(E). The thresholds of 45°, ×1.5, 15 % and 40 % are this page’s reading of the lecture, not a rule. Poland’s five climate zones (PN-EN 12831, design temperatures −16 to −24 °C) are being revised on the 1991–2020 data and are not mapped here; the site’s own climate is on the psychrometric and UTCI charts.',
+      'Os seis movimentos como a aula 03 os lista (deccoria.pl, o museu ao ar livre de Sanok) e o programa de Varsóvia da aula 05; os que o modelo falha passam a estratégias no E do SWOT(E). Os limites de 45°, ×1,5, 15 % e 40 % são a leitura desta página, não uma regra. As cinco zonas climáticas polacas (PN-EN 12831, temperaturas de projeto de −16 a −24 °C) estão a ser revistas com os dados de 1991–2020 e não estão mapeadas aqui; o clima do próprio local está nas cartas psicrométrica e UTCI.',
+      'Sześć ruchów według wykładu 03 (deccoria.pl, skansen w Sanoku) i program warszawski z wykładu 05; ruchy, których model nie spełnia, stają się strategiami w E analizy SWOT(E). Progi 45°, ×1,5, 15 % i 40 % to odczytanie wykładu przez tę stronę, nie przepis. Pięć polskich stref klimatycznych (PN-EN 12831, temperatury obliczeniowe od −16 do −24 °C) jest w trakcie aktualizacji na danych 1991–2020 i nie jest tu mapowanych; klimat samej lokalizacji pokazują wykres psychrometryczny i UTCI.') }));
   }
   /* the psychrometric chart */
   host.appendChild(section(SY('The climate on the psychrometric chart (Givoni, 1992)', 'O clima na carta psicrométrica (Givoni, 1992)', 'Klimat na wykresie psychrometrycznym (Givoni, 1992)'), 'L.02'));
