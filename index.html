@@ -11591,6 +11591,10 @@ function buildRoof(host) {
   const latN = Math.abs(lat);
   const idealW = Math.min(75, latN + 15), idealS = Math.max(10, latN - 15);
   const idealB = Math.round(latN);
+  /** The pitch score: 100 at the year-round ideal, 50 at the summer and at the winter ideal, straight between them,
+      and on down to 0 as far again past them. */
+  const pitchScore = th => { const d = th - idealB, span = d >= 0 ? Math.max(1, idealW - idealB) : Math.max(1, idealB - idealS);
+    return Math.round(clamp(100 - 50 * Math.abs(d) / span, 0, 100)); };
   const Hm = C.t.filter(v => v < 18).length, Cm = C.t.filter(v => v > 22).length;
   const lean = Hm > Cm ? 'this site leans heating — favour the winter figure'
              : Cm > Hm ? 'this site leans cooling — favour the summer figure'
@@ -11667,7 +11671,7 @@ function buildRoof(host) {
   SCORES.roof = () => {
     const pn = pitchNow(), M = roofModel(G, RF);
     const o = { 'Roof':['flat', 'shed', 'gable', 'hip'][RF.n], 'Pitch (°)':RF.n === 0 ? 0 : RF.th,
-      'Pitch, % of the best':pn ? pn.pct : null, 'Best pitch (°)':pn ? pn.opt.tilt : null,
+      'Pitch score /100':pn ? pitchScore(pn.th) : null, 'Pitch, % of the best':pn ? pn.pct : null, 'Best pitch (°)':pn ? pn.opt.tilt : null,
       'Roof area (m²)':+M.roofArea.toFixed(1), 'Ridge height (m)':+M.ridge.toFixed(2),
       'Roof albedo fit /100':roofAlbFit(), 'Roof albedo':finishOf(roofColTop()) ? +(1 - FINISH_ALPHA[finishOf(roofColTop()).cls]).toFixed(2) : null };
     [['pv', 'PV'], ['thermal', 'Thermal']].forEach(([t, L]) => {
@@ -12362,7 +12366,7 @@ function buildRoof(host) {
   const pillRoofCol = el('span', { class:'pill empty' });
   const pillSolar = el('span', { class:'pill empty' });
   host.appendChild(hint('roof-score',
-    'One score reads the pitch. <b>Pitch · % of best</b> is the year’s sun on the slope facing the main facade at your pitch, as a share of the sun at the best pitch for that direction on this site — found by trying every degree, from the site’s own irradiation (see the collectors below): the yield of the collectors you chose, or, with none, the sun on the plane, which is what PV reads. It changes slowly near the best pitch — 10° off costs about 1 to 2 % — so any pitch a roof can carry scores high; it drops fast only far off. The green gauge beside the slope draws the Galloway–Lechner rules of thumb for a south slope’s noon sun — winter %1°, summer %2°, year-round %3° — on this site’s balance of %4 heating months (mean below 18 °C) to %5 cooling months (above 22 °C); drag the slope parallel to a ray to stand on it. The best pitch for the whole year sits near the year-round figure, lower where summer sun is strong. The 97/90 colour bands are this application’s teaching cuts. A flat roof has no pitch to judge: its collectors take their own frame.',
+    'One score reads the pitch. <b>Pitch · against the year ideal</b> sets your pitch against the Galloway–Lechner rules of thumb for this latitude: 100 at the year-round pitch, 50 at the summer pitch and at the winter pitch, straight between them, and down to 0 as far again past them. Beside it the pill reads the year’s sun on the slope facing the main facade at your pitch, as a share of the sun at the best pitch for that direction on this site — found by trying every degree, from the site’s own irradiation (see the collectors below): the yield of the collectors you chose, or, with none, the sun on the plane, which is what PV reads. The green gauge beside the slope draws the Galloway–Lechner rules of thumb for a south slope’s noon sun — winter %1°, summer %2°, year-round %3° — on this site’s balance of %4 heating months (mean below 18 °C) to %5 cooling months (above 22 °C); drag the slope parallel to a ray to stand on it. The best pitch for the whole year sits near the year-round figure, lower where summer sun is strong. The 80/50 colour bands are this application’s teaching cuts. A flat roof has no pitch to judge: its collectors take their own frame.',
     [fmt(idealW, 0), fmt(idealS, 0), fmt(idealB, 0), Hm, Cm]));
   host.appendChild(hint('roof-albedo',
     'The roof colour decides how much of the sun the roof absorbs. It takes the three colour classes of the walls, set out on Site, and the albedo shown is the part reflected, 1 − α. Of the whole envelope the roof meets the high summer sun most squarely, so its colour weighs on the cooling season at least as much as the walls’ do. <b>Albedo fit</b> reads it as the walls are read on Site, against the same summer; the box beneath it gives the albedo itself. This application reads a ceramic tile by its tone: a pale or weathered tile as light red, a deep one as dark red. Each part takes its own colour beside its pitch — unset, it follows the roof colour here — in every 3D view.',
@@ -12406,9 +12410,10 @@ function buildRoof(host) {
     if (!pn) { pillRoof.className = 'pill empty'; pillRoof.textContent = t('Flat — no pitch to judge; racked collectors take the tilt set beside them'); return; }
     const ni = nearestIdeal(pn.th), facing = COMPASS8[Math.round(slopeAz() / 45) % 8];
     const none = !collectPlane(roofModel(G, RF)) ? ' — ' + t('no slope faces the main facade: the ridges run front to back') : '';
-    pillRoof.className = 'pill ' + (pn.pct >= 97 ? 'ok' : pn.pct >= 90 ? 'empty' : 'bad');
-    pillRoof.textContent = t('Slope facing') + ' ' + facing + ', ' + fmt(pn.th, 0) + '° — ' + t('nearest the ' + ni.k + ' ideal') + ' (' + fmt(ni.a, 0) + '°) · '
-      + t('best pitch here') + ' ' + pn.opt.tilt + '°' + none;
+    const ps = pitchScore(pn.th);
+    pillRoof.className = 'pill ' + (ps >= 80 ? 'ok' : ps >= 50 ? 'empty' : 'bad');
+    pillRoof.textContent = t('Slope facing') + ' ' + facing + ', ' + fmt(pn.th, 0) + '° — ' + ps + '/100 · ' + t('nearest the ' + ni.k + ' ideal') + ' (' + fmt(ni.a, 0) + '°) · '
+      + t('sun yield') + ' ' + pn.pct + ' % ' + t('of the best pitch here') + ' (' + pn.opt.tilt + '°)' + none;
   }
   /* The shared orbit camera (see camAxes), in the plan's own frame: it
      opens on the south-west corner Site draws from, the main facade
@@ -12481,9 +12486,9 @@ function buildRoof(host) {
   /** This tab's index: its parts, each with the reading that explains it. */
   const idxParts = () => {
     const pn = pitchNow(), raf = roofAlbFit(), rfin = finishOf(roofColTop()), out = [], loc = LANG === 'pt' ? 'pt-PT' : 'en-GB';
-    { const m = idxMeasure(pn ? pn.pct : null, 97, 90, 100, x => fmt(x, 0) + ' %');
-      out.push({ k:'pitch', name:'Pitch · % of best', score:m.score, value:pn ? fmt(pn.th, 0) + '° · ' + pn.pct + ' %' : t('flat'),
-        aim:pn ? t('best') + ' ' + fmt(pn.opt.tilt, 0) + '° — ' + m.aim : '', why:[pillRoof] }); }
+    { const ps = pn ? pitchScore(pn.th) : null;
+      out.push({ k:'pitch', name:'Pitch · against the year ideal', score:ps, value:pn ? fmt(pn.th, 0) + '° · ' + ps + '/100' : t('flat'),
+        aim:pn ? t('year') + ' ' + fmt(idealB, 0) + '° = 100 · ' + t('summer') + ' ' + fmt(idealS, 0) + '° / ' + t('winter') + ' ' + fmt(idealW, 0) + '° = 50' : '', why:[pillRoof] }); }
     out.push({ k:'alb', name:'Albedo fit', score:raf, value:rfin ? t('albedo') + ' ' + fmt(1 - FINISH_ALPHA[rfin.cls], 2) : '–',
       aim:t('summer') + ' ' + fmt(sumT, 1) + ' °C (' + t(sumBand) + ')', why:[pillRoofCol] });
     const cs = canopyShade(G, RF), r = cs.find(q => q.v !== undefined);
@@ -39272,7 +39277,7 @@ Object.assign(PT_HINT, {
   'site-albedo':
     'A cor das paredes decide quanto do sol a envolvente absorve. Os acabamentos seguem as três classes de cor da regulamentação térmica portuguesa — clara α 0,4, média 0,5, escura 0,8 (RCCTE, Quadro V.5, retomado no REH pelo Despacho n.º 15793-K/2013) — e o albedo indicado é a parte reflectida, 1 − α. A cor é uma decisão de Verão: o REH só conta o sol absorvido pelas paredes opacas na estação de arrefecimento, e as superfícies claras são o conselho corrente para climas quentes (Lechner; Gonçalves &amp; Graça). Por isso o <b>Ajuste do albedo</b> pesa cada degrau acima da classe clara pelo verão deste local — de Junho a Setembro a média é aqui de <b>%1 °C</b>, um verão <b>%2</b> — sem peso a 17 °C ou menos e com peso total a 23 °C ou mais. A caixa abaixo dá o próprio albedo e nomeia o verão contra o qual é lido. Dentro de cada classe a regulamentação dá um só valor; uma caiação fresca reflecte mais do que uma tinta creme. As paredes tomam a cor em todas as vistas 3D; a cobertura mantém o seu acabamento.',
   'roof-score':
-    'Uma só pontuação lê a inclinação. <b>Inclinação · % do melhor</b> é o sol do ano na vertente virada para a fachada principal à sua inclinação, como parte do sol à melhor inclinação para essa direcção neste local — encontrada grau a grau, a partir da irradiação do próprio local (ver os colectores abaixo): a produção dos colectores escolhidos ou, sem nenhum, o sol no plano, que é o que o fotovoltaico lê. Muda devagar perto da melhor inclinação — 10° de desvio custam cerca de 1 a 2 % — pelo que qualquer inclinação que um telhado aguente pontua alto; só cai depressa muito longe dela. O calibre verde junto à vertente desenha as regras práticas de Galloway e Lechner para o sol do meio-dia numa vertente a sul — Inverno %1°, Verão %2°, anual %3° — sobre o balanço deste local de %4 meses de aquecimento (média abaixo de 18 °C) para %5 de arrefecimento (acima de 22 °C); arraste a vertente até ficar paralela a um raio para o tomar. A melhor inclinação para todo o ano fica perto do valor anual, mais baixa onde o sol de verão é forte. As faixas de cor 97/90 são cortes didácticos desta aplicação. Uma cobertura plana não tem inclinação a avaliar: os seus colectores tomam a sua própria estrutura.',
+    'Uma só pontuação lê a inclinação. <b>Inclinação · face ao ideal do ano</b> compara a sua inclinação com as regras práticas de Galloway e Lechner para esta latitude: 100 na inclinação anual, 50 na de verão e na de inverno, em linha recta entre elas, e a descer até 0 à mesma distância para lá delas. Ao lado, a etiqueta lê o sol do ano na vertente virada para a fachada principal à sua inclinação, como parte do sol à melhor inclinação para essa direcção neste local — encontrada grau a grau, a partir da irradiação do próprio local (ver os colectores abaixo): a produção dos colectores escolhidos ou, sem nenhum, o sol no plano, que é o que o fotovoltaico lê. O calibre verde junto à vertente desenha as regras práticas de Galloway e Lechner para o sol do meio-dia numa vertente a sul — Inverno %1°, Verão %2°, anual %3° — sobre o balanço deste local de %4 meses de aquecimento (média abaixo de 18 °C) para %5 de arrefecimento (acima de 22 °C); arraste a vertente até ficar paralela a um raio para o tomar. A melhor inclinação para todo o ano fica perto do valor anual, mais baixa onde o sol de verão é forte. As faixas de cor 80/50 são cortes didácticos desta aplicação. Uma cobertura plana não tem inclinação a avaliar: os seus colectores tomam a sua própria estrutura.',
   'roof-divide':
     'Um edifício, várias coberturas — como as casas algarvias juntam uma açoteia a um telhado inclinado: carregue em + Lado maior ou + Lado menor para dividir esse lado em até três partes — cada divisão corta a parte mais larga a meio. Dê a cada parte as suas águas e inclinação, e arraste a divisão numerada no modelo ou acima — escolha o seu número para a seleccionar e deslize-a para onde for preciso. Com letras no modelo, com cor na lista à direita: escolha a Parte A ou a Parte B e depois a sua cor — as duas vertentes de uma cobertura de duas águas cada uma a sua — e rode cada parte em quartos de volta com o seu botão Rodar 90° Parte A / Parte B, para outra orientação solar; a platibanda pode correr em toda a cobertura ou só numa parte. Cada beirado cresce para lá da sua parede, um lado mais largo do que outro, e conta como sombra no vidro por baixo dele. As notas lêem a parte maior.',
   'ori-roof':
@@ -39491,6 +39496,9 @@ Object.assign(PT, {
 "No water or woods close by: in a dry summer, a pool, a tank or planting round the house gives back the evaporation the ground lacks.": "Sem água nem matas por perto: num verão seco, um tanque, uma piscina ou vegetação à volta da casa devolvem a evaporação que falta ao terreno.",
 "The house is on the slope, facing south to south-west, above the cold air and below the wind: the course’s rule is met.": "A casa está na encosta, virada de sul a sudoeste, acima do ar frio e abaixo do vento: cumpre a regra da disciplina.",
 "read on": "lido em",
+"Pitch · against the year ideal": "Inclinação · face ao ideal do ano",
+"sun yield": "sol captado",
+"of the best pitch here": "da melhor inclinação aqui",
 "Where the house sits — the ground round it": "Onde fica a casa — o terreno à volta",
 "The place on the ground is the first climate decision: on the slope, facing the sun, half way up, out of the cold air of the valley floor and below the wind of the crest.": "O lugar no terreno é a primeira decisão climática: na encosta, virada ao sol, a meia altura, fora do ar frio do fundo do vale e abaixo do vento da cumeada.",
 "3 km round the site — green: mid-slope facing the sun; red: valley floor, crest or a slope turned away. Square: the house; circle: a better place nearby.": "3 km à volta do sítio — verde: meia encosta virada ao sol; vermelho: fundo do vale, cumeada ou encosta virada ao contrário. Quadrado: a casa; círculo: um lugar melhor por perto.",
