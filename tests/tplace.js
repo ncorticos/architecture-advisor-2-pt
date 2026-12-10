@@ -1,37 +1,23 @@
-// node tplace.js <app.html> <study.json> <shot.png> : the Site page's placement reading, online
-const { chromium } = require('playwright');
-const E = require('fs').readFileSync(__dirname + '/t6.js', 'utf8').match(/executablePath: '([^']+)'/)[1];
-(async () => {
-  const [file, study, shot] = process.argv.slice(2);
-  const b = await chromium.launch({ executablePath: E });
-  const p = await b.newPage({ viewport:{ width:1400, height:1000 } }), errs = [];
-  p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/ERR_|Failed to load/.test(m.text())) errs.push(m.text()); });
-  p.on('dialog', d => d.dismiss());
-  await p.goto('file://' + file); await p.waitForTimeout(900);
-  await p.setInputFiles('#inpStudyFile', study); await p.waitForTimeout(2500);
-  /* known places: a Douro hillside, the river at Pinhão, the Serra da Estrela crest, the Tagus plain, a north slope */
-  const probes = [['Douro south slope', 41.2025, -7.5440], ['Pinhão riverside', 41.1905, -7.5460], ['Estrela crest', 40.3215, -7.6130],
-                  ['Tagus plain', 39.2400, -8.6900], ['Zakopane valley', 49.2950, 19.9500]];
-  const res = await p.evaluate(async probes => {
-    const out = [];
-    for (const [nm, la, lo] of probes) {
-      try { const g = await terrariumGrid(la, lo, 1500, 30, null, 13), P = placeAnalyse(g, la, lo, 0);
-        out.push([nm, P.ctr.k, +(P.ctr.sl * 100).toFixed(0) + '%', Math.round(P.ctr.az), 'z ' + P.ctr.z.toFixed(2), 'pos ' + P.ctr.pos, 'asp ' + P.ctr.asp,
-          'sun ' + P.lit.toFixed(1) + '/' + P.poss.toFixed(1), 'wind ' + P.wind.cls, 'total ' + P.total, P.best ? 'best ' + Math.round(P.best.d) + 'm ' + P.best.q.k : '-'].join(' | '));
-      } catch (e) { out.push(nm + ' ERR ' + e); }
-    }
-    return out;
-  }, probes);
-  console.log(res.join('\n'));
-  await p.evaluate(() => document.querySelector('#tab-site').click());
-  await p.waitForFunction(() => /Read again|Ler de novo|Odczytaj ponownie|could not|Não foi|Nie udało/.test(document.body.innerText), null, { timeout:40000 }).catch(() => {});
-  await p.waitForTimeout(500);
-  const sec = p.locator('.placebox');
-  await sec.scrollIntoViewIfNeeded();
-  const txt = await sec.innerText();
-  console.log(txt.slice(0, 1500));
-  await sec.screenshot({ path:shot });
-  const miss = await p.evaluate(() => ({ t:[...I18N_MISSING].filter(k => /ground|slope|wind|sun|place|crest|valley|Read|cold|terrain|level|facing|weights|contours/i.test(k)), h:[...PT_HINT_MISSING] }));
-  console.log('missing', JSON.stringify(miss), 'errs', errs.slice(0, 3));
-  await b.close();
-})();
+// Place: "Where the house sits" at the top, the water and woods row, the windy tops. Live services. node tplace.js <url> <study> <lang> <shot>
+const L = require('./lib');
+(async () => { const [url, study, lang, shot, osm] = process.argv.slice(2), b = await L.launch(), p = await b.newPage({ viewport:{ width:1400, height:1000 } }), errs = [];
+  p.on('pageerror', e => errs.push(String(e)));
+  /* a saved OpenStreetMap reply, when given: the public servers refuse a busy address */
+  if (osm) await p.route(/overpass|osm\/tools/, r => r.fulfill({ status:200, contentType:'application/json', body:require('fs').readFileSync(osm, 'utf8') }));
+  await p.goto(url); await p.waitForTimeout(900); await p.setInputFiles('#inpStudyFile', study); await p.waitForTimeout(2500);
+  await p.evaluate(l => setLanguage(l), lang);
+  await L.tab(p, 'environment');
+  const t0 = Date.now(); let rows = null;
+  while (Date.now() - t0 < 150000) {
+    rows = await p.evaluate(() => { const box = document.querySelector('#page-environment .placebox'); if (!box) return null;
+      const tr = [...box.querySelectorAll('tr')].map(r => r.textContent.replace(/\s+/g, ' ').trim()); return tr.length ? tr : null; });
+    if (rows && rows.length > 5 && !/OpenStreetMap…/.test(rows.join())) break;
+    await p.waitForTimeout(2000);
+  }
+  const info = await p.evaluate(() => { const sec = document.querySelector('#page-environment'), box = sec.querySelector('.placebox'), bench = sec.querySelector('.bench.env');
+    const K = Object.values(PLACE_CACHE)[0];
+    return { aboveBench:!!(box && bench && (box.compareDocumentPosition(bench) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      status:(sec.querySelector('.placebar .hint') || {}).textContent, notes:[...sec.querySelectorAll('.placenotes li')].map(l => l.textContent),
+      windyCells:K ? K.cells.filter(q => q.z >= 0.9 && q.sd >= 4).length : -1, wg:K && K.wg ? { dW:K.wg.dW, dG:K.wg.dG, nW:(K.wg.water || []).length, nG:(K.wg.green || []).length, sc:K.wg.sc, failed:K.wg.failed } : null, W:K && K.W }; });
+  const bx = await p.$('#page-environment .placebox'); if (bx) await bx.screenshot({ path:shot });
+  console.log(JSON.stringify({ rows, ...info }, null, 1), 'errors', errs.slice(0, 4)); await b.close(); })();

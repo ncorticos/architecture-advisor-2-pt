@@ -8356,6 +8356,8 @@ function buildEnvironment(host) {
      option on the left; the building on its plot under the sun path in the
      middle, kept in view; both charts and the readings on the right; the
      tables and the longer notes follow below, folded ---- */
+  /* where the house sits on the ground round it — read first, at the top of the page, before the house is turned on its plot */
+  sitePlacement(host, S);
   const bench = host.appendChild(el('div', { class:'bench env' }));
   const rail = bench.appendChild(el('div', { class:'rail' }));
   const stage = bench.appendChild(el('div', { class:'stage' }));
@@ -9471,8 +9473,6 @@ function buildEnvironment(host) {
       push(L, sub.name, val, sub.test);
     });
   }
-  /* where the house sits on the ground round it — the place read before the house is drawn on it */
-  sitePlacement(host, S);
   fold('How each letter was decided', [
     section('How each letter was decided', 'Peel, Finlayson and McMahon (2007), Table 1', 'koppen-letters', () => csvRows([['Letter', 'Meaning', 'Value on this site', 'Criterion']]
       .concat(rows.map(r => r.map(c => String(c).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>')))))),
@@ -11162,7 +11162,7 @@ function placeAnalyse(g, lat, lon, wdir) {
     I2[q] = v * v + I2[q - N1] + I2[q - 1] - I2[q - N1 - 1];
   }
   const box = (I, i0, j0, i1, j1) => I[(j1 + 1) * N1 + i1 + 1] - I[j0 * N1 + i1 + 1] - I[(j1 + 1) * N1 + i0] + I[j0 * N1 + i0];
-  const R = Math.round(600 / st), r = 2, eq = lat < 0 ? 0 : 180;
+  const R = Math.round(600 / st), r = 2, eq = lat < 0 ? 0 : 180, ideal = lat < 0 ? 337.5 : 202.5;
   /** One cell: slope and aspect from a plane over ±60 m, its position against the mean ground within 600 m. */
   const cell = (i, j) => {
     let sx = 0, sy = 0, sxx = 0, syy = 0;
@@ -11178,8 +11178,8 @@ function placeAnalyse(g, lat, lon, wdir) {
     else if (z < -0.35) k = 'lower';
     else if (z > 0.35) k = 'upper';
     else k = sl >= 0.04 ? 'mid' : 'terrace';
-    const dev = Math.abs(((az - eq) % 360 + 540) % 360 - 180);
-    const asp = sl < 0.03 ? 70 : Math.round(dev <= 30 ? 100 : 100 - (dev - 30) / 150 * 90);
+    const dev = Math.abs(((az - ideal) % 360 + 540) % 360 - 180);
+    const asp = sl < 0.03 ? 70 : Math.round(dev <= 22.5 ? 100 : 100 - (dev - 22.5) / 157.5 * 90);
     const pos = PLACE_POS[k];
     let sc = 0.5 * pos + 0.5 * asp;
     if (sl > 0.4) sc *= 0.6; else if (sl > 0.25) sc *= 0.85;
@@ -11236,7 +11236,60 @@ function placeAnalyse(g, lat, lon, wdir) {
   if (best && best.q.sc < ctr.sc + 10) best = null;
   const W = wind ? { pos:0.35, asp:0.30, sun:0.20, wind:0.15 } : { pos:0.40, asp:0.35, sun:0.25, wind:0 };
   const total = Math.round(W.pos * ctr.pos + W.asp * ctr.asp + W.sun * sunSc + (wind ? W.wind * wind.sc : 0));
-  return { g, n, c, st, cells, ctr, HOR, path, lit, poss, sunSc, wind, prof, fall, best, total, W, eq };
+  const P = { g, n, c, st, cells, ctr, HOR, path, lit, poss, sunSc, wind, prof, fall, best, total, W, eq, ideal };
+  placeTotal(P);
+  return P;
+}
+/** The index: position, aspect, winter sun, and the winter wind and the water and woods when they were read. */
+function placeTotal(P) {
+  const wg = P.wg && !P.wg.failed, wd = !!P.wind;
+  P.W = wd && wg ? { pos:0.30, asp:0.25, sun:0.20, wind:0.15, wg:0.10 } : wd ? { pos:0.35, asp:0.30, sun:0.20, wind:0.15, wg:0 }
+    : wg ? { pos:0.35, asp:0.30, sun:0.25, wind:0, wg:0.10 } : { pos:0.40, asp:0.35, sun:0.25, wind:0, wg:0 };
+  P.total = Math.round(P.W.pos * P.ctr.pos + P.W.asp * P.ctr.asp + P.W.sun * P.sunSc + (wd ? P.W.wind * P.wind.sc : 0) + (wg ? P.W.wg * P.wg.sc : 0));
+}
+/* Water and woods round the site, from OpenStreetMap: lakes, reservoirs and rivers; woods, forest, scrub and wetland.
+   Evaporation from water and the transpiration of trees cool and humidify the summer air — the Douro estuary at Foz,
+   the canopy of the Jardim da Estrela (lesson 2) — so a house near them, but above the cold air, gains in a dry summer. */
+const PLACE_WG = {};
+function placeWaterGreen(lat, lon) {
+  const key = lat.toFixed(4) + ',' + lon.toFixed(4);
+  /* one more try after a pause: the public servers are often busy */
+  if (!PLACE_WG[key]) PLACE_WG[key] = placeWaterGreenRead(lat, lon)
+    .catch(() => new Promise(res => setTimeout(res, 15000)).then(() => placeWaterGreenRead(lat, lon)))
+    .catch(e => { delete PLACE_WG[key]; throw e; });
+  return PLACE_WG[key];
+}
+async function placeWaterGreenRead(lat, lon) {
+  const a = '(around:1500,' + lat.toFixed(6) + ',' + lon.toFixed(6) + ')', dy = 1600 / 111320, dx = 1600 / (111320 * Math.cos(lat * RAD));
+  /* the shapes clipped to the map's square, so an estuary or a forest does not come whole */
+  const bb = [lat - dy, lon - dx, lat + dy, lon + dx].map(v => v.toFixed(5)).join(',');
+  const q = '[out:json][timeout:25];(way["natural"="water"]' + a + ';relation["natural"="water"]' + a + ';way["landuse"="reservoir"]' + a + ';'
+    + 'way["waterway"~"^(river|canal|riverbank)$"]' + a + ';way["natural"="wetland"]' + a + ';way["natural"~"^(wood|scrub)$"]' + a + ';'
+    + 'way["landuse"="forest"]' + a + ';relation["landuse"="forest"]' + a + ';relation["natural"="wood"]' + a + ';);out geom(' + bb + ') qt;';
+  const js = await overpass(q);
+  const kx = 111320 * Math.cos(lat * RAD), ky = 111320, loc = g => g.map(o => [(o.lon - lon) * kx, (o.lat - lat) * ky]);
+  const water = [], green = [];
+  (js.elements || []).forEach(e => {
+    const tg = e.tags || {}, isW = tg.natural === 'water' || tg.landuse === 'reservoir' || tg.waterway === 'riverbank', isR = tg.waterway === 'river' || tg.waterway === 'canal';
+    const kind = isW || isR ? water : green;
+    /* clipped to the square, a shape comes with gaps (null) where it leaves it: each run is kept as a line */
+    const add = (geo, line) => { if (!Array.isArray(geo)) return; const cut = geo.some(o => !o), runs = [[]];
+      geo.forEach(o => o ? runs[runs.length - 1].push(o) : runs.push([]));
+      runs.forEach(r => { if (r.length < 2) return; const f = { pts:loc(r), line:line || cut || r.length < 4 };
+        /* a garden pond or a clump of trees is not the water or the wood that changes the air: under 2000 m² (water) or 1000 m² (green) it is left out */
+        if (!f.line) { let A = 0; f.pts.forEach((q, i) => { const w = f.pts[(i + 1) % f.pts.length]; A += q[0] * w[1] - w[0] * q[1]; }); if (Math.abs(A) / 2 < (kind === water ? 2000 : 1000)) return; }
+        kind.push(f); }); };
+    if (e.type === 'way') add(e.geometry, isR);
+    else if (Array.isArray(e.members)) e.members.forEach(m => { if (m.role !== 'inner') add(m.geometry, true); });
+  });
+  /* the distance from the house (the origin) to the nearest of each: nought inside a closed shape */
+  const segD = (p, q) => { const dx = q[0] - p[0], dy = q[1] - p[1], L = dx * dx + dy * dy, u = L ? clamp(-(p[0] * dx + p[1] * dy) / L, 0, 1) : 0; return Math.hypot(p[0] + u * dx, p[1] + u * dy); };
+  const inside = P => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > 0) !== (P[j][1] > 0) && 0 < (P[j][0] - P[i][0]) * (0 - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
+  const near = L => { let d = Infinity; L.forEach(f => { if (!f.line && inside(f.pts)) d = 0; for (let i = 1; i < f.pts.length; i++) d = Math.min(d, segD(f.pts[i - 1], f.pts[i])); }); return isFinite(d) && d <= 1500 ? d : null; };
+  const o = { water, green, dW:near(water), dG:near(green) };
+  const sc = (d, d0) => d === null ? 20 : d <= d0 ? 100 : Math.round(Math.max(30, 100 - (d - d0) / (1500 - d0) * 70));
+  o.sc = Math.max(sc(o.dW, 300), sc(o.dG, 150));
+  return o;
 }
 /** The winter wind's prevailing direction, December to February (June to August south of the equator), speed-weighted. */
 async function placeWinterWind(lat, lon) {
@@ -11298,6 +11351,23 @@ function placeMap(P) {
   }
   g.stroke();
   const X = i => (i + 0.5) * px, Y = j => (n - 1 - j + 0.5) * px;
+  /* water and woods, as read from OpenStreetMap */
+  if (P.wg && !P.wg.failed) {
+    const mx = x => X(P.c) + x / P.st * px, my = y => Y(P.c) - y / P.st * px;
+    g.save(); g.beginPath(); g.rect(0, 0, S, S); g.clip();
+    const shape = (f, fill, line, w) => { g.beginPath(); f.pts.forEach((q, k) => k ? g.lineTo(mx(q[0]), my(q[1])) : g.moveTo(mx(q[0]), my(q[1])));
+      if (f.line) { g.strokeStyle = line; g.lineWidth = w; g.stroke(); } else { g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = line; g.lineWidth = 0.8; g.stroke(); } };
+    P.wg.green.forEach(f => shape(f, 'rgba(21,94,46,.28)', 'rgba(21,94,46,.7)', 1));
+    P.wg.water.forEach(f => shape(f, 'rgba(37,99,235,.5)', 'rgba(29,78,216,.9)', 2));
+    g.restore();
+  }
+  /* the windy tops: the cells standing high above the ground round them, where the whole of the wind blows */
+  g.strokeStyle = 'rgba(29,78,216,.75)'; g.lineWidth = 1; g.beginPath();
+  for (let j = 2; j < n; j += 4) for (let i = 2; i < n; i += 4) {
+    const q = P.cells[j * n + i]; if (q.z < 1.3 || q.sd < 4) continue;
+    const x = X(i), y = Y(j); g.moveTo(x - 3.5, y); g.quadraticCurveTo(x - 1.75, y - 2.2, x, y); g.quadraticCurveTo(x + 1.75, y + 2.2, x + 3.5, y);
+  }
+  g.stroke();
   if (P.best) {
     g.setLineDash([3, 3]); g.strokeStyle = '#14171a'; g.lineWidth = 1;
     g.beginPath(); g.moveTo(X(P.c), Y(P.c)); g.lineTo(X(P.best.i), Y(P.best.j)); g.stroke(); g.setLineDash([]);
@@ -11331,6 +11401,15 @@ function placeSection(P) {
   g.fillStyle = '#2563EB'; g.textAlign = 'left';
   const low = pr.reduce((a, b) => b.h < a.h ? b : a);
   if (Y(lake) < bot - 4) g.fillText(t('cold air'), clamp(X(low.d) - 20, 10, W - 60), Y(lake) - 4);
+  /* the top: the whole of the wind blows over it */
+  const top1 = pr.reduce((a, b) => b.h > a.h ? b : a);
+  if (top1.h - lo > 8) {
+    const tx = clamp(X(top1.d), 30, W - 30), ty = Math.max(Y(top1.h), 40);
+    g.strokeStyle = '#1D4ED8'; g.lineWidth = 1.1; g.beginPath();
+    [-14, -9, -4].forEach((o, k) => { const x0 = tx - 16 + k * 3, y0 = ty + o - 4; g.moveTo(x0, y0); g.quadraticCurveTo(x0 + 6, y0 - 3, x0 + 12, y0); g.quadraticCurveTo(x0 + 18, y0 + 3, x0 + 24, y0); });
+    g.stroke(); g.fillStyle = '#1D4ED8'; g.textAlign = tx > W - 70 ? 'right' : tx < 70 ? 'left' : 'center';
+    g.fillText(t('windy top'), clamp(tx, 10, W - 10), ty - 22);
+  }
   /* the house */
   const hc = pr.reduce((a, b) => Math.abs(b.d) < Math.abs(a.d) ? b : a);
   g.fillStyle = '#14171a'; g.fillRect(X(0) - 4, Y(hc.h) - 8, 8, 8);
@@ -11375,7 +11454,7 @@ function sitePlacement(host, S) {
   if (!isFinite(lat) || !isFinite(lon)) return;
   const key = lat.toFixed(5) + ',' + lon.toFixed(5);
   host.appendChild(section('Where the house sits — the ground round it',
-    'The place on the ground is the first climate decision: on the slope, facing the sun, half way up, out of the cold air of the valley floor and below the wind of the crest.'));
+    'The place on the ground is the first climate decision: on the slope facing south-south-west, half way up, out of the cold air of the valley floor, below the wind of the tops, and near water or woods that cool the summer air.'));
   const box = host.appendChild(el('div', { class:'placebox' }));
   const bar = box.appendChild(el('div', { class:'placebar' }));
   const btn = bar.appendChild(el('button', { class:'btn', text:t('Read the ground') }));
@@ -11385,8 +11464,8 @@ function sitePlacement(host, S) {
     out.innerHTML = '';
     const figs = out.appendChild(el('div', { class:'placefigs' }));
     const fig = (cv, cap) => figs.appendChild(el('figure', null, [cv, el('figcaption', { text:cap })]));
-    fig(placeMap(P), t('3 km round the site — green: mid-slope facing the sun; red: valley floor, crest or a slope turned away. Square: the house; circle: a better place nearby.'));
-    fig(placeSection(P), t('Section down the fall line — at night the cold air drains down and pools at the bottom.'));
+    fig(placeMap(P), t('3 km round the site — green: mid-slope facing south to south-west; red: valley floor, crest or a slope turned away; blue waves: the windy tops; blue: water; dark green: woods and wet ground. Square: the house; circle: a better place nearby.'));
+    fig(placeSection(P), t('Section down the fall line — at night the cold air drains down and pools at the bottom; the top takes the whole wind.'));
     fig(placeHorizon(P), t('The horizon from the site and the sun of the winter solstice — faint where the ground hides it.'));
     const C = P.ctr, pct = v => fmt(v * 100, 0) + ' %';
     const chip = v => '<b style="color:' + placeTone(v) + '">' + v + '</b>';
@@ -11395,7 +11474,10 @@ function sitePlacement(host, S) {
       [t('Slope and the way it faces'), C.sl < 0.03 ? pct(C.sl) + ' · ' + t('level') : pct(C.sl) + ' ' + t('slope facing') + ' ' + compass16(C.az), chip(C.asp)],
       [t('Winter sun at the solstice'), fmt(P.lit, 1) + ' h ' + t('of sun out of') + ' ' + fmt(P.poss, 1) + ' h', chip(P.sunSc)],
       [t('Shelter from the winter wind'), P.wind ? t('from') + ' ' + compass16(P.wind.dir) + ' · ' + t(P.wind.cls) + ' (' + t('ground upwind') + ' ' + (P.wind.s >= 0 ? '+' : '') + fmt(P.wind.s, 1) + '°)' : t('no wind data'), P.wind ? chip(P.wind.sc) : '—'],
-      { cells:['<b>' + t('Placement index') + '</b>', t('weights') + ' ' + [P.W.pos, P.W.asp, P.W.sun, P.W.wind].filter(v => v).map(v => fmt(v * 100, 0)).join(' / '), chip(P.total)] }
+      [t('Water and woods nearby'), !P.wg ? t('reading OpenStreetMap…') : P.wg.failed ? t('OpenStreetMap could not be read') :
+        t('water') + ' ' + (P.wg.dW === null ? t('none within 1.5 km') : fmt(P.wg.dW, 0) + ' m') + ' · ' + t('woods or wet ground') + ' ' + (P.wg.dG === null ? t('none within 1.5 km') : fmt(P.wg.dG, 0) + ' m'),
+        P.wg && !P.wg.failed ? chip(P.wg.sc) : '—'],
+      { cells:['<b>' + t('Placement index') + '</b>', t('weights') + ' ' + [P.W.pos, P.W.asp, P.W.sun, P.W.wind, P.W.wg].filter(v => v).map(v => fmt(v * 100, 0)).join(' / '), chip(P.total)] }
     ];
     out.appendChild(dataTable([t('Criterion'), t('Reading'), t('Score')], rows, [0, 1]));
     const notes = [];
@@ -11407,6 +11489,18 @@ function sitePlacement(host, S) {
       notes.push(t('The crest takes the whole wind: come down the slope a little, or shelter the windward side with planting, a buffer or the ground itself.'));
     if (C.sl >= 0.03 && C.asp < 50)
       notes.push(t('The slope turns away from the sun: the winter sun comes late and low over the hill — the other side of it is warmer.'));
+    if (C.z >= 0.9 && C.k !== 'crest' && !(P.wind && P.wind.cls === 'exposed'))
+      notes.push(t('The house stands high above the ground round it: the top is open to the wind from every side — keep it below the brow, on the slope.'));
+    if (P.wg && !P.wg.failed) {
+      const low = C.k === 'valley' || ((C.k === 'lower' || C.k === 'plain') && C.sl < 0.04);
+      const parts = [P.wg.dW !== null && P.wg.dW <= 600 ? t('water at') + ' ' + fmt(P.wg.dW, 0) + ' m' : '', P.wg.dG !== null && P.wg.dG <= 400 ? t('woods or wet ground at') + ' ' + fmt(P.wg.dG, 0) + ' m' : ''].filter(x => x);
+      if (low && P.wg.dW !== null && P.wg.dW <= 300)
+        notes.push(t('Beside water on low ground: the air is cool and humid, but so are the fog, the frost and the floods — keep the house above it, on the slope.'));
+      else if (parts.length)
+        notes.push(parts.join(', ').replace(/^./, c => c.toUpperCase()) + ': ' + t('evaporation from the water and the transpiration of the trees cool and humidify the summer air round the house — as the Douro estuary does at Foz and the canopy of the Jardim da Estrela in Lisbon (lesson 2).'));
+      else
+        notes.push(t('No water or woods close by: in a dry summer, a pool, a tank or planting round the house gives back the evaporation the ground lacks.'));
+    }
     if (C.sl > 0.25)
       notes.push(t('Steep ground: build on terraces that follow the contours, as on the Douro, and step the house down the slope.'));
     if (P.sunSc < 60)
@@ -11416,7 +11510,7 @@ function sitePlacement(host, S) {
       notes.push(t('A better place nearby:') + ' ' + fmt(P.best.d, 0) + ' m ' + t('to the') + ' ' + compass16(P.best.bear) + ' — ' + t(PLACE_CLASS[B.k]) +
         (B.sl >= 0.03 ? ', ' + pct(B.sl) + ' ' + t('slope facing') + ' ' + compass16(B.az) : '') + ' (' + B.sc + ' ' + t('against') + ' ' + C.sc + ' ' + t('on position and aspect') + ').');
     }
-    if (P.total >= 80) notes.unshift(t('The house is on the slope, facing the sun and above the cold air: the course’s rule is met.'));
+    if (P.total >= 80) notes.unshift(t('The house is on the slope, facing south to south-west, above the cold air and below the wind: the course’s rule is met.'));
     if (notes.length) out.appendChild(el('ul', { class:'placenotes' }, notes.map(s => el('li', { text:s }))));
   };
   const run = async () => {
@@ -11435,15 +11529,20 @@ function sitePlacement(host, S) {
     }
     btn.disabled = false;
   };
+  /* the water and woods come after the ground: this copy of the section redraws when they arrive, if still on the page */
+  const readWG = P => placeWaterGreen(lat, lon).then(o => { P.wg = o; }, () => { P.wg = { failed:true }; })
+    .then(() => { placeTotal(P); if (box.isConnected && PLACE_CACHE[key] === P) draw(P); });
   const show = P => {
     btn.textContent = t('Read again');
     status.textContent = t('Elevation: Terrarium tiles (EU-DEM), 30 m, 3 km square') + ' · ' +
-      (P.windSrc === 'ERA5' ? t('winter wind: ERA5, December to February') : P.windSrc === 'vent' ? t('winter wind: as set on Ventilation') : t('no winter wind'));
+      (P.windSrc === 'ERA5' ? t('winter wind: ERA5, December to February') : P.windSrc === 'vent' ? t('winter wind: as set on Ventilation') : t('no winter wind')) +
+      ' · ' + t('water and woods: OpenStreetMap');
+    if (!P.wg) readWG(P);
     draw(P);
   };
   btn.addEventListener('click', run);
   host.appendChild(hint('site-place',
-    '<b>The rule.</b> The site is the first climate decision — of the three climates, the mesoclimate is the one chosen with the plot (lesson 2). At night the slopes cool first; the cold, dense air drains down them and pools on the <b>valley floor</b> — the katabatic wind and the inversion that make the bottom of a valley its coldest, dampest and frostiest place. That is why the vines are planted on the hillside and Santarém stands on its escarpment. The <b>crest</b> takes the whole of the wind. Between them, on the slope turned to the <b>south</b>, about <b>half way up</b>, the house takes the low winter sun, stays above the cold air and below the wind — Mesa Verde did the whole job with its position alone (lesson 3). <b>The reading.</b> Position: the site against the mean ground within 600 m, in standard deviations (Weiss’s topographic position index) — 100 at mid-slope, 80 upper slope, 75 level ground at mid-height, 65 plain, 55 foot of the slope, 35 crest, 10 valley floor. Aspect: 100 within 30° of south, down to 10 facing north; 70 on level ground. Winter sun: the share of the solstice’s daylight whose sun clears the horizon read from the ground. Wind: the ground upwind of the winter wind within 800 m — sheltered at 4° or more above the eye, exposed when the site stands above all of it. The index weighs them 35 / 30 / 20 / 15. The map scores every 30 m cell on position and aspect only. Flood risk is not read: low, level ground sends you to the flood-hazard maps. Elevation from the Terrarium tiles (AWS open data: EU-DEM in Europe, SRTM elsewhere); the winter wind from ERA5 via Open-Meteo. Sources: Geiger, Aron &amp; Todhunter (2009); Olgyay (1963); Weiss (2001).'));
+    '<b>The rule.</b> The site is the first climate decision — of the three climates, the mesoclimate is the one chosen with the plot: the altitude, the way the slope faces and the distance to water decide it (lesson 2). At night the slopes cool first; the cold, dense air drains down them and pools on the <b>valley floor</b> — the katabatic wind and the inversion that make the bottom of a valley its coldest, dampest and frostiest place. That is why the vines are planted on the hillside and Santarém stands on its escarpment. The <b>tops</b> take the whole of the wind, from every side. Between them, on the slope turned to the <b>south-south-west</b>, about <b>half way up</b>, the house takes the low winter sun and the warm afternoon, stays above the cold air and below the wind — Mesa Verde did the whole job with its position alone (lesson 3). <b>Water and woods</b> nearby help in a dry summer: evaporation from the water and the transpiration of the trees cool and humidify the air, as the Douro estuary does at Foz and the canopy of the Jardim da Estrela in Lisbon (lesson 2) — but not beside the water on the valley floor, where the cold air, the fog and the floods gather. <b>The reading.</b> Position: the site against the mean ground within 600 m, in standard deviations (Weiss’s topographic position index) — 100 at mid-slope, 80 upper slope, 75 level ground at mid-height, 65 plain, 55 foot of the slope, 35 crest, 10 valley floor; the cells 1.3 standard deviations above their surroundings are drawn as windy tops. Aspect: 100 from south to south-west (south-south-west at the centre), down to 10 facing the other way; 70 on level ground. Winter sun: the share of the solstice’s daylight whose sun clears the horizon read from the ground. Wind: the ground upwind of the winter wind within 800 m — sheltered at 4° or more above the eye, exposed when the site stands above all of it. Water and woods: the nearest lake, reservoir or river (100 within 300 m) and the nearest wood, scrub or wetland (100 within 150 m), down to 30 at 1.5 km, from OpenStreetMap. The index weighs them 30 / 25 / 20 / 15 / 10. The map scores every 30 m cell on position and aspect only. Flood risk is not read: low, level ground sends you to the flood-hazard maps. Elevation from the Terrarium tiles (AWS open data: EU-DEM in Europe, SRTM elsewhere); the winter wind from ERA5 via Open-Meteo; water and woods © OpenStreetMap contributors. Sources: Geiger, Aron &amp; Todhunter (2009); Olgyay (1963); Weiss (2001).'));
   if (PLACE_CACHE[key]) show(PLACE_CACHE[key]);
   else if (navigator.onLine !== false) run();
   else status.textContent = t('Offline — read the ground when connected.');
@@ -39295,6 +39394,24 @@ Object.assign(PT, {
 });
 /* the placement section's words */
 Object.assign(PT, {
+"The place on the ground is the first climate decision: on the slope facing south-south-west, half way up, out of the cold air of the valley floor, below the wind of the tops, and near water or woods that cool the summer air.": "O lugar no terreno é a primeira decisão climática: na encosta virada a sul-sudoeste, a meia encosta, fora do ar frio do fundo do vale, abaixo do vento dos topos, e perto de água ou de matas que refrescam o ar de verão.",
+"3 km round the site — green: mid-slope facing south to south-west; red: valley floor, crest or a slope turned away; blue waves: the windy tops; blue: water; dark green: woods and wet ground. Square: the house; circle: a better place nearby.": "3 km à volta do sítio — verde: meia encosta virada de sul a sudoeste; vermelho: fundo do vale, cumeada ou encosta de costas para o sol; ondas azuis: os topos ventosos; azul: água; verde-escuro: matas e terreno húmido. Quadrado: a casa; círculo: um lugar melhor por perto.",
+"Section down the fall line — at night the cold air drains down and pools at the bottom; the top takes the whole wind.": "Corte segundo a linha de maior declive — à noite o ar frio escorre e acumula-se no fundo; o topo leva o vento todo.",
+"windy top": "topo ventoso",
+"Water and woods nearby": "Água e matas por perto",
+"reading OpenStreetMap…": "a ler o OpenStreetMap…",
+"OpenStreetMap could not be read": "não foi possível ler o OpenStreetMap",
+"water": "água",
+"woods or wet ground": "matas ou terreno húmido",
+"none within 1.5 km": "nenhuma até 1,5 km",
+"water at": "água a",
+"woods or wet ground at": "matas ou terreno húmido a",
+"water and woods: OpenStreetMap": "água e matas: OpenStreetMap",
+"The house stands high above the ground round it: the top is open to the wind from every side — keep it below the brow, on the slope.": "A casa fica bem acima do terreno à volta: o topo está aberto ao vento de todos os lados — mantenha-a abaixo da crista, na encosta.",
+"Beside water on low ground: the air is cool and humid, but so are the fog, the frost and the floods — keep the house above it, on the slope.": "Junto à água em terreno baixo: o ar é fresco e húmido, mas também lá estão o nevoeiro, a geada e as cheias — ponha a casa acima, na encosta.",
+"evaporation from the water and the transpiration of the trees cool and humidify the summer air round the house — as the Douro estuary does at Foz and the canopy of the Jardim da Estrela in Lisbon (lesson 2).": "a evaporação da água e a transpiração das árvores arrefecem e humidificam o ar de verão à volta da casa — como o estuário do Douro na Foz e a copa do Jardim da Estrela em Lisboa (aula 2).",
+"No water or woods close by: in a dry summer, a pool, a tank or planting round the house gives back the evaporation the ground lacks.": "Sem água nem matas por perto: num verão seco, um tanque, uma piscina ou vegetação à volta da casa devolvem a evaporação que falta ao terreno.",
+"The house is on the slope, facing south to south-west, above the cold air and below the wind: the course’s rule is met.": "A casa está na encosta, virada de sul a sudoeste, acima do ar frio e abaixo do vento: cumpre a regra da disciplina.",
 "Where the house sits — the ground round it": "Onde fica a casa — o terreno à volta",
 "The place on the ground is the first climate decision: on the slope, facing the sun, half way up, out of the cold air of the valley floor and below the wind of the crest.": "O lugar no terreno é a primeira decisão climática: na encosta, virada ao sol, a meia altura, fora do ar frio do fundo do vale e abaixo do vento da cumeada.",
 "3 km round the site — green: mid-slope facing the sun; red: valley floor, crest or a slope turned away. Square: the house; circle: a better place nearby.": "3 km à volta do sítio — verde: meia encosta virada ao sol; vermelho: fundo do vale, cumeada ou encosta virada ao contrário. Quadrado: a casa; círculo: um lugar melhor por perto.",
@@ -39349,7 +39466,7 @@ Object.assign(PT, {
 "21 December": "21 de dezembro",
 "21 June": "21 de junho"
 });
-Object.assign(PT_HINT, {"site-place": "<b>A regra.</b> O sítio é a primeira decisão climática — dos três climas, o mesoclima é o que se escolhe com o terreno (aula 2). À noite as encostas arrefecem primeiro; o ar frio e denso escorre por elas e acumula-se no <b>fundo do vale</b> — o vento catabático e a inversão térmica que fazem do fundo de um vale o seu lugar mais frio, húmido e com mais geada. É por isso que as vinhas se plantam na encosta e Santarém está na sua escarpa. A <b>cumeada</b> leva o vento todo. Entre os dois, na encosta virada a <b>sul</b>, a cerca de <b>meia altura</b>, a casa recebe o sol baixo de inverno, fica acima do ar frio e abaixo do vento — Mesa Verde fez o trabalho todo só com a posição (aula 3). <b>A leitura.</b> Posição: o sítio face ao terreno médio num raio de 600 m, em desvios-padrão (índice de posição topográfica de Weiss) — 100 a meia encosta, 80 encosta alta, 75 patamar a meia altura, 65 planície, 55 sopé da encosta, 35 cumeada, 10 fundo do vale. Orientação: 100 até 30° de sul, descendo até 10 virada a norte; 70 em terreno plano. Sol de inverno: a fração das horas de sol do solstício em que o sol passa acima do horizonte lido no terreno. Vento: o terreno a barlavento do vento de inverno até 800 m — abrigado a 4° ou mais acima dos olhos, exposto quando o sítio fica acima de todo ele. O índice pondera-os 35 / 30 / 20 / 15. O mapa classifica cada célula de 30 m só pela posição e orientação. O risco de inundação não é lido: terreno baixo e plano remete para a cartografia de risco da APA. Altimetria dos mosaicos Terrarium (dados abertos AWS: EU-DEM na Europa, SRTM no resto); vento de inverno do ERA5 via Open-Meteo. Fontes: Geiger, Aron &amp; Todhunter (2009); Olgyay (1963); Weiss (2001)."});
+Object.assign(PT_HINT, {"site-place": "<b>A regra.</b> O sítio é a primeira decisão climática — dos três climas, o mesoclima é o que se escolhe com o terreno: decidem-no a altitude, a orientação da encosta e a distância à água (aula 2). À noite as encostas arrefecem primeiro; o ar frio e denso escorre por elas e acumula-se no <b>fundo do vale</b> — o vento catabático e a inversão térmica fazem do fundo do vale o lugar mais frio, mais húmido e com mais geada. É por isso que a vinha se planta na encosta e Santarém se ergue na sua escarpa. Os <b>topos</b> levam o vento todo, de todos os lados. Entre um e outro, na encosta virada a <b>sul-sudoeste</b>, a cerca de <b>meia encosta</b>, a casa recebe o sol baixo de inverno e a tarde quente, fica acima do ar frio e abaixo do vento — Mesa Verde fez tudo isto só com a posição (aula 3). <b>Água e matas</b> por perto ajudam num verão seco: a evaporação da água e a transpiração das árvores arrefecem e humidificam o ar, como o estuário do Douro na Foz e a copa do Jardim da Estrela em Lisboa (aula 2) — mas não junto à água no fundo do vale, onde se juntam o ar frio, o nevoeiro e as cheias. <b>A leitura.</b> Posição: o sítio face ao terreno médio num raio de 600 m, em desvios-padrão (índice de posição topográfica de Weiss) — 100 a meia encosta, 80 encosta alta, 75 patamar a meia altura, 65 planície, 55 sopé da encosta, 35 cumeada, 10 fundo do vale; as células 1,3 desvios-padrão acima da envolvente desenham-se como topos ventosos. Orientação: 100 de sul a sudoeste (sul-sudoeste ao centro), até 10 virada ao lado oposto; 70 em terreno plano. Sol de inverno: a fração do dia do solstício em que o sol passa acima do horizonte lido no terreno. Vento: o terreno a barlavento do vento de inverno num raio de 800 m — abrigado a 4° ou mais acima do olhar, exposto quando o sítio fica acima de todo ele. Água e matas: o lago, albufeira ou rio mais próximo (100 até 300 m) e a mata, mato ou zona húmida mais próxima (100 até 150 m), até 30 a 1,5 km, do OpenStreetMap. O índice pesa-os 30 / 25 / 20 / 15 / 10. O mapa pontua cada célula de 30 m só em posição e orientação. O risco de cheia não é lido: terreno baixo e plano remete para a cartografia de risco de inundação (APA). Altimetria dos mosaicos Terrarium (dados abertos AWS: EU-DEM na Europa, SRTM no resto); vento de inverno do ERA5 via Open-Meteo; água e matas © contribuidores do OpenStreetMap. Fontes: Geiger, Aron &amp; Todhunter (2009); Olgyay (1963); Weiss (2001)."});
 
 PT_HINT['roof-solar-mount'] = '<b>Onde e como ficam os colectores.</b> Cada campo — fotovoltaico, térmico ou ambos — pode ser <b>montado na cobertura</b> ou <b>numa fachada</b>. Na cobertura fica, por omissão, numa estrutura metálica: virado para o equador (sul verdadeiro, aqui no hemisfério norte), seja qual for o sentido das vertentes — numa vertente virada a nascente ou a poente, na vertente de trás, numa cobertura plana — inclinado à latitude; rode-o em <b>Orientação</b> (nascente −, poente +) e incline-o em <b>Inclinação</b> para ver o que cada grau custa ou rende, ou assente-o <b>Na vertente</b>, virado para a fachada principal. Numa fachada fica em consolas na parede exterior mais virada para o equador, sob o beirado, inclinado a partir da horizontal (90° fica rente à parede) — toma a orientação da própria parede, e as janelas ou portas por trás não são verificadas. <b>Tipo</b> fixa os valores: fotovoltaico monocristalino cerca de 20 % ou policristalino cerca de 16 % (kWp por m² é esse rendimento aos 1 000 W/m² do ensaio normalizado, IEC 61215), índice de desempenho 0,80; térmico plano (η0 0,78, a1 3,5 W/m²K, a2 0,015 W/m²K²) ou de tubos de vácuo (η0 0,55, a1 1,2, a2 0,008, na área bruta), lidos a 50 °C pela EN ISO 9806 — ou um <b>kit termossifão</b>: um ou dois colectores planos numa só fila com um depósito horizontal acima do seu bordo superior (150 L em 2 m², 300 L em 4 m²), a água aquecida a subir para ele sem bomba. Um kit lê-se contra a água quente que serve: um depósito por dia, 40 L por pessoa aquecidos 35 K (a convenção do REH — confirme no regulamento em vigor); o que os colectores captam para além do consumo de cada mês perde-se, pelo que a sua parcela do índice dá o calor aproveitado e a <b>fracção solar</b> — a parte dessa água quente que o sol assegura. São valores típicos de catálogo — a ficha técnica real substitui-os. As parcelas do índice, por baixo do modelo, dão os <b>kWh FV</b> e os <b>kWh de calor</b> do ano e a <b>potência de pico em kWp</b> do FV — a potência instalada que o licenciamento e as regras do autoconsumo contam — e a linha sob cada campo dá os seus valores, a produção específica (kWh/kWp·ano) e a parte do melhor que um colector desse tipo faria aqui, virado ao equador à melhor inclinação.';
 /* boot, last: a page opened in Portuguese renders its first screen with
