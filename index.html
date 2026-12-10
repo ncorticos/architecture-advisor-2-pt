@@ -11251,11 +11251,37 @@ function placeTotal(P) {
    Evaporation from water and the transpiration of trees cool and humidify the summer air — the Douro estuary at Foz,
    the canopy of the Jardim da Estrela (lesson 2) — so a house near them, but above the cold air, gains in a dry summer. */
 const PLACE_WG = {};
+/* What was read is kept — in this browser (the last eight spots, for 30 days) and in the saved study — so the section
+   does not ask the busy public servers again each time it opens. The shapes are kept to the metre, at most 6000 points. */
+const LS_WG = 'arca-osm-wg', WG_SAVED = {};
+const wgKey = (lat, lon) => lat.toFixed(4) + ',' + lon.toFixed(4);
+/** A reading checked before it is used: from this browser or from a study file. */
+function wgValid(o) {
+  const d = v => v === null || (typeof v === 'number' && isFinite(v) && v >= 0);
+  const L = a => Array.isArray(a) && a.every(f => f && Array.isArray(f.pts) && f.pts.length >= 2 && f.pts.every(q => Array.isArray(q) && q.length === 2 && isFinite(q[0]) && isFinite(q[1])));
+  return !!o && d(o.dW) && d(o.dG) && typeof o.sc === 'number' && isFinite(o.sc) && L(o.water) && L(o.green);
+}
+/** The reading made light enough to keep: the shapes to the metre, thinned past 6000 points. */
+function wgCompact(o, at) {
+  const all = o.water.concat(o.green).reduce((a, f) => a + f.pts.length, 0), k = Math.max(1, Math.ceil(all / 6000));
+  const thin = f => ({ pts:f.pts.filter((q, i) => i % k === 0 || i === f.pts.length - 1).map(q => [Math.round(q[0]), Math.round(q[1])]), line:!!f.line });
+  return { water:o.water.map(thin), green:o.green.map(thin), dW:o.dW === null ? null : Math.round(o.dW), dG:o.dG === null ? null : Math.round(o.dG), sc:o.sc, at:at || new Date().toISOString().slice(0, 10) };
+}
+try { const a = JSON.parse(localStorage.getItem(LS_WG) || '[]');
+  if (Array.isArray(a)) a.forEach(e => { if (e && typeof e.k === 'string' && Date.now() - e.t < 30 * 864e5 && wgValid(e.o)) WG_SAVED[e.k] = e.o; }); } catch (e) {}
+function wgKeep(key, o) {
+  WG_SAVED[key] = o;
+  let a = []; try { a = JSON.parse(localStorage.getItem(LS_WG) || '[]'); if (!Array.isArray(a)) a = []; } catch (e) { a = []; }
+  a = a.filter(e => e && e.k !== key).concat([{ k:key, t:Date.now(), o }]);
+  for (let n = Math.min(8, a.length); n > 0; n--) { try { localStorage.setItem(LS_WG, JSON.stringify(a.slice(-n))); return; } catch (e) {} }
+}
 function placeWaterGreen(lat, lon) {
-  const key = lat.toFixed(4) + ',' + lon.toFixed(4);
+  const key = wgKey(lat, lon);
+  if (WG_SAVED[key]) return Promise.resolve(WG_SAVED[key]);
   /* one more try after a pause: the public servers are often busy */
   if (!PLACE_WG[key]) PLACE_WG[key] = placeWaterGreenRead(lat, lon)
     .catch(() => new Promise(res => setTimeout(res, 15000)).then(() => placeWaterGreenRead(lat, lon)))
+    .then(o => { const c = wgCompact(o); wgKeep(key, c); return c; })
     .catch(e => { delete PLACE_WG[key]; throw e; });
   return PLACE_WG[key];
 }
@@ -11531,12 +11557,12 @@ function sitePlacement(host, S) {
   };
   /* the water and woods come after the ground: this copy of the section redraws when they arrive, if still on the page */
   const readWG = P => placeWaterGreen(lat, lon).then(o => { P.wg = o; }, () => { P.wg = { failed:true }; })
-    .then(() => { placeTotal(P); if (box.isConnected && PLACE_CACHE[key] === P) draw(P); });
+    .then(() => { placeTotal(P); if (box.isConnected && PLACE_CACHE[key] === P) show(P); });
   const show = P => {
     btn.textContent = t('Read again');
     status.textContent = t('Elevation: Terrarium tiles (EU-DEM), 30 m, 3 km square') + ' · ' +
       (P.windSrc === 'ERA5' ? t('winter wind: ERA5, December to February') : P.windSrc === 'vent' ? t('winter wind: as set on Ventilation') : t('no winter wind')) +
-      ' · ' + t('water and woods: OpenStreetMap');
+      ' · ' + t('water and woods: OpenStreetMap') + (P.wg && P.wg.at ? ' (' + t('read on') + ' ' + P.wg.at + ')' : '');
     if (!P.wg) readWG(P);
     draw(P);
   };
@@ -34242,7 +34268,8 @@ function studyJSON() {
   return JSON.stringify({
     app:APP.name, kind:'architecture-advisor-study', version:APP.version, exported:new Date().toISOString(),
     site:Object.assign({ place:S.place, nuts:S.nuts, lat:S.lat, lon:S.lon, alt:S.alt, use:S.use, operation:S.operation, method:S.method || 'olgyay' },
-      (H => H ? { hor:{ k:S.lat.toFixed(5) + ',' + S.lon.toFixed(5), h:H.map(v => Math.round(v * 10) / 10) } } : {})(siteHorizon())),
+      (H => H ? { hor:{ k:S.lat.toFixed(5) + ',' + S.lon.toFixed(5), h:H.map(v => Math.round(v * 10) / 10) } } : {})(siteHorizon()),
+      (k => WG_SAVED[k] ? { wg:{ k, o:WG_SAVED[k] } } : {})(wgKey(S.lat, S.lon))),
     clim:{ t:C.t.slice(), p:C.p.slice(), source:C.source || '', mode:C.mode || '' },
     env:{ plot:ENV.plot ? { lat:ENV.plot.lat, lon:ENV.plot.lon } : null, doy:ENV.doy, h:ENV.h,
       map:ENV.map, view:ENV.view, az:isFinite(+ENV.az) ? +(+ENV.az).toFixed(1) : 225, wide:!!ENV.wide, nb:ENV.nb !== false },
@@ -37103,6 +37130,8 @@ function initSetup() {
       const S = o.site, C = o.clim, fire = n => { try { n.dispatchEvent(new Event('input', { bubbles:true })); } catch (e) {} };
       /* the horizon Site read, saved with the study */
       if (S.hor && typeof S.hor.k === 'string' && Array.isArray(S.hor.h) && S.hor.h.length === 72 && S.hor.h.every(v => typeof v === 'number' && isFinite(v))) SITE_HOR[S.hor.k] = S.hor.h.slice();
+      /* the water and woods read from OpenStreetMap, saved with the study */
+      if (S.wg && typeof S.wg.k === 'string' && wgValid(S.wg.o)) wgKeep(S.wg.k, S.wg.o);
       conc.value = S.place || '';
       { const n = nutsOfPlace(S.place, S.nuts); if (NUTS_LIST.indexOf(n) >= 0) { sel.value = n; fillConc(n); } }
       C.t.forEach((v, i) => { inputs.t[i].value = v === null || v === undefined ? '' : v; fire(inputs.t[i]); });
@@ -39412,6 +39441,7 @@ Object.assign(PT, {
 "evaporation from the water and the transpiration of the trees cool and humidify the summer air round the house — as the Douro estuary does at Foz and the canopy of the Jardim da Estrela in Lisbon (lesson 2).": "a evaporação da água e a transpiração das árvores arrefecem e humidificam o ar de verão à volta da casa — como o estuário do Douro na Foz e a copa do Jardim da Estrela em Lisboa (aula 2).",
 "No water or woods close by: in a dry summer, a pool, a tank or planting round the house gives back the evaporation the ground lacks.": "Sem água nem matas por perto: num verão seco, um tanque, uma piscina ou vegetação à volta da casa devolvem a evaporação que falta ao terreno.",
 "The house is on the slope, facing south to south-west, above the cold air and below the wind: the course’s rule is met.": "A casa está na encosta, virada de sul a sudoeste, acima do ar frio e abaixo do vento: cumpre a regra da disciplina.",
+"read on": "lido em",
 "Where the house sits — the ground round it": "Onde fica a casa — o terreno à volta",
 "The place on the ground is the first climate decision: on the slope, facing the sun, half way up, out of the cold air of the valley floor and below the wind of the crest.": "O lugar no terreno é a primeira decisão climática: na encosta, virada ao sol, a meia altura, fora do ar frio do fundo do vale e abaixo do vento da cumeada.",
 "3 km round the site — green: mid-slope facing the sun; red: valley floor, crest or a slope turned away. Square: the house; circle: a better place nearby.": "3 km à volta do sítio — verde: meia encosta virada ao sol; vermelho: fundo do vale, cumeada ou encosta virada ao contrário. Quadrado: a casa; círculo: um lugar melhor por perto.",
