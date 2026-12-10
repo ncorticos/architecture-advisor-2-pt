@@ -29470,6 +29470,9 @@ function vmElevSVG(vm, face, w, opts) {
       if (opts.handles && !v._r) { const qi = v.open[face].indexOf(q), id = v._i + ':' + face + ':' + qi, dot = (zq, e, tt) => { const p = P(uu, zq);
           opH.push('<rect data-opz="' + id + ':' + e + '" x="' + (+p[0] - 5) + '" y="' + (+p[1] - 5) + '" width="10" height="10" fill="#B5772A" stroke="#fff" stroke-width="1.5" style="cursor:ns-resize"><title>' + tt + '</title></rect>'); };
         dot(zz, 't', VL({ en:'Drag up or down: the head of this ' + (q.t === 'w' ? 'window' : 'door'), pt:'Arraste para cima ou para baixo: a verga ' + (q.t === 'w' ? 'desta janela' : 'desta porta') }));
+        /* its sides: dragged sideways, the opening widens or narrows, the other side held */
+        [['l', uu - q.w / 2], ['r', uu + q.w / 2]].forEach(([e, ux]) => { const p = P(ux, (z + zz) / 2);
+          opH.push('<rect data-opx="' + id + ':' + e + '" x="' + (+p[0] - 5) + '" y="' + (+p[1] - 5) + '" width="10" height="10" fill="#B5772A" stroke="#fff" stroke-width="1.5" style="cursor:ew-resize"><title>' + VL({ en:'Drag sideways: the width of this ' + (q.t === 'w' ? 'window' : 'door'), pt:'Arraste para os lados: a largura ' + (q.t === 'w' ? 'desta janela' : 'desta porta') }) + '</title></rect>'); });
         if (q.t === 'w') dot(z, 'b', VL({ en:'Drag up or down: the sill of this window', pt:'Arraste para cima ou para baixo: o peitoril desta janela' })); } });
     chims.forEach(chimPoly);
   });
@@ -30547,7 +30550,7 @@ function buildModeller(host) {
     }
     /* all four elevations at once, laid out as on a sheet: the south above, east and west either side, the north below */
     elevBox.innerHTML = ''; elevBox.style.gridColumn = '1 / -1';
-    elevBox.appendChild(el('p', { class:'vmcap', text:VMT('Elevations — drag the dot on a body to change its height and the square at its foot to raise it or sink it; drag the small squares of a window to move its head and its sill', 'Alçados — arraste o ponto de um corpo para mudar a sua altura e o quadrado na sua base para o levantar ou enterrar; arraste os pequenos quadrados de uma janela para mover a verga e o peitoril') }));
+    elevBox.appendChild(el('p', { class:'vmcap', text:VMT('Elevations — drag the dot on a body to change its height and the square at its foot to raise it or sink it; drag the small squares of a window to move its head and its sill, and those on its sides to widen or narrow it', 'Alçados — arraste o ponto de um corpo para mudar a sua altura e o quadrado na sua base para o levantar ou enterrar; arraste os pequenos quadrados de uma janela para mover a verga e o peitoril, e os dos lados para a alargar ou estreitar') }));
     const eg = elevBox.appendChild(el('div', { style:'display:grid;grid-template-columns:1fr 1fr;grid-template-areas:"s s" "w e" "n n";gap:10px;justify-items:center' }));
     /* one scale for the four: each drawing as wide as its facade is long */
     const ebb = vmBBox(M), ex = ebb[2] - ebb[0] + 4, ey = ebb[3] - ebb[1] + 4, eW = 560 / Math.max(ex, ey);
@@ -30573,6 +30576,13 @@ function buildModeller(host) {
       if (t.dataset && t.dataset.opz !== undefined) { const [vi, f, qi, e] = t.dataset.opz.split(':'), v = vm().vols[+vi], q = v && v.open[f] && v.open[f][+qi];
         if (!q) return; const sl = vmSillOf(q); drag = { op:q, v, f, end:e, y0:ev.clientY, s:sc(), sill:sl, head:sl + q.h };
         try { svg.setPointerCapture(ev.pointerId); } catch (e2) {} ev.preventDefault(); return; }
+      /* a side of a window or door: the moving edge, along the wall (pos runs east or north), and how far it may go */
+      if (t.dataset && t.dataset.opx !== undefined) { const [vi, f, qi, e] = t.dataset.opx.split(':'), v = vm().vols[+vi], q = v && v.open[f] && v.open[f][+qi];
+        if (!q) return; const len = f === 'S' || f === 'N' ? v.L : v.D, dir = f === 'S' || f === 'E' ? 1 : -1, a0 = q.pos * len - q.w / 2, b0 = q.pos * len + q.w / 2;
+        const oth = (v.open[f] || []).filter(o => o !== q && (o.fl || 0) === (q.fl || 0)).map(o => [o.pos * len - o.w / 2, o.pos * len + o.w / 2]);
+        drag = { side:q, v, f, len, edge:(e === 'l') === (dir === 1) ? 'a' : 'b', dir, x0:ev.clientX, s:sc(), a0, b0,
+          lo:Math.max(0.1, ...oth.filter(o => o[1] <= a0 + 1e-6).map(o => o[1] + 0.1)), hi:Math.min(len - 0.1, ...oth.filter(o => o[0] >= b0 - 1e-6).map(o => o[0] - 0.1)) };
+        try { svg.setPointerCapture(ev.pointerId); } catch (e2) {} ev.preventDefault(); return; }
       /* a body's foot: raised or sunk by 5 cm steps, down to its own height and a metre more (buried whole), up to 12 m */
       if (t.dataset && t.dataset.zvol !== undefined) { const v = vm().vols[+t.dataset.zvol]; if (!v) return;
         drag = { lift:v, y0:ev.clientY, z0:v.raise || 0, s:sc(), lo:-(vmH(v) + vmRoofRise(v) + 1) };
@@ -30590,6 +30600,12 @@ function buildModeller(host) {
         if (Math.abs(z - (drag.lift.raise || 0)) < 1e-6) return;
         drag.lift.raise = z; redraw();
         toast(VL(drag.lift.name) + ': ' + (Math.abs(z) < 0.025 ? VMT('Floor on the ground', 'Piso sobre o terreno') : VMT('Floor ', 'Piso a ') + fmt(Math.abs(z), 2) + (z > 0 ? VMT(' m over the ground', ' m sobre o terreno') : VMT(' m under the ground', ' m abaixo do terreno')))); return; }
+      if (drag.side) { const q = drag.side, du = drag.dir * (ev.clientX - drag.x0) / drag.s, r5 = x => Math.round(x * 20) / 20;
+        let a = drag.a0, b = drag.b0;
+        if (drag.edge === 'a') a = clamp(r5(a + du), Math.min(drag.lo, b - 0.4), b - 0.4); else b = clamp(r5(b + du), a + 0.4, Math.max(drag.hi, a + 0.4));
+        const w = +(b - a).toFixed(2); if (Math.abs(w - q.w) < 1e-6) return;
+        q.w = w; q.pos = +((a + b) / 2 / drag.len).toFixed(4); redraw();
+        toast(VMT('Width ', 'Largura ') + fmt(w, 2) + ' m'); return; }
       if (drag.op) { const q = drag.op, dz = (drag.y0 - ev.clientY) / drag.s, r5 = x => Math.round(x * 20) / 20, top = Math.min(drag.v.fh - 0.1, vmOpenTop(drag.v, drag.f, q.fl || 0, q) - (q.fl || 0) * drag.v.fh);
         if (drag.end === 't') { const hd = clamp(r5(drag.head + dz), drag.sill + 0.3, top); q.h = +(hd - drag.sill).toFixed(2);
           toast(VMT('Head ', 'Verga a ') + fmt(hd, 2) + ' m · ' + VMT('height ', 'altura ') + fmt(q.h, 2) + ' m'); }
