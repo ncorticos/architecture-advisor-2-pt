@@ -920,8 +920,8 @@ details.more[open] > summary{color:var(--ink)}
             <div class="fld">
               <label data-t="fldOp">Type of intervention</label>
               <div class="seg" id="segOp" role="group" aria-label="Type of intervention">
-                <button type="button" data-op="new" aria-pressed="true" data-t="opNew">New construction</button>
-                <button type="button" data-op="renovation" aria-pressed="false" data-t="opRenovation">Major renovation</button>
+                <button type="button" data-op="new" aria-pressed="false" data-t="opNew">New construction</button>
+                <button type="button" data-op="renovation" aria-pressed="true" data-t="opRenovation">Major renovation</button>
               </div>
               <span class="sub" data-t="fldOpSub">A new building can still choose its orientation and its form; a renovation has to take both as found.</span>
             </div>
@@ -9207,6 +9207,9 @@ function buildEnvironment(host) {
   const plotLine = el('div', { class:'hint' });
   const resetBtn = el('button', { class:'btn small', text:'Back to the coordinates set up', onclick:() => resiteHome() });
   const cNb = checkCtl('Neighbouring buildings (OpenStreetMap)', ENV.nb, v => { ENV.nb = v; if (v && NB.status === 'failed') { NB.at = NB.want = null; NB.tries = 0; } refreshEnv(); });
+  const cRotE = rangeCtl('Main facade faces', 0, 360, 1, G.rot, v => { G.rot = v; refreshEnv(); }, v => fmt(v, 0) + '°');
+  rail.appendChild(controls([cRotE]));
+  rail.appendChild(el('div', { class:'hint', text:t('Turn the building here, or drag the black dot in front of its main facade: the same turn as on Site.') }));
   rail.appendChild(controls([cMap, cView, cWide, cNb, perspCtl(() => refreshEnv())]));
   const nbFacts = rail.appendChild(el('div', { class:'facts' }));   // the neighbours, read beside their switch
   rail.appendChild(el('div', { class:'rgroup' }, [plotLine, resetBtn]));
@@ -9218,6 +9221,7 @@ function buildEnvironment(host) {
   }
   function refreshEnv() {
     syncCtl(cDoy, ENV.doy, v => doyLabel(v));
+    syncCtl(cRotE, G.rot, v => fmt(v, 0) + '°');
     syncCtl(cHour, ENV.h, v => hm(v));
     segDays.querySelectorAll('button').forEach((b2, i) => b2.setAttribute('aria-pressed', String([355, 79, 172, 266][i] === ENV.doy)));
     const ss = sunriseSunset(ENV.doy, lat, lon, tz), sp = sunPos(ENV.doy, ENV.h, lat, lon, tz), M = roofModel(G, RF);
@@ -37051,7 +37055,7 @@ function initSetup() {
       place: v || null, nuts: sel.value,
       lat: +lat.value || 0, lon: +lon.value || 0,
       alt: Math.max(0, +alt.value || 0), use: use.value,
-      operation: opBtn ? opBtn.dataset.op : 'new',
+      operation: opBtn ? opBtn.dataset.op : 'renovation',
       method: ($('#segMethod button[aria-pressed="true"]') || { dataset:{} }).dataset.method === 'popular' ? 'popular' : 'olgyay'
     };
     STATE.home = { site, clim:c };   // what 'Back to the coordinates set up' returns to
@@ -38926,6 +38930,7 @@ Object.assign(PT, {
   "Other slope colour": "Cor da outra vertente",
   "Part colour": "Cor da parte",
   "Rotate 90°": "Rodar 90°",
+  "Turn the building here, or drag the black dot in front of its main facade: the same turn as on Site.": "Rode o edifício aqui, ou arraste o ponto preto à frente da fachada principal: a mesma rotação que na Planta.",
   "Turn this part a quarter turn, to face another solar orientation": "Roda esta parte um quarto de volta, para outra orientação solar",
   "Faces the main facade": "Virada para a fachada principal",
   "Faces the rear": "Virada para o tardoz",
