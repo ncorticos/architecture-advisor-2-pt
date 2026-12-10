@@ -9069,6 +9069,18 @@ function buildEnvironment(host) {
       ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(W - w - 14, y - 7, w + 10, 13);
       ctx.fillStyle = CH.muted; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(ln, W - 9, y);   // already translated
     });
+    /* the rotation knob, as on Site: a black arrow out of the main facade, its tip a black dot — drag it round and the
+       building turns on its plot, under the sun and among the neighbours */
+    PN.data.knob = null;
+    if (ctx.canvas === PN.canvas) {
+      const pl = planModel(G), bs = pl.boxes.filter(r => r[0] <= 1e-6 && r[2] >= -1e-6), fy = bs.length ? Math.min.apply(null, bs.map(r => r[1])) : -G.D / 2;
+      const reach = Math.max(2.5, 0.3 * Math.min(G.L, G.D)) + Math.max(0, fy - pl.bbox[1]);
+      const qa = toW(0, fy), qk = toW(0, fy - reach), a = pt(qa[0], qa[1], 0), k = pt(qk[0], qk[1], 0);
+      ctx.lineCap = 'round'; stroke(ctx, 'rgba(255,255,255,.9)', 4.2); seg(ctx, a[0], a[1], k[0], k[1]); stroke(ctx, CH.ink, 1.8); seg(ctx, a[0], a[1], k[0], k[1]); ctx.lineCap = 'butt';
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(k[0], k[1], 9, 0, 6.284); ctx.fill();
+      ctx.fillStyle = CH.ink; ctx.beginPath(); ctx.arc(k[0], k[1], 5.5, 0, 6.284); ctx.fill();
+      PN.data.knob = k;
+    }
     if (ctx.canvas !== PN.canvas) drawWeatherEnv(ctx, W, H, wxTime());   // the PNG export carries the weather too
     wxKick();
   };
@@ -9266,6 +9278,14 @@ function buildEnvironment(host) {
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   };
   const sunOnDome = () => { const FR = envFrame(envPanel.W, envPanel.H), sp = sunPos(ENV.doy, ENV.h, lat, lon, tz); return sp.alt > -0.5 ? P3(FR, ...domePt(FR, sp)) : null; };
+  const gnd = (x, y) => {
+    const FR = envFrame(envPanel.W, envPanel.H), lin = (dx, dy) => { const xp = dx / FR.s, yp = -dy / (FR.s * FR.se); return [xp * FR.ca + yp * FR.sa, -xp * FR.sa + yp * FR.ca]; };
+    let w = lin(x - FR.cx, y - FR.cy);
+    if (FR.P) for (let i = 0; i < 6; i++) { const q = P3(FR, w[0], w[1], 0), d = lin(x - q[0], y - q[1]); w = [w[0] + d[0], w[1] + d[1]]; }
+    return w;
+  };
+  const onKnob = (x, y) => { const k = envPanel.data.knob; return !!k && Math.hypot(x - k[0], y - k[1]) <= 15; };
+  const bearing = (x, y) => { const g = gnd(x, y); return Math.atan2(g[0], g[1]) / RAD; };
   const onLoc = (x, y) => { const L = envPanel.data.loc; return L && x >= L.x0 && x <= L.x0 + L.S && y >= L.y0 && y <= L.y0 + L.S ? L : null; };
   const locTo = (L, x, y) => {
     const dx = (x - (L.x0 + L.S / 2)) / L.k, dy = -(y - (L.y0 + L.S / 2)) / L.k;
@@ -9275,6 +9295,7 @@ function buildEnvironment(host) {
   bindDrag(envPanel, (x, y) => {
     const L = onLoc(x, y);
     if (L) { const d = { kind:'loc', L:Object.assign({}, L) }; locTo(d.L, x, y); return d; }
+    if (onKnob(x, y)) return { kind:'rot', off:((bearing(x, y) - G.rot) % 360 + 540) % 360 - 180 };
     const q = sunOnDome();
     if (q && Math.hypot(x - q[0], y - q[1]) <= 16) return { kind:'sun' };
     const FR = envFrame(envPanel.W, envPanel.H), xp = (x - FR.cx) / FR.s, yp = (FR.cy - y) / (FR.s * FR.se);
@@ -9282,6 +9303,7 @@ function buildEnvironment(host) {
     return { kind:'pan', x, y, plot:Object.assign({}, plotPos()) };
   }, (d, x, y) => {
     if (d.kind === 'loc') { locTo(d.L, x, y); return; }
+    if (d.kind === 'rot') { const r = Math.round((((bearing(x, y) - d.off) % 360) + 360) % 360); if (r !== G.rot) { G.rot = r; refreshEnv(); } return; }
     if (d.kind === 'sun') { const FR = envFrame(envPanel.W, envPanel.H); nearestSun(sp => P3(FR, ...domePt(FR, sp)))(x, y); return; }
     if (d.kind === 'orbit') { ENV.az = (((d.az0 + (x - d.x0) * 0.4) % 360) + 360) % 360; refreshEnv(); return; }
     /* the ground slides under the building: the building keeps the centre,
@@ -9290,7 +9312,7 @@ function buildEnvironment(host) {
     const wx = xp * FR.ca + yp * FR.sa, wy = -xp * FR.sa + yp * FR.ca;
     ENV.plot = { lat:d.plot.lat - wy / 111320, lon:d.plot.lon - wx / (111320 * Math.cos(d.plot.lat * RAD)) };
     refreshEnv();
-  }, (x, y) => { if (onLoc(x, y)) return 'crosshair'; const q = sunOnDome(); if (q && Math.hypot(x - q[0], y - q[1]) <= 16) return 'grab';
+  }, (x, y) => { if (onLoc(x, y)) return 'crosshair'; if (onKnob(x, y)) return 'grab'; const q = sunOnDome(); if (q && Math.hypot(x - q[0], y - q[1]) <= 16) return 'grab';
     const FR = envFrame(envPanel.W, envPanel.H), xp = (x - FR.cx) / FR.s, yp = (FR.cy - y) / (FR.s * FR.se); return Math.hypot(xp, yp) <= FR.Rg ? 'move' : 'grab'; },
   d => { if ((d.kind === 'pan' || d.kind === 'loc') && ENV.plot) settle(); });   // let go: the site follows the plot
   bindDrag(chart, (x, y) => {
