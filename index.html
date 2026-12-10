@@ -8356,8 +8356,6 @@ function buildEnvironment(host) {
      option on the left; the building on its plot under the sun path in the
      middle, kept in view; both charts and the readings on the right; the
      tables and the longer notes follow below, folded ---- */
-  /* where the house sits on the ground round it — read first, at the top of the page, before the house is turned on its plot */
-  sitePlacement(host, S);
   const bench = host.appendChild(el('div', { class:'bench env' }));
   const rail = bench.appendChild(el('div', { class:'rail' }));
   const stage = bench.appendChild(el('div', { class:'stage' }));
@@ -9339,6 +9337,8 @@ function buildEnvironment(host) {
     segSet(segDays, [{ value:355 }, { value:79 }, { value:172 }, { value:266 }], ENV.doy); };
 
   /* --- below: what each facade receives, the recommendation, the reading --- */
+  /* where the house sits on the ground round it: right under the building turned on its plot, before what each facade receives */
+  sitePlacement(host, S);
   const lower = host.appendChild(el('div', { class:'grid g2', style:'margin-top:6px' }));
   const FS = facadeSun(lat, lon, siteHorizon()); FS.hor = !!siteHorizon();
   const sumLbl = lat < 0 ? 'Summer half-year (Oct–Mar)' : 'Summer half-year (Apr–Sep)';
