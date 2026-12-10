@@ -692,7 +692,7 @@ body.in-study .foot-refs{display:none}
 .bench .rgroup.palette .btn{font-size:11.5px; padding:4px 6px; white-space:normal; line-height:1.2; text-align:left}
 .bench .sidegrp{display:flex; flex-direction:column; gap:4px}
 .placebar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:6px 0 10px}
-.placefigs{display:flex; flex-wrap:wrap; gap:16px; margin:0 0 10px}
+.placefigs{display:flex; flex-wrap:wrap; justify-content:center; gap:24px; margin:0 0 14px}
 .placefigs figure{margin:0; width:300px}
 .placefigs canvas{display:block; border:1px solid var(--line); border-radius:6px; background:#fff}
 .placefigs figcaption{font-size:12px; color:var(--muted); margin-top:4px; line-height:1.35}
@@ -11382,12 +11382,12 @@ function placeMap(P) {
   g.beginPath(); g.moveTo(16, 10); g.lineTo(21, 22); g.lineTo(11, 22); g.closePath(); g.fill();
   g.fillText('N', 16, 33);
   const m500 = 500 / P.st * px; g.fillRect(S - 90, S - 12, m500, 3); g.textAlign = 'left'; g.fillText('500 m', S - 88 + m500, S - 9);
-  if (ci) { g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(S - 96, 6, 90, 16); g.fillStyle = '#14171a'; g.fillText(t('contours') + ' ' + fmt(ci, 0) + ' m', S - 92, 18); }
+  if (ci) { const ct = t('contours') + ' ' + fmt(ci, 0) + ' m', cw = g.measureText(ct).width + 8; g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(S - 6 - cw, 6, cw, 16); g.fillStyle = '#14171a'; g.fillText(ct, S - 2 - cw, 18); }
   return cv;
 }
 /** The section along the fall line, uphill on the left, with the cold-air pool drawn where the ground is lowest. */
 function placeSection(P) {
-  const W = 300, Hh = 150, { cv, g } = placeCanvas(W, Hh), pr = P.prof.filter(p => isFinite(p.h));
+  const W = 300, Hh = 300, { cv, g } = placeCanvas(W, Hh), pr = P.prof.filter(p => isFinite(p.h));
   if (pr.length < 3) return cv;
   let lo = Infinity, hi = -Infinity; pr.forEach(p => { lo = Math.min(lo, p.h); hi = Math.max(hi, p.h); });
   const span = Math.max(hi - lo, 20), d0 = pr[0].d, d1 = pr[pr.length - 1].d, top = 22, bot = Hh - 18;
@@ -11404,7 +11404,7 @@ function placeSection(P) {
   /* the top: the whole of the wind blows over it */
   const top1 = pr.reduce((a, b) => b.h > a.h ? b : a);
   if (top1.h - lo > 8) {
-    const tx = clamp(X(top1.d), 30, W - 30), ty = Math.max(Y(top1.h), 40);
+    const tx = clamp(X(top1.d), 40, W - 40), ty = Math.max(Y(top1.h), 58);
     g.strokeStyle = '#1D4ED8'; g.lineWidth = 1.1; g.beginPath();
     [-14, -9, -4].forEach((o, k) => { const x0 = tx - 16 + k * 3, y0 = ty + o - 4; g.moveTo(x0, y0); g.quadraticCurveTo(x0 + 6, y0 - 3, x0 + 12, y0); g.quadraticCurveTo(x0 + 18, y0 + 3, x0 + 24, y0); });
     g.stroke(); g.fillStyle = '#1D4ED8'; g.textAlign = tx > W - 70 ? 'right' : tx < 70 ? 'left' : 'center';
@@ -11422,7 +11422,7 @@ function placeSection(P) {
 }
 /** The horizon read from the ground, east to west through the equator, under the winter solstice's sun. */
 function placeHorizon(P) {
-  const W = 300, Hh = 150, { cv, g } = placeCanvas(W, Hh);
+  const W = 300, Hh = 300, { cv, g } = placeCanvas(W, Hh);
   const a0 = P.eq - 120, a1 = P.eq + 120, amax = Math.max(30, Math.ceil((Math.max(...P.path.map(p => p.alt), 0) + 8) / 10) * 10);
   const top = 14, bot = Hh - 20, X = a => 8 + (a - a0) / (a1 - a0) * (W - 16), Y = v => bot - clamp(v, -5, amax) / amax * (bot - top);
   g.strokeStyle = '#e3e6e2'; g.lineWidth = 1;
