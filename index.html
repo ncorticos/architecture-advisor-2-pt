@@ -25580,10 +25580,79 @@ const STEP_DEFS = [
   { key:'place', label:{ en:'Place', pt:'Lugar' }, tip:{ en:'The place and its climate, the surroundings and the ground', pt:'O lugar e o seu clima, o entorno e o terreno' }, items:[{ page:'environment' }] },
   { key:'draw', label:{ en:'Draw', pt:'Desenhar' }, tip:{ en:'Draw the house: the model, the plan, the roof, the openings, the outdoors and the materials', pt:'Desenhar a casa: o modelo, a planta, a cobertura, os vãos, o exterior e os materiais' },
     items:[{ page:'modeller', label:{ en:'Model', pt:'Modelo' } }, { page:'site', popular:true }, { page:'roof' }, { page:'openings' }, { page:'ventilation', label:{ en:'Outdoors', pt:'Exterior' } }, { page:'visualization' }] },
+  { key:'build', label:{ en:'Construct', pt:'Construir' }, tip:{ en:'Build the house: materials, suppliers, roofs, floors, walls, windows, solar protection and indoor air, with the budget', pt:'Construir a casa: materiais, fornecedores, coberturas, pavimentos, paredes, vãos, proteções solares e ar interior, com o orçamento' },
+    items:[{ page:'ca-materials', label:{ en:'Materials', pt:'Materiais' } }, { page:'ca-suppliers', label:{ en:'Suppliers', pt:'Fornecedores' } }, { page:'ca-roofs', label:{ en:'Roofs', pt:'Coberturas' } }, { page:'ca-floors', label:{ en:'Floors', pt:'Pavimentos' } }, { page:'ca-wallsext', label:{ en:'Outer walls', pt:'Paredes ext.' } }, { page:'ca-wallsint', label:{ en:'Inner walls', pt:'Paredes int.' } }, { page:'ca-windows', label:{ en:'Windows', pt:'Vãos' } }, { page:'ca-shading', label:{ en:'Shading', pt:'Proteções' } }, { page:'ca-iaq', label:{ en:'Indoor air', pt:'Ar interior' } }] },
   { key:'analyse', label:{ en:'Analyse', pt:'Analisar' }, tip:{ en:'The analyses on the model: sun, wind, radiation, temperature, light and noise', pt:'As análises sobre o modelo: sol, vento, radiação, temperatura, luz e ruído' },
     items:[{ page:'environment', alias:true, label:{ en:'Sun', pt:'Sol' } }, { page:'ventilation', alias:true, label:{ en:'Wind', pt:'Vento' } }, { page:'sunrad' }, { page:'outtemp' }, { page:'daylight' }, { page:'noise' }] },
   { key:'synth', label:{ en:'Synthesis', pt:'Síntese' }, tip:{ en:'The lectures read on your model, and the SWOT(E) board', pt:'As aulas lidas no seu modelo e o quadro SWOT(E)' }, items:[{ page:'synthesis' }] }
 ];
+/* --- Construct: the Construction Advisor inside this app (v2.1). Its pages are the Construct step, between Draw and
+   Analyse: materials, suppliers, roofs, floors, outer and inner walls, windows, solar protection, indoor air. It runs
+   as its own page (construction/, same site, so it shares nothing by accident: its names, ids and styles stay its
+   own) in one frame that outlives the rebuilds of this page. The study goes in — site, areas by facing, glazing, the
+   building — and the student's choices there come back into the same study file. */
+const CA_KEYS = [['materials', 'Materials', 'Materiais', 'Materiały'], ['suppliers', 'Suppliers', 'Fornecedores', 'Dostawcy'], ['roofs', 'Roofs', 'Coberturas', 'Dachy'],
+  ['floors', 'Floors', 'Pavimentos', 'Podłogi'], ['wallsext', 'Outer walls', 'Paredes exteriores', 'Ściany zewnętrzne'], ['wallsint', 'Inner walls', 'Paredes interiores', 'Ściany wewnętrzne'],
+  ['windows', 'Windows', 'Vãos', 'Okna'], ['shading', 'Solar protection', 'Proteções solares', 'Osłony przeciwsłoneczne'], ['iaq', 'Indoor air', 'Qualidade do ar', 'Jakość powietrza']];
+const CA = { frame:null, ready:false, saved:null, pushed:'', want:null };
+const caWin = () => { try { return CA.frame && CA.ready && CA.frame.contentWindow && CA.frame.contentWindow.CA_EMBED ? CA.frame.contentWindow.CA_EMBED : null; } catch (e) { return null; } };
+/** What the study file keeps of Construct: the live pages' session, else what the study brought. */
+function caCollect() { const w = caWin(); if (w) { try { const o = w.collect(); if (o) return o; } catch (e) { console.error(e); } } return CA.saved; }
+/** A new study (not an undo step, which leaves Construct as it is): the frame goes, and comes back on the study's own choices. */
+function caReset() { if (typeof UNDO !== 'undefined' && UNDO.busy) return; CA.saved = null; CA.pushed = ''; CA.ready = false; if (CA.frame) { CA.frame.remove(); CA.frame = null; } }
+/** The hand-off as Construct wants it: the site and the model as they are now, the student's own choices as they were. */
+function caPayload() {
+  const r = collectConstructionHandoff(); if (!r.ok) return null;
+  const base = caCollect(), p = r.payload;
+  if (!(base && base.state)) return { p, keys:null };
+  /* the student's choices stay; the areas measured on the model follow it — those still marked as imported, and the
+     glazing split by orientation — while an area the student typed over stays theirs */
+  const st = JSON.parse(JSON.stringify(base.state)), fb = (p.state && p.state.BUDGET_STATE) || {}, B = st.BUDGET_STATE = st.BUDGET_STATE || {};
+  const keys = st.AA_STATE && Array.isArray(st.AA_STATE.budgetKeys) ? st.AA_STATE.budgetKeys.slice() : ['roof', 'ground', 'wext', 'win'];
+  keys.forEach(k => { if (fb[k]) B[k] = Object.assign({}, B[k], fb[k], { price:B[k] ? B[k].price : null }); });
+  if (fb.win) { B.win = B.win || {}; ['byOrientation', 'doors', 'skylights'].forEach(x => { if (fb.win[x] !== undefined) B.win[x] = fb.win[x]; }); }
+  return { p:Object.assign({}, p, { state:st, tab:base.tab || p.tab }), keys };
+}
+function caWrap() {
+  let w = $('#caWrap'); if (w) return w;
+  w = el('div', { id:'caWrap', hidden:true, style:'max-width:var(--maxw,1280px);margin:0 auto' });
+  const app = $('#app'); app.parentNode.insertBefore(w, app.nextSibling); return w;
+}
+function caFit() { try { const d = CA.frame.contentDocument; CA.frame.style.height = Math.max(600, d.documentElement.scrollHeight) + 'px'; } catch (e) {} }
+/** Show Construct on one of its pages: the frame is made once, fed the study when it is new or the model moved, then turned to the page. */
+function caShow(key) {
+  const wrap = caWrap(); wrap.hidden = false; CA.want = key;
+  if (!CA.frame) {
+    CA.ready = false;
+    CA.frame = el('iframe', { src:'construction/index.html?embed=1', title:'Construction', style:'display:block;width:100%;height:900px;border:0;background:transparent' });
+    CA.frame.addEventListener('load', () => {
+      CA.ready = true;
+      try { const d = CA.frame.contentDocument; new ResizeObserver(caFit).observe(d.documentElement); } catch (e) {}
+      caShow(CA.want);
+    });
+    wrap.appendChild(CA.frame); return;
+  }
+  const w = caWin(); if (!w) return;
+  try {
+    if (w.lang() !== LANG) w.setLang(LANG);
+    const q = caPayload();
+    if (!q) { toast(t('Open a study first — set the site, then continue')); return; }
+    const p = q.p, sig = JSON.stringify([p.site, p.meta && p.meta.envelope, p.meta && p.meta.building, p.state && p.state.BUDGET_STATE && p.state.BUDGET_STATE.win]);
+    if (sig !== CA.pushed) { const res = w.load(p, q.keys); CA.pushed = sig; if (res !== 'ok' && res !== 'ok-aa') console.warn('Construct:', res); }
+    w.go(key);
+  } catch (e) { console.error(e); }
+  setTimeout(caFit, 60); setTimeout(caFit, 400);
+}
+function caHide() { const w = $('#caWrap'); if (w) w.hidden = true; }
+/** Called by the page after every activation: a Construct page shows the frame, any other hides it. */
+function caRoute(key) { if (typeof key === 'string' && key.indexOf('ca-') === 0) { if (inPortugal(STATE.site.lat, STATE.site.lon)) caShow(key.slice(3)); else caHide(); } else caHide(); }
+/** The Construct pages: each an empty page this frame stands under, or a note where the site is out of reach. */
+const caPages = () => CA_KEYS.map(k => ({ key:'ca-' + k[0], label:k[1], build:host => {
+  if (!inPortugal(STATE.site.lat, STATE.site.lon)) host.appendChild(el('div', { class:'warn', text:VL({ en:'Construct follows the Portuguese thermal regulation (SCE): it needs a site in Portugal.', pt:'Construir segue o regulamento térmico português (SCE): precisa de um lugar em Portugal.' }) }));
+} }));
+/** A link from any page into Construct, on one of its pages. */
+function caGo(key) { if (STUDIO && STUDIO.go) STUDIO.go('ca-' + key, 'build'); }
+window.caChanged = () => {};
 const STEP_LAST = {};
 /** The steps of this tab set: the pages it has, in their homes; a page no step names goes to Draw, so none is lost. */
 function stepsFor(tabs) {
@@ -34060,7 +34129,9 @@ function studyJSON() {
     readout:JSON.parse(toDecisionsJSON()),
     /* the Construction Advisor's own hand-off rides along, so this one file
        also opens there: site, coordinates, altitude, areas by facing */
-    construction:(() => { try { const r = collectConstructionHandoff(); return r.ok ? r.payload : null; } catch (e) { return null; } })()
+    construction:(() => { try { const r = collectConstructionHandoff(); return r.ok ? r.payload : null; } catch (e) { return null; } })(),
+    /* Construct: the student's choices in materials, walls, windows and budget */
+    ca:(() => { try { return caCollect(); } catch (e) { return null; } })()
   }, null, 2);
 }
 /** Handoff to Construction Advisor PT (same-origin continuation).
@@ -35194,9 +35265,9 @@ function buildSynthesis(host) {
   /* daylight room by room */
   const RM = D.rooms || [];
   host.appendChild(el('p', { class:'synlinks', style:'font-size:12px;line-height:1.5;margin:10px 0 2px;padding:8px 10px;border-left:3px solid var(--line,#ddd);background:rgba(0,0,0,.02)', html:SY(
-    'The figures below are a first reading of the model. The glass, the frames and the envelope are chosen in the <a href="' + (typeof CA_URL !== 'undefined' ? CA_URL : '') + '" target="_blank" rel="noopener">Construction Advisor</a>.',
-    'Os valores abaixo são uma primeira leitura do modelo. O vidro, a caixilharia e a envolvente escolhem-se no <a href="' + (typeof CA_URL !== 'undefined' ? CA_URL : '') + '" target="_blank" rel="noopener">Construction Advisor</a>.',
-    'Poniższe wartości to pierwszy odczyt modelu. Szkło, ramy i przegrody dobiera się w <a href="' + (typeof CA_URL !== 'undefined' ? CA_URL : '') + '" target="_blank" rel="noopener">Construction Advisor</a>.') }));
+    'The figures below are a first reading of the model. The glass, the frames and the envelope are chosen in the <a href="#" onclick="caGo(\'windows\');return false">Construct</a> step.',
+    'Os valores abaixo são uma primeira leitura do modelo. O vidro, a caixilharia e a envolvente escolhem-se na etapa <a href="#" onclick="caGo(\'windows\');return false">Construir</a>.',
+    'Poniższe wartości to pierwszy odczyt modelu. Szkło, ramy i przegrody dobiera się w kroku <a href="#" onclick="caGo(\'windows\');return false">Buduj</a>.') }));
   host.appendChild(section(SY('Daylight room by room — what your lux meter should read (BRE)', 'Luz natural divisão a divisão — o que o luxímetro deve ler (BRE)', 'Światło dzienne w każdym pomieszczeniu — co powinien pokazać luksomierz (BRE)'),
     'L.08 · ' + SY('Exercise 3', '3.º exercício', 'Ćwiczenie 3'), 'synthesis-daylight-rooms',
     () => RM.map(r => [r.name, r.fl, fmt(r.area, 1), fmt(r.glass, 2), fmt(r.avg, 2), r.aim == null ? '' : r.aim].concat(r.prof.map(p => p == null ? '' : Math.round(p * 100))).map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n')));
@@ -35310,9 +35381,9 @@ function buildSynthesis(host) {
     R.push([SY('Solar collectors', 'Coletores solares', 'Kolektory słoneczne'), U.th ? fmt(U.th.area, 1) + ' m²' + (U.th.kit ? ' · ' + SY('thermosiphon', 'termossifão', 'termosyfon') : '') : '—', U.th ? kwh(U.th.kwh) : '—', kwh(N.thermal), U.th ? fmt(100 * Math.min(1, U.th.kwh / N.thermal), 0) + ' %' : '—']);
     host.appendChild(dataTable([SY('Source', 'Fonte', 'Źródło'), SY('Your model', 'O seu modelo', 'Twój model'), SY('A year', 'Por ano', 'Rocznie'), SY('The house uses', 'A casa usa', 'Dom zużywa'), SY('Covered', 'Coberto', 'Pokryte')], R, [0, 1]));
     host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
-      'L.06–L.07 in the Trias Energetica order: reduce (L.04–L.05), convert, deliver and recover (L.06), then supply what is left (L.07). Net zero is a year’s balance: the noon surplus goes to the grid and the evening is bought back. The figures are the Roof and Ventilation tabs’ own; the use is a yardstick, not an audit: ' + N.people + ' people for ' + fmt(N.area, 0) + ' m², 1 000 kWh plus 625 a person of electricity, and hot water at 40 L a person a day heated by 35 K (the REH convention; the lecture’s example heats it by 45 K, a third more). A zero-emission building burns no fossil fuel on site: a heat pump passes, a gas boiler does not (EU 2024/1275). The heating demand, the system and the REH class are the <a href="' + ca + '" target="_blank" rel="noopener">Construction Advisor</a>’s.',
-      'Aulas 06–07 pela ordem da Trias Energetica: reduzir (aulas 04–05), converter, distribuir e recuperar (aula 06), e só depois produzir o que falta (aula 07). O balanço nulo é de um ano: o excedente do meio-dia vai para a rede e a noite compra-se de volta. Os valores são os dos separadores Cobertura e Ventilação; o consumo é uma referência, não uma auditoria: ' + N.people + ' pessoas para ' + fmt(N.area, 0) + ' m², 1 000 kWh mais 625 por pessoa de eletricidade, e água quente de 40 L por pessoa e dia aquecida 35 K (a convenção do REH; o exemplo da aula aquece-a 45 K, mais um terço). Um edifício de emissões nulas não queima combustível fóssil no local: uma bomba de calor passa, uma caldeira a gás não (UE 2024/1275). A necessidade de aquecimento, o sistema e a classe do REH são do <a href="' + ca + '" target="_blank" rel="noopener">Construction Advisor</a>.',
-      'Wykłady 06–07 w kolejności Trias Energetica: ograniczyć (wykłady 04–05), przetworzyć, dostarczyć i odzyskać (wykład 06), a potem wytworzyć resztę (wykład 07). Bilans zerowy liczy się w roku: nadwyżka z południa trafia do sieci, wieczór kupuje się z powrotem. Wartości pochodzą z zakładek Dach i Wentylacja; zużycie to miara orientacyjna, nie audyt: ' + N.people + ' os. na ' + fmt(N.area, 0) + ' m², prąd 1 000 kWh plus 625 na osobę, ciepła woda 40 L na osobę dziennie podgrzana o 35 K (konwencja REH; przykład z wykładu podgrzewa o 45 K, o jedną trzecią więcej). Budynek zeroemisyjny nie spala paliw kopalnych na miejscu: pompa ciepła spełnia warunek, kocioł gazowy nie (UE 2024/1275). Zapotrzebowanie na ciepło, system i klasę energetyczną liczy <a href="' + ca + '" target="_blank" rel="noopener">Construction Advisor</a>.') }));
+      'L.06–L.07 in the Trias Energetica order: reduce (L.04–L.05), convert, deliver and recover (L.06), then supply what is left (L.07). Net zero is a year’s balance: the noon surplus goes to the grid and the evening is bought back. The figures are the Roof and Ventilation tabs’ own; the use is a yardstick, not an audit: ' + N.people + ' people for ' + fmt(N.area, 0) + ' m², 1 000 kWh plus 625 a person of electricity, and hot water at 40 L a person a day heated by 35 K (the REH convention; the lecture’s example heats it by 45 K, a third more). A zero-emission building burns no fossil fuel on site: a heat pump passes, a gas boiler does not (EU 2024/1275). The heating demand, the system and the REH class belong to the <a href="#" onclick="caGo(\'materials\');return false">Construct</a> step.',
+      'Aulas 06–07 pela ordem da Trias Energetica: reduzir (aulas 04–05), converter, distribuir e recuperar (aula 06), e só depois produzir o que falta (aula 07). O balanço nulo é de um ano: o excedente do meio-dia vai para a rede e a noite compra-se de volta. Os valores são os dos separadores Cobertura e Ventilação; o consumo é uma referência, não uma auditoria: ' + N.people + ' pessoas para ' + fmt(N.area, 0) + ' m², 1 000 kWh mais 625 por pessoa de eletricidade, e água quente de 40 L por pessoa e dia aquecida 35 K (a convenção do REH; o exemplo da aula aquece-a 45 K, mais um terço). Um edifício de emissões nulas não queima combustível fóssil no local: uma bomba de calor passa, uma caldeira a gás não (UE 2024/1275). A necessidade de aquecimento, o sistema e a classe do REH são da etapa <a href="#" onclick="caGo(\'materials\');return false">Construir</a>.',
+      'Wykłady 06–07 w kolejności Trias Energetica: ograniczyć (wykłady 04–05), przetworzyć, dostarczyć i odzyskać (wykład 06), a potem wytworzyć resztę (wykład 07). Bilans zerowy liczy się w roku: nadwyżka z południa trafia do sieci, wieczór kupuje się z powrotem. Wartości pochodzą z zakładek Dach i Wentylacja; zużycie to miara orientacyjna, nie audyt: ' + N.people + ' os. na ' + fmt(N.area, 0) + ' m², prąd 1 000 kWh plus 625 na osobę, ciepła woda 40 L na osobę dziennie podgrzana o 35 K (konwencja REH; przykład z wykładu podgrzewa o 45 K, o jedną trzecią więcej). Budynek zeroemisyjny nie spala paliw kopalnych na miejscu: pompa ciepła spełnia warunek, kocioł gazowy nie (UE 2024/1275). Zapotrzebowanie na ciepło, system i klasę energetyczną liczy krok <a href="#" onclick="caGo(\'materials\');return false">Buduj</a>.') }));
   }
   /* the psychrometric chart */
   host.appendChild(section(SY('The climate on the psychrometric chart (Givoni; Manzano-Agugliaro et al., 2015)', 'O clima na carta psicrométrica (Givoni; Manzano-Agugliaro et al., 2015)', 'Klimat na wykresie psychrometrycznym (Givoni; Manzano-Agugliaro i in., 2015)'), 'L.02'));
@@ -35503,6 +35574,7 @@ document.addEventListener('keydown', e => {
   undoGo(k === 'y' || e.shiftKey ? 1 : -1);
 });
 function applyStudy(o) {
+  if (o && o.ca && o.ca.state) CA.saved = o.ca;
   const fin = (v, d) => isFinite(+v) ? +v : d;
   /* the four surface tabs: the months and hour read, and the noise sources the student kept */
   if (o.surf && typeof o.surf === 'object') { try {
@@ -37016,7 +37088,7 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   const scrollY0 = window.scrollY || 0;
   if (site && site.place) { const n = nutsOfPlace(site.place, site.nuts); if (n !== site.nuts) site = Object.assign({}, site, { nuts:n }); }
   STATE.site = site;
-  TABS.length = 0; tabsFor(site).forEach(x => TABS.push(x));
+  TABS.length = 0; tabsFor(site).concat(caPages()).forEach(x => TABS.push(x));
   if (clim) STATE.clim = Object.assign({}, clim, { k: koppen(clim.t, clim.p, site.lat < 0) });
   if (!STATE.clim) { toast('No climate has been entered'); return; }
 
@@ -37050,6 +37122,7 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   RWIN = { size:'78x140', cw:0.78, ch:1.40, per:{}, s:0, n:0, e:0, w:0, sF:0.5, nF:0.5, eF:0.35, wF:0.35, fX:0 };
   TURB = { on:false, diam:2.0, hub:9, x:16, y:10 };
   AIRX = airxDefaults();
+  caReset();
   if (STUDY) {
     try { applyStudy(STUDY); }
     catch (err) { console.error(err); STATE.note = t('That study could not be fully restored — starting from the defaults.'); }
@@ -37098,7 +37171,6 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
   undoPaint();
   ha.appendChild(el('button', { class:'btn', id:'tabSave', type:'button', text:'Save ▾', title:'Save the study, to continue later', onclick:toggleSaveMenu }));
   ha.appendChild(el('button', { class:'btn', type:'button', text:'Export ▾', title:'Take the model into CAD', onclick:toggleCadMenu }));
-  ha.appendChild(el('button', { class:'btn solid', type:'button', text:'Construction ▸', title:'Continue to Construction Advisor with this study', onclick:continueToConstruction }));
   STUDIO.go = activate;
   activate(TABS.some(x => x.key === keepTab) ? keepTab : TABS[0].key);
   if (keepScroll) { window.scrollTo(0, scrollY0); requestAnimationFrame(() => window.scrollTo(0, scrollY0)); setTimeout(() => window.scrollTo(0, scrollY0), 200); }
@@ -37144,6 +37216,7 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
       }
     });
     paintSteps();
+    try { caRoute(key); } catch (err) { console.error(err); }
     CAM_SYNC.forEach(f => { try { f(); } catch (err) { /* a bar of a page since rebuilt */ } });
     requestAnimationFrame(() => { redrawVisiblePanels(); stickStages(); });
     setTimeout(() => { redrawVisiblePanels(); stickStages(); }, 150);
@@ -37308,6 +37381,7 @@ function setLanguage(lang) {
   try { localStorage.setItem(LS_LANG, lang); } catch (e) {}
   applyLanguage();
   applyStatic();
+  try { const w = caWin(); if (w && w.lang() !== lang) w.setLang(lang); } catch (e) {}
   $$('#langsel button').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang ? 'true' : 'false'));
   document.title = siteTitle();
   if (STATE.site) mountApp(STATE.site, null, STATE.tab, true);   // rebuild every page in the new language, model kept
