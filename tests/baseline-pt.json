@@ -13,9 +13,10 @@
     "Own shade, summer %": 0
    },
    "roof": {
-    "Index /100": 93,
+    "Index /100": 54,
     "Roof": "gable",
     "Pitch (°)": 25,
+    "Pitch score /100": 54,
     "Pitch, % of the best": 99,
     "Best pitch (°)": 34,
     "Roof area (m²)": 175.8,
@@ -300,6 +301,7 @@
     "Index /100": 100,
     "Roof": "gable",
     "Pitch (°)": 39,
+    "Pitch score /100": 100,
     "Pitch, % of the best": 100,
     "Best pitch (°)": 34,
     "Roof area (m²)": 154.4,
@@ -530,6 +532,7 @@
     "Index /100": 100,
     "Roof": "gable",
     "Pitch (°)": 39,
+    "Pitch score /100": 100,
     "Pitch, % of the best": 100,
     "Best pitch (°)": 34,
     "Roof area (m²)": 123.5,
@@ -683,9 +686,10 @@
     "Own shade, summer %": 4
    },
    "roof": {
-    "Index /100": 93,
+    "Index /100": 49,
     "Roof": "hip",
     "Pitch (°)": 26,
+    "Pitch score /100": 49,
     "Pitch, % of the best": 99,
     "Best pitch (°)": 36,
     "Roof area (m²)": 100.6,
@@ -961,9 +965,10 @@
     "Own shade, summer %": 0
    },
    "roof": {
-    "Index /100": 93,
+    "Index /100": 54,
     "Roof": "gable",
     "Pitch (°)": 25,
+    "Pitch score /100": 54,
     "Pitch, % of the best": 99,
     "Best pitch (°)": 34,
     "Roof area (m²)": 175.8,
@@ -1245,9 +1250,10 @@
     "Own shade, summer %": 3
    },
    "roof": {
-    "Index /100": 87,
+    "Index /100": 38,
     "Roof": "gable",
     "Pitch (°)": 20,
+    "Pitch score /100": 38,
     "Pitch, % of the best": 98,
     "Best pitch (°)": 34,
     "Roof area (m²)": 77.3,
