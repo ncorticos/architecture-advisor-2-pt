@@ -11493,19 +11493,72 @@ function placeTreeDraw(g, x, y, hp, q, rnd, back) {
     blob(x - rx * 0.3, cy - ry * (flat ? 0.3 : 0.35), rx * 0.45, ry * 0.4, 3, lite);
   }
 }
+/** What stands on the section line, read from OpenStreetMap along it: single trees and tree rows within 15 m, buildings
+   within 20 m. Each in metres along the line (d) and across it (off); kept in the browser for the same place and line. */
+const PLACE_SHOW = (() => { try { return Object.assign({ bld:true, trees:true }, JSON.parse(localStorage.getItem('aa2-place-show') || '{}')); } catch (e) { return { bld:true, trees:true }; } })();
+const LS_PLINE = 'aa2-place-line', PLACE_LIVE = {};
+async function placeLine(lat, lon, fall) {
+  const key = lat.toFixed(5) + ',' + lon.toFixed(5) + ',' + Math.round(fall);
+  try { const c = JSON.parse(localStorage.getItem(LS_PLINE) || '{}'); if (c[key]) return c[key]; } catch (e) {}
+  const sx = Math.sin(fall * RAD), sy = Math.cos(fall * RAD), cl = Math.cos(lat * RAD), D = 1400;
+  const ll = d => (lat + sy * d / 111320).toFixed(6) + ',' + (lon + sx * d / (111320 * cl)).toFixed(6);
+  const line = ll(-D) + ',' + ll(0) + ',' + ll(D);
+  const q = '[out:json][timeout:25];(node["natural"="tree"](around:15,' + line + ');way["natural"="tree_row"](around:15,' + line + ');'
+    + 'way["building"](around:20,' + line + ');relation["building"]["type"="multipolygon"](around:20,' + line + '););out geom;';
+  const js = await overpass(q);
+  const loc = o => { const E = (o.lon - lon) * 111320 * cl, N = (o.lat - lat) * 111320; return { d:E * sx + N * sy, off:-E * sy + N * sx }; };
+  const trees = [], bld = [];
+  const tree = (o, tg) => { const a = loc(o); if (Math.abs(a.off) > 15 || Math.abs(a.d) > 1380) return;
+    trees.push({ d:Math.round(a.d * 10) / 10, off:Math.round(a.off), g:(tg.genus || '').slice(0, 30), sp:(tg.species || tg.taxon || '').slice(0, 40),
+      lt:(tg.leaf_type || '').slice(0, 14), lc:(tg.leaf_cycle || '').slice(0, 14), h:isFinite(parseFloat(tg.height)) ? Math.min(60, parseFloat(tg.height)) : null }); };
+  (js.elements || []).forEach(e => {
+    const tg = e.tags || {};
+    if (e.type === 'node' && tg.natural === 'tree') tree(e, tg);
+    else if (tg.natural === 'tree_row' && Array.isArray(e.geometry)) {
+      /* a row: a tree every 8 m along it */
+      for (let i = 1; i < e.geometry.length; i++) { const a = e.geometry[i - 1], b = e.geometry[i], L = distM({ lat:a.lat, lon:a.lon }, { lat:b.lat, lon:b.lon }), n = Math.max(1, Math.round(L / 8));
+        for (let k = 0; k < n; k++) tree({ lat:a.lat + (b.lat - a.lat) * k / n, lon:a.lon + (b.lon - a.lon) * k / n }, tg); }
+    } else if (tg.building && tg.building !== 'no') {
+      const rings = e.type === 'way' && e.geometry ? [e.geometry] : (e.members || []).filter(m => m.role === 'outer' && m.geometry).map(m => m.geometry);
+      const ht = osmHeight(tg);
+      rings.forEach(r => { const P2 = r.filter(Boolean).map(loc); if (P2.length < 3) return;
+        const off = Math.min(...P2.map(q => Math.abs(q.off))), cross = P2.some(q => q.off > 0) && P2.some(q => q.off < 0);
+        bld.push({ a:Math.round(Math.min(...P2.map(q => q.d))), b:Math.round(Math.max(...P2.map(q => q.d))), h:Math.max(2.5, ht.h || 6), cross, off:Math.round(cross ? 0 : off) }); });
+    }
+  });
+  const o = { trees:trees.slice(0, 600), bld:bld.filter(b => b.b - b.a < 400).slice(0, 300) };
+  try { const c = JSON.parse(localStorage.getItem(LS_PLINE) || '{}'), k = Object.keys(c); if (k.length > 6) delete c[k[0]]; c[key] = o; localStorage.setItem(LS_PLINE, JSON.stringify(c)); } catch (e) {}
+  return o;
+}
+/** A tree's species from its OpenStreetMap tags: the species or the genus matched in the planting table, else the site's flora
+   cut by its leaf type. */
+function placeTreeSpec(T, nuts, rnd) {
+  const all = Object.keys(TREE_SPECIES).map(k => Object.assign({ key:k }, placeSpec(k))).filter(q => (q.kind || 'tree') === 'tree');
+  let hit = null;
+  if (T.sp) hit = all.find(q => (q.sci || '').toLowerCase().startsWith(T.sp.toLowerCase()));
+  if (!hit && (T.g || T.sp)) { const gname = (T.g || T.sp.split(' ')[0]).toLowerCase(); hit = all.find(q => (q.sci || '').toLowerCase().split(' ')[0] === gname); }
+  if (hit) return hit;
+  const keys = placeSpecies(nuts, 'wood', T.lt), k = keys[Math.floor(rnd() * keys.length)];
+  return Object.assign({ key:k }, placeSpec(k));
+}
 const PLACE_TREE = { wood:{ h:15, gap:8, fill:'rgba(21,94,46,.55)', line:'rgba(21,94,46,.9)' }, scrub:{ h:3, gap:3, fill:'rgba(77,124,15,.45)', line:'rgba(63,98,18,.85)' },
   wet:{ h:1, gap:2, fill:'rgba(13,148,136,.35)', line:'rgba(15,118,110,.8)' } };
 /** The section along the fall line, uphill on the left, with the cold-air pool drawn where the ground is lowest, the water
    and woods it crosses, and the windy top marked above the summit. */
 function placeSection(P, w, h) {
   const W = Math.round(w || 300), Hh = Math.round(h || 300), { cv, g } = placeCanvas(W, Hh), pr = P.prof.filter(p => isFinite(p.h));
+  const fill0 = g.fillText.bind(g); g.fillText = (s, x, y) => { g.save(); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 3; g.lineJoin = 'round'; g.strokeText(s, x, y); g.restore(); fill0(s, x, y); };
   if (pr.length < 3) return cv;
   const d0 = pr[0].d, d1 = pr[pr.length - 1].d;
   const hAt = d => { let k = 1; while (k < pr.length - 1 && pr[k].d < d) k++; const a = pr[k - 1], b = pr[k], u = b.d > a.d ? clamp((d - a.d) / (b.d - a.d), 0, 1) : 0; return a.h + (b.h - a.h) * u; };
   const step = 5, along = placeAlong(P, d0, d1, step);
   let lo = Infinity, hi = -Infinity; pr.forEach(p => { lo = Math.min(lo, p.h); hi = Math.max(hi, p.h); });
   const tallOf = (kind, lt) => kind === 'wet' ? 1 : placeSpecies(P.nuts, kind, lt).reduce((m, k) => Math.max(m, placeSpec(k).h || 10), 1);
+  if (!PLACE_SHOW.trees) along.forEach(a => { a.g = null; });
   along.forEach(a => { if (a.g) hi = Math.max(hi, hAt(a.d) + tallOf(a.g, a.lt)); });
+  const LN = P.ln && !P.ln.failed && !P.ln.loading ? P.ln : null;
+  if (LN && PLACE_SHOW.trees) LN.trees.forEach(T => { hi = Math.max(hi, hAt(T.d) + (T.h || 12)); });
+  if (LN && PLACE_SHOW.bld) LN.bld.forEach(B => { hi = Math.max(hi, hAt((B.a + B.b) / 2) + B.h); });
   const top1 = pr.reduce((a, b) => b.h > a.h ? b : a), windy = top1.h - lo > 8;
   const span = Math.max(hi - lo, 20), top = windy ? 50 : 22, bot = Hh - 18;
   const kx = (W - 16) / (d1 - d0), ky = Math.min((bot - top) / span, 10 * kx);
@@ -11534,6 +11587,14 @@ function placeSection(P, w, h) {
     let gmax = -Infinity; for (let d = da; d <= db; d += step) gmax = Math.max(gmax, hAt(d));
     if (wr > 70) ground.push({ x:xc, y:Y(gmax + hm * 1.08) - 5, s:keys.slice(0, 2).map(k => { const q = placeSpec(k); return LANG === 'en' ? q.en : q.pt; }).join(', ') });
   });
+  /* the trees on the line, one by one, those farther from it behind */
+  if (LN && PLACE_SHOW.trees) {
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    LN.trees.slice().sort((a, b) => Math.abs(b.off) - Math.abs(a.off)).forEach(T => {
+      const q = placeTreeSpec(T, P.nuts, rnd), hh = (T.h || (q.h || 10) * (0.8 + rnd() * 0.25));
+      placeTreeDraw(g, X(T.d), Y(hAt(T.d)) + 1, hh * ky, q, rnd, Math.abs(T.off) > 6);
+    });
+  }
   /* the ground */
   g.beginPath(); g.moveTo(X(d0), Hh); pr.forEach(p => g.lineTo(X(p.d), Y(p.h))); g.lineTo(X(d1), Hh); g.closePath();
   g.fillStyle = '#e9e3d6'; g.fill();
@@ -11547,6 +11608,13 @@ function placeSection(P, w, h) {
   });
   g.strokeStyle = '#7b6a4f'; g.lineWidth = 1.2;
   g.beginPath(); pr.forEach((p, k) => k ? g.lineTo(X(p.d), Y(p.h)) : g.moveTo(X(p.d), Y(p.h))); g.stroke();
+  /* the buildings the line meets: cut ones darker, those beside it lighter behind; on the ground at their height */
+  if (LN && PLACE_SHOW.bld) LN.bld.slice().sort((a, b) => (a.cross - b.cross) || (b.off - a.off)).forEach(B => {
+    let gmin = Infinity, gmax = -Infinity; for (let d = B.a; d <= B.b; d += Math.max(1, (B.b - B.a) / 8)) { gmin = Math.min(gmin, hAt(d)); gmax = Math.max(gmax, hAt(d)); }
+    const x0 = X(B.a), x1 = Math.max(X(B.b), x0 + 1.5), yb = Y(gmin) + 1, yt = Y(gmax + B.h);
+    g.fillStyle = B.cross ? '#b9b0a2' : '#d9d3c8'; g.fillRect(x0, yt, x1 - x0, yb - yt);
+    g.strokeStyle = B.cross ? '#5b5348' : '#9a9184'; g.lineWidth = B.cross ? 1 : 0.7; g.strokeRect(x0, yt, x1 - x0, yb - yt);
+  });
   /* a river met by the line: a blue notch on the ground */
   along.forEach(a => { if (!a.r) return; const x = X(a.d), y = Y(hAt(a.d));
     g.fillStyle = '#1D4ED8'; g.beginPath(); g.moveTo(x - 4, y - 1); g.lineTo(x + 4, y - 1); g.lineTo(x, y + 4); g.closePath(); g.fill(); });
@@ -11555,10 +11623,13 @@ function placeSection(P, w, h) {
   g.font = '11px ' + getComputedStyle(document.body).fontFamily;
   g.fillStyle = '#2563EB'; g.textAlign = 'left';
   const low = pr.reduce((a, b) => b.h < a.h ? b : a);
-  if (Y(lake) < bot - 4) g.fillText(t('cold air'), clamp(X(low.d) - 20, 10, W - 60), Y(lake) - 4);
+  let cax = clamp(X(low.d) - 20, 10, W - 60); if (Math.abs(cax + 22 - X(0)) < 40) cax = clamp(X(0) + 14, 10, W - 60);
+  if (Y(lake) < bot - 4) g.fillText(t('cold air'), cax, Y(lake) - 4);
   /* the top: the whole of the wind blows over it — the waves and the words above the summit and its trees */
   if (windy) {
     let crown = top1.h; along.forEach(a => { if (a.g && Math.abs(a.d - top1.d) < 40) crown = Math.max(crown, hAt(a.d) + tallOf(a.g, a.lt)); });
+    if (LN && PLACE_SHOW.bld) LN.bld.forEach(B => { if (B.b > top1.d - 80 && B.a < top1.d + 80) crown = Math.max(crown, hAt((B.a + B.b) / 2) + B.h); });
+    if (LN && PLACE_SHOW.trees) LN.trees.forEach(T => { if (Math.abs(T.d - top1.d) < 80) crown = Math.max(crown, hAt(T.d) + (T.h || 14)); });
     const tx = clamp(X(top1.d), 40, W - 40), ty = Y(crown) - 6;
     g.strokeStyle = '#1D4ED8'; g.lineWidth = 1.1; g.beginPath();
     [-14, -9, -4].forEach((o, k) => { const x0 = tx - 16 + k * 3, y0 = ty + o; g.moveTo(x0, y0); g.quadraticCurveTo(x0 + 6, y0 - 3, x0 + 12, y0); g.quadraticCurveTo(x0 + 18, y0 + 3, x0 + 24, y0); });
@@ -11573,7 +11644,7 @@ function placeSection(P, w, h) {
   g.textAlign = 'right'; g.fillText(compass16(P.fall), W - 8, 13);
   g.textAlign = 'center'; g.fillStyle = '#7b838b';
   g.fillText(fmt(d1 - d0, 0) + ' m · ' + t('vertical') + ' ×' + fmt(Math.max(1, ky / kx), 0), W / 2, Hh - 4);
-  cv._along = { w:along.some(a => a.w || a.r), g:along.some(a => a.g) };
+  cv._along = { w:along.some(a => a.w || a.r), g:along.some(a => a.g), t:!!(LN && LN.trees.length), b:!!(LN && LN.bld.length) };
   return cv;
 }
 /** The horizon read from the ground, east to west through the equator, under the winter solstice's sun. */
@@ -11634,8 +11705,16 @@ function sitePlacement(host, S) {
     const L = placeLayout(figs.clientWidth || out.clientWidth || host.clientWidth || 900, draw._fit ? out._placeFit : 0);
     fig(figs, placeMap(P, L.map), t('3 km round the site — green: mid-slope facing south to south-west; red: valley floor, crest or a slope turned away; blue waves: the windy tops; blue: water; dark green: woods and wet ground. Square: the house; circle: a better place nearby.'), L.map);
     const col = L.wide ? figs.appendChild(el('div', { class:'placecol' })) : figs;
+    const sw = figs.parentNode.insertBefore(el('div', { class:'placebar', style:'margin:0 0 8px' }), figs);
+    [['trees', 'Trees on the section'], ['bld', 'Buildings on the section']].forEach(([k, lab]) => {
+      const cb = el('input', { type:'checkbox' }); cb.checked = !!PLACE_SHOW[k];
+      cb.addEventListener('change', () => { PLACE_SHOW[k] = cb.checked; try { localStorage.setItem('aa2-place-show', JSON.stringify(PLACE_SHOW)); } catch (e) {} draw(P); });
+      sw.appendChild(el('label', { style:'display:inline-flex;gap:6px;align-items:center;font-size:13px' }, [cb, el('span', { text:t(lab) })]));
+    });
+    if (P.ln && P.ln.failed) sw.appendChild(el('span', { class:'hint', style:'margin:0', text:t('Trees and buildings on the line could not be read.') }));
     const scv = placeSection(P, L.w, L.sec), sa = scv._along || {};
     fig(col, scv, t('Section down the fall line — at night the cold air drains down and pools at the bottom; the top takes the whole wind.')
+      + (sa.t || sa.b ? ' ' + t('Trees and buildings standing on the line (OpenStreetMap), at their height; buildings the line cuts darker.') : '')
       + (sa.w || sa.g ? ' ' + t('Water and woods crossed by the line, the woods with the site’s own trees at their height — conifers dark and pointed, broadleaves rounded.') : ''), L.w);
     fig(col, placeHorizon(P, L.w, L.hor), t('The horizon from the site and the sun of the winter solstice — faint where the ground hides it.'), L.w);
     out._placeW = L.W;
@@ -11717,12 +11796,18 @@ function sitePlacement(host, S) {
   /* the water and woods come after the ground: this copy of the section redraws when they arrive, if still on the page */
   const readWG = P => placeWaterGreen(lat, lon).then(o => { P.wg = o; }, () => { P.wg = { failed:true }; })
     .then(() => { placeTotal(P); if (box.isConnected && PLACE_CACHE[key] === P) show(P); });
+  /* a busy server: asked again twice, after 20 s and after a minute */
+  const readLN = P => placeLine(lat, lon, P.fall).then(o => { P.ln = o; }, () => { P.ln = { failed:true }; P.lnTries = (P.lnTries || 0) + 1;
+      if (P.lnTries <= 2) setTimeout(() => { if (PLACE_CACHE[key] === P && P.ln.failed) { P.ln = { loading:true, trees:[], bld:[] }; readLN(P); } }, P.lnTries === 1 ? 20000 : 60000); })
+    .then(() => { const lv = PLACE_LIVE[key]; if (lv && lv.box.isConnected && PLACE_CACHE[key] === P) lv.draw(P); });
   const show = P => {
     btn.textContent = t('Read again');
     status.textContent = t('Elevation: Terrarium tiles (EU-DEM), 30 m, 3 km square') + ' · ' +
       (P.windSrc === 'ERA5' ? t('winter wind: ERA5, December to February') : P.windSrc === 'vent' ? t('winter wind: as set on Ventilation') : t('no winter wind')) +
       ' · ' + t('water and woods: OpenStreetMap') + (P.wg && P.wg.at ? ' (' + t('read on') + ' ' + P.wg.at + ')' : '');
     if (!P.wg) readWG(P);
+    PLACE_LIVE[key] = { box, draw };
+    if (!P.ln) { P.ln = { loading:true, trees:[], bld:[] }; readLN(P); }
     draw(P);
   };
   btn.addEventListener('click', run);
@@ -39653,6 +39738,10 @@ Object.assign(PT, {
 "3 km round the site — green: mid-slope facing south to south-west; red: valley floor, crest or a slope turned away; blue waves: the windy tops; blue: water; dark green: woods and wet ground. Square: the house; circle: a better place nearby.": "3 km à volta do sítio — verde: meia encosta virada de sul a sudoeste; vermelho: fundo do vale, cumeada ou encosta de costas para o sol; ondas azuis: os topos ventosos; azul: água; verde-escuro: matas e terreno húmido. Quadrado: a casa; círculo: um lugar melhor por perto.",
 "Section down the fall line — at night the cold air drains down and pools at the bottom; the top takes the whole wind.": "Corte segundo a linha de maior declive — à noite o ar frio escorre e acumula-se no fundo; o topo leva o vento todo.",
 "Water and woods crossed by the line, the woods with the site’s own trees at their height — conifers dark and pointed, broadleaves rounded.": "Água e matas atravessadas pela linha, as matas com as árvores do próprio sítio à sua altura — coníferas escuras e pontiagudas, folhosas arredondadas.",
+"Trees on the section": "Árvores no corte",
+"Buildings on the section": "Edifícios no corte",
+"Trees and buildings on the line could not be read.": "Não foi possível ler as árvores e os edifícios na linha.",
+"Trees and buildings standing on the line (OpenStreetMap), at their height; buildings the line cuts darker.": "Árvores e edifícios sobre a linha (OpenStreetMap), à sua altura; mais escuros os edifícios que a linha corta.",
 "windy top": "topo ventoso",
 "Water and woods nearby": "Água e matas por perto",
 "reading OpenStreetMap…": "a ler o OpenStreetMap…",
