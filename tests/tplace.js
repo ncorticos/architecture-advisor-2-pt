@@ -19,5 +19,6 @@ const L = require('./lib');
     return { aboveBench:!!(box && bench && (box.compareDocumentPosition(bench) & Node.DOCUMENT_POSITION_FOLLOWING)),
       status:(sec.querySelector('.placebar .hint') || {}).textContent, notes:[...sec.querySelectorAll('.placenotes li')].map(l => l.textContent),
       windyCells:K ? K.cells.filter(q => q.z >= 0.9 && q.sd >= 4).length : -1, wg:K && K.wg ? { dW:K.wg.dW, dG:K.wg.dG, nW:(K.wg.water || []).length, nG:(K.wg.green || []).length, sc:K.wg.sc, failed:K.wg.failed } : null, W:K && K.W }; });
-  const bx = await p.$('#page-environment .placebox'); if (bx) await bx.screenshot({ path:shot });
+  await p.addStyleTag({ content:'header,nav,.topbar,.tabs,.stepbar{position:static!important}' }); await p.evaluate(() => document.querySelectorAll('*').forEach(e => { const c = getComputedStyle(e); if (c.position === 'sticky' || c.position === 'fixed') e.style.position = 'static'; }));
+  const bx = await p.$('#page-environment .placefigs'); if (bx) await bx.screenshot({ path:shot });
   console.log(JSON.stringify({ rows, ...info }, null, 1), 'errors', errs.slice(0, 4)); await b.close(); })();
