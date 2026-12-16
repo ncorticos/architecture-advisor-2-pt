@@ -99,6 +99,7 @@ nav.tabs{border-bottom:1px solid var(--line); background:#fff}
 .step[aria-pressed="true"] .n{background:#fff; color:var(--ink)}
 .subtabs{display:flex; gap:2px; flex:0 0 auto}
 @media screen{ .syg-off{display:none !important} }
+@media screen and (max-width:700px){ .synfig .synfig-w{display:none !important} .synfig .synfig-n{display:block !important} }
 .subtabs .tab[data-syn]{white-space:normal; max-width:108px; line-height:1.2; text-align:center; font-size:12px; padding-left:6px; padding-right:6px}
 @media(min-width:900px){ .subtabs:has(.tab[data-syn]:not([hidden])){flex:1 1 0; min-width:320px; flex-wrap:wrap} }
 .tab.alias[aria-current="true"]{color:var(--ink); border-bottom-color:var(--ink); font-weight:600}
@@ -35719,6 +35720,172 @@ function synShow() {
   document.querySelectorAll('#page-synthesis [data-syg]').forEach(n => n.classList.toggle('syg-off', n.dataset.syg.split(' ').indexOf(g) < 0));
   document.querySelectorAll('.subtabs .tab[data-syn]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.syn === g)));
 }
+/** The Synthesis drawn on the model: the house as drawn on Site and Roof, on a disc of ground with its north, and the
+    notes of the sub-tab beside it, each with a leader to the part it reads — the roof, a facade, its glass, the house,
+    the ground. Green where the model meets the rule, red where it misses, grey for a reading. Drawn first, the tables
+    after it. */
+const SYN_FIG_GLASS = '#8DB8D8', SYN_FIG_OK = '#15803D', SYN_FIG_NO = '#B91C1C', SYN_FIG_RD = '#6B7280';
+const synEsc = s => String(s).replace(/<[^>]+>/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** A rule as a short title: what comes before its colon or its bracket. */
+const synShort = s => { s = String(s).replace(/<[^>]+>/g, ''); const i = s.search(/:| \(/); return i > 12 ? s.slice(0, i) : s; };
+/** Which part of the model a check reads, from its lecture and its words (in the three languages). */
+function synAnchorOf(r) {
+  const s = String(r[1]);
+  if (/PV|fotovolt|collector|coletor|kolektor/i.test(s)) return 'roof';
+  if (/Rain|Chuva|Deszcz|pitch|Inclinação da cobertura|Nachylenie dachu/i.test(s)) return 'roof';
+  if (/Cistern|Cisterna|Zbiornik|Evaporation|evaporação|Parowanie|ground at 2|solo a 2|Grunt na 2|Earth tube|Tubo enterrado|Wymiennik|cones|Stożki|outdoor place|espaço exterior|na zewnątrz/i.test(s)) return 'ground';
+  if (/Glass on|Vidro nas|Szkło na|1\/10|1\/8|Window area|Área de janela|Powierzchnia okien/i.test(s)) return 'glass';
+  if (/Rooms set|Divisões viradas|zwrócone/i.test(s)) return 'face:S';
+  if (/Loudest|mais exposta|Najgłośniejsza|Facade insulation|Isolamento da fachada/i.test(s)) return 'wall';
+  if (/mass|massa|masa|inertia|inércia|bezwładn/i.test(s)) return 'wall';
+  if (/Wind tower|Torre de vento|Wieża/i.test(s)) return 'roof';
+  return { 'L.07':'roof', 'L.08':'glass', 'L.10':'ground' }[r[0]] || 'house';
+}
+/** The notes of one sub-tab: [{ a: anchor, t: title, v: value, ok: true | false | null }]. */
+function synFigNotes(g, D, checks, X) {
+  const N = [], fromCheck = r => ({ a:synAnchorOf(r), t:r[0] + ' · ' + synShort(r[1]), v:String(r[2]).replace(/<[^>]+>/g, ''), ok:r[0] === 'L.10' ? null : r[4] });
+  const pct = v => fmt(100 * (+v || 0), 0) + ' %';
+  const faces = () => { const M = roofModel(MASS, ROOF), seen = {}; M.pl.segs.forEach(sg => { if (!sg.step) seen[segFace(sg)] = 1; }); return ['S', 'E', 'N', 'W'].filter(f => seen[f]); };
+  const glassNotes = () => faces().forEach(f => { const o = OPEN && OPEN[f]; if (!o) return;
+    N.push({ a:'glass:' + f, t:SY('Facade', 'Fachada', 'Elewacja') + ' ' + sideLab(f), v:SY('glass', 'vidro', 'szkło') + ' ' + pct(o.wwr) + (o.ovD > 0 ? ' · ' + SY('overhang', 'pala', 'daszek') + ' ' + fmt(o.ovD, 1) + ' m' : ''), ok:null }); });
+  if (g === 'swot') {
+    checks.filter(r => r[4] === true || r[4] === false).filter(r => r[0] !== 'L.10').forEach(r => { const n = fromCheck(r);
+      n.t = (r[4] ? 'S · ' : 'W · ') + n.t; N.push(n); });
+    return N.slice(0, 12);
+  }
+  checks.filter(r => SYN_OF[r[0]] === g).forEach(r => N.push(fromCheck(r)));
+  if (g === 'l02') {
+    const C = loadNormals() || {}, tm = (C.t || []).map(Number).filter(isFinite), P = (C.p || []).reduce((a, b) => a + (+b || 0), 0), S = STATE.site || {};
+    let k = ''; try { k = STATE.clim.k.code; } catch (e) {}
+    if (k) N.push({ a:'ground', t:SY('Climate (Köppen)', 'Clima (Köppen)', 'Klimat (Köppen)'), v:k + (S.place ? ' · ' + S.place : ''), ok:null });
+    if (tm.length === 12) N.push({ a:'ground', t:SY('Temperature over the year', 'Temperatura ao longo do ano', 'Temperatura w ciągu roku'),
+      v:SY('mean', 'média', 'średnia') + ' ' + fmt(tm.reduce((a, b) => a + b, 0) / 12, 1) + ' °C · ' + fmt(Math.min(...tm), 1) + ' → ' + fmt(Math.max(...tm), 1) + ' °C', ok:null });
+    if (P > 0) N.push({ a:'roof', t:SY('Rain over the year', 'Chuva ao longo do ano', 'Opad w ciągu roku'), v:fmt(P, 0) + ' mm', ok:null });
+    if (D.drSummer != null) N.push({ a:'wall', t:SY('Daily swing, three warmest months', 'Amplitude diária, três meses mais quentes', 'Amplituda dobowa, trzy najcieplejsze miesiące'), v:fmt(D.drSummer, 1) + ' K', ok:null });
+    N.push({ a:'face:S', t:SY('Main facade', 'Fachada principal', 'Elewacja frontowa'), v:sideLab('S'), ok:null });
+  }
+  if (g === 'l03') N.push({ a:'face:S', t:SY('Main facade', 'Fachada principal', 'Elewacja frontowa'), v:sideLab('S'), ok:null });
+  if (g === 'l04') glassNotes();
+  if (g === 'l06') {
+    N.push({ a:'house', t:SY('People in the house', 'Pessoas na casa', 'Osoby w domu'), v:String(X.syn.occ), ok:null });
+    const U = D.sup;
+    if (U && U.need) { N.push({ a:'house', t:SY('Electricity the house uses', 'Eletricidade que a casa gasta', 'Prąd zużywany przez dom'), v:fmt(U.need.pv, 0) + ' kWh/' + SY('year', 'ano', 'rok'), ok:null });
+      N.push({ a:'roof', t:SY('PV on the roof', 'Fotovoltaico no telhado', 'PV na dachu'), v:U.pv ? fmt(U.pv.kwh, 0) + ' kWh/' + SY('year', 'ano', 'rok') + ' · ' + fmt(100 * U.pv.kwh / U.need.pv, 0) + ' %' : SY('none yet (Roof tab)', 'nenhum ainda (separador Cobertura)', 'jeszcze brak (zakładka Dach)'), ok:U.pv ? U.pv.kwh >= U.need.pv : false });
+      if (U.windOn) N.push({ a:'ground', t:SY('Wind turbine', 'Turbina eólica', 'Turbina wiatrowa'), v:U.wind != null ? fmt(U.wind, 0) + ' kWh/' + SY('year', 'ano', 'rok') : '—', ok:null }); }
+  }
+  if (g === 'l08') glassNotes();
+  return N.slice(0, 12);
+}
+/** The figure of one sub-tab, or null when there is nothing to note. */
+function synFigure(g, D, checks, X) {
+  if (!MASS) return null;
+  const notes = synFigNotes(g, D, checks, X); if (!notes.length) return null;
+  const G = MASS, M = roofModel(G, ROOF), z0 = (() => { try { return raiseBottom(G); } catch (e) { return 0; } })();
+  const b = (G.rot - 180) * RAD, cb = Math.cos(b), sb = Math.sin(b), toW = (x, y) => [x * cb + y * sb, -x * sb + y * cb];
+  const nW = n => toW(n[0], n[1]);
+  /* the parts: walls with their outward normal, the roof pieces, and the rest the views draw */
+  const walls = M.walls.map(wl => { const sg = wl.sg, P = (u, z) => [sg.a[0] + (sg.b[0] - sg.a[0]) * u / sg.len, sg.a[1] + (sg.b[1] - sg.a[1]) * u / sg.len, z];
+    return { sg, f:segFace(sg), pts:[[0, z0], [sg.len, z0]].concat(wl.prof.slice().reverse()).map(q => P(q[0], q[1])), n:sg.n }; });
+  const roofs = M.pieces.map(pc => ({ pts:pc.poly.map(q => [q[0], q[1], M.zOf(pc.f, q[0], q[1])]) }));
+  let other = []; try { other = studioParts({}).filter(o => o.part.kind !== 'wall' && o.part.kind !== 'roof'); } catch (e) {}
+  const glass = []; M.pl.segs.forEach(sg => { let w = null; try { w = segWindow(sg, G); } catch (e) {} if (!w) return;
+    let R = []; try { R = unitRects(sg, w, G, Infinity); } catch (e) {}
+    const P = (u, z) => [sg.a[0] + (sg.b[0] - sg.a[0]) * u / sg.len + sg.n[0] * 0.03, sg.a[1] + (sg.b[1] - sg.a[1]) * u / sg.len + sg.n[1] * 0.03, z];
+    R.forEach(q => glass.push({ sg, f:segFace(sg), n:sg.n, pts:[P(q.a, q.v0), P(q.b, q.v0), P(q.b, q.v1), P(q.a, q.v1)] })); });
+  /* every point in the compass frame, x east, y north */
+  const W3 = q => { const w = toW(q[0], q[1]); return [w[0], w[1], q[2] || 0]; };
+  const all = walls.concat(roofs, other).reduce((a, o) => a.concat(o.pts.map(W3)), []);
+  if (!all.length) return null;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, zt = 0;
+  all.forEach(q => { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); zt = Math.max(zt, q[2]); });
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, Rg = Math.max(8, 0.62 * Math.hypot(x1 - x0, y1 - y0) + 3);
+  /* the corner the camera stands at: the one that sees most of the facades the notes point at */
+  const want = notes.map(n => /^(glass|face):(.)$/.exec(n.a)).filter(Boolean).map(m => m[2]);
+  const seesFace = (az, f) => walls.some(w => w.f === f && (() => { const n = nW(w.n); return n[0] * Math.sin(az * RAD) + n[1] * Math.cos(az * RAD) > 0.05; })());
+  let az = 225, best = -1; [225, 135, 315, 45].forEach(a => { const s = want.filter(f => seesFace(a, f)).length; if (s > best) { best = s; az = a; } });
+  const vx = Math.sin(az * RAD), vy = Math.cos(az * RAD), el3 = 30 * RAD, se = Math.sin(el3), ce = Math.cos(el3);
+  /* the projection, in metres; fitted to the page below */
+  const pj = (x, y, z) => { x -= cx; y -= cy; return [x * -vy + y * vx, -((z || 0) * ce - (x * vx + y * vy) * se)]; };
+  const depth = (x, y, z) => -((x - cx) * vx + (y - cy) * vy) * ce - (z || 0) * se;   // larger: farther
+  const VW = 960, LW = 250, mid0 = LW + 20, mid1 = VW - LW - 20;
+  /* the extent of the drawing: the disc and the house */
+  const ext = []; for (let a = 0; a < 360; a += 10) ext.push(pj(cx + Rg * Math.sin(a * RAD), cy + Rg * Math.cos(a * RAD), 0));
+  all.forEach(q => ext.push(pj(q[0], q[1], q[2])));
+  const ex0 = Math.min(...ext.map(p => p[0])), ex1 = Math.max(...ext.map(p => p[0])), ey0 = Math.min(...ext.map(p => p[1])), ey1 = Math.max(...ext.map(p => p[1]));
+  const wrap = (t, n) => { const out = []; let line = ''; String(t).split(/\s+/).forEach(w => { if ((line + ' ' + w).trim().length > n && line) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); }); if (line) out.push(line); return out; };
+  const hOf = n => (wrap((n.ok == null ? '' : '✓ ') + n.t, 40).slice(0, 2).length + wrap(n.v, 44).slice(0, 2).length) * 13 + 10;
+  const lab = n => { const mark = n.ok === true ? '✓ ' : n.ok === false ? '✗ ' : ''; n.tl = wrap(mark + n.t, 40).slice(0, 2); n.vl = wrap(n.v, 44).slice(0, 2); n.h = (n.tl.length + n.vl.length) * 13 + 10; };
+  const tot = notes.reduce((a, n) => a + hOf(n), 0), H = Math.max(380, Math.ceil(tot / 2 + Math.max(...notes.map(hOf))) + 50);
+  const s = Math.min((mid1 - mid0) / (ex1 - ex0), (H - 40) / (ey1 - ey0));
+  const ox = (mid0 + mid1) / 2 - (ex0 + ex1) / 2 * s, oy = (H - (ey1 - ey0) * s) / 2 - ey0 * s;
+  const P2 = (x, y, z) => { const p = pj(x, y, z); return [ox + p[0] * s, oy + p[1] * s]; };
+  const PW = q => { const w = W3(q); return P2(w[0], w[1], w[2]); };
+  const path = pts => 'M' + pts.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L') + 'Z';
+  const svg = [];
+  /* the ground disc, its north */
+  const disc = []; for (let a = 0; a <= 360; a += 4) disc.push(P2(cx + Rg * Math.sin(a * RAD), cy + Rg * Math.cos(a * RAD), 0));
+  svg.push('<path d="' + path(disc) + '" fill="#EEF0EA" stroke="#C9CEC4" stroke-width="1"/>');
+  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([k, a]) => { const p = P2(cx + Rg * 1.07 * Math.sin(a * RAD), cy + Rg * 1.07 * Math.cos(a * RAD), 0);
+    svg.push('<text x="' + p[0].toFixed(1) + '" y="' + (p[1] + 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="' + (k === 'N' ? 700 : 400) + '" fill="' + (k === 'N' ? '#111' : '#888') + '">' + (k === 'N' ? 'N' : SY(k, k === 'W' ? 'O' : k, { S:'S', E:'E', W:'W' }[k])) + '</text>'); });
+  { const a = P2(cx, cy + Rg * 0.72, 0), c = P2(cx, cy + Rg * 0.95, 0); svg.push('<line x1="' + a[0].toFixed(1) + '" y1="' + a[1].toFixed(1) + '" x2="' + c[0].toFixed(1) + '" y2="' + c[1].toFixed(1) + '" stroke="#111" stroke-width="1.6" marker-end="url(#synArr' + g + ')"/>'); }
+  /* the faces, back to front; walls and glass culled when they turn away */
+  const light = [-0.45, -0.6, 0.66], shade = (n, base) => { const k = 0.72 + 0.28 * Math.max(0, n[0] * light[0] + n[1] * light[1] + n[2] * light[2]); return 'rgb(' + base.map(c => Math.round(c * k)).join(',') + ')'; };
+  const F = [], dOf = pts => pts.reduce((a, q) => a + depth(q[0], q[1], q[2]), 0) / pts.length;
+  walls.forEach(w => { const n = nW(w.n); if (n[0] * vx + n[1] * vy <= 0) return; const P = w.pts.map(W3); F.push({ d:dOf(P), P, fill:shade([n[0], n[1], 0], [236, 230, 218]), st:'#7A7368' }); });
+  glass.forEach(q => { const n = nW(q.n); if (n[0] * vx + n[1] * vy <= 0) return; const P = q.pts.map(W3); F.push({ d:dOf(P) - 0.05, P, fill:SYN_FIG_GLASS, st:'#3E6E92' }); });
+  roofs.forEach(r => { const P = r.pts.map(W3); let n = newell3(P) || [0, 0, 1]; if (n[2] < 0) n = n.map(v => -v); F.push({ d:dOf(P) - 0.2, P, fill:shade(n, [196, 120, 92]), st:'#7A4A38' }); });
+  other.forEach(o => { const P = o.pts.map(W3), n = newell3(P) || [0, 0, 1]; F.push({ d:dOf(P), P, fill:o.part.kind === 'body' ? shade(n[2] < 0 ? n.map(v => -v) : n, [226, 222, 214]) : shade(n[2] < 0 ? n.map(v => -v) : n, [205, 205, 200]), st:'#80786E' }); });
+  F.sort((a, c) => c.d - a.d).forEach(f => svg.push('<path d="' + path(f.P.map(q => P2(q[0], q[1], q[2]))) + '" fill="' + f.fill + '" stroke="' + f.st + '" stroke-width="0.8" stroke-linejoin="round"/>'));
+  /* the anchors */
+  const H0 = M.H0 || 3, vis = w => { const n = nW(w.n); return n[0] * vx + n[1] * vy > 0; };
+  const cen = P => P.reduce((a, q) => [a[0] + q[0] / P.length, a[1] + q[1] / P.length, a[2] + q[2] / P.length], [0, 0, 0]);
+  const longest = L => L.slice().sort((a, c) => (vis(c) - vis(a)) || (c.sg.len - a.sg.len))[0];
+  const anchor = a => {
+    let m;
+    if (a === 'roof') { const r = roofs.slice().sort((p, q) => dOf(p.pts.map(W3)) - dOf(q.pts.map(W3)))[0]; if (r) { const c = cen(r.pts.map(W3)); return P2(c[0], c[1], c[2]); } }
+    /* a facade turned away from the camera is named on the ground beyond it, at the disc's edge */
+    const rim = w => { const n = nW(w.n), c = cen(w.pts.map(W3)), d = Rg * 0.9; return P2(cx + n[0] * d, cy + n[1] * d, 0); };
+    if ((m = /^glass:(.)$/.exec(a))) { const L = glass.filter(q => q.f === m[1] && vis(q)); if (L.length) { const c = cen(L[0].pts.map(W3)); return P2(c[0], c[1], c[2]); } a = 'face:' + m[1]; }
+    if (a === 'glass') { const q = glass.filter(vis)[0]; if (q) { const c = cen(q.pts.map(W3)); return P2(c[0], c[1], c[2]); } a = 'wall'; }
+    if ((m = /^face:(.)$/.exec(a))) { const ws = walls.filter(w => w.f === m[1]), w = longest(ws); if (w) { if (!vis(w)) return rim(w); const c = cen(w.pts.map(W3)); return P2(c[0], c[1], z0 + H0 * 0.35); } a = 'wall'; }
+    if (a === 'wall') { const w = longest(walls); if (w) { const c = cen(w.pts.map(W3)); return P2(c[0], c[1], z0 + H0 * 0.3); } }
+    if (a === 'ground') return P2(cx + vx * Rg * 0.72 + vy * Rg * 0.3, cy + vy * Rg * 0.72 - vx * Rg * 0.3, 0);   // the ground before the house, on the camera's side
+    return P2(cx, cy, zt * 0.45);
+  };
+  /* the labels: left and right of the drawing, by where their anchor falls, in its order down the page */
+  const L = notes.map(n => Object.assign({}, n, { p:anchor(n.a) })); L.forEach(lab);
+  /* notes on the same point stand a little apart along it */
+  L.forEach(n => { n.p0 = n.p.slice(); });
+  L.forEach((n, i) => { const k = L.slice(0, i).filter(o => Math.hypot(o.p0[0] - n.p[0], o.p0[1] - n.p[1]) < 8).length; if (k) n.p = [n.p[0] + 13 * k, n.p[1] + 6 * k]; });
+  const base = svg.slice(), colOf = n => n.ok === true ? SYN_FIG_OK : n.ok === false ? SYN_FIG_NO : SYN_FIG_RD;
+  const midX = (mid0 + mid1) / 2, left = [], right = [];
+  { let acc = 0; L.slice().sort((a, c) => a.p[0] - c.p[0]).forEach(n => { (acc + n.h / 2 <= tot / 2 ? left : right).push(n); acc += n.h; }); }
+  const place = (col, side) => {
+    col.sort((a, c) => a.p[1] - c.p[1]);
+    let y = 12; col.forEach(n => { n.y = Math.max(y, n.p[1] - 10); y = n.y + n.h; });
+    let lim = H - 26; col.slice().reverse().forEach(n => { if (n.y + n.h > lim) n.y = lim - n.h; lim = n.y; });
+    col.forEach(n => {
+      const col2 = n.ok === true ? SYN_FIG_OK : n.ok === false ? SYN_FIG_NO : SYN_FIG_RD;
+      const tx = side < 0 ? 12 : VW - LW + 4, ex = side < 0 ? LW + 8 : VW - LW - 4, ty = n.y;
+      n.tl.forEach((l, i) => svg.push('<text x="' + tx + '" y="' + (ty + 11 + i * 13) + '" font-size="11.5" font-weight="600" fill="' + col2 + '">' + synEsc(l) + '</text>'));
+      n.vl.forEach((l, i) => svg.push('<text x="' + tx + '" y="' + (ty + 11 + (n.tl.length + i) * 13) + '" font-size="11" fill="#333">' + synEsc(l) + '</text>'));
+      const ly = ty + 7;
+      svg.push('<polyline points="' + ex + ',' + ly + ' ' + (ex - side * 16) + ',' + ly + ' ' + n.p[0].toFixed(1) + ',' + n.p[1].toFixed(1) + '" fill="none" stroke="' + col2 + '" stroke-width="1" opacity="0.85"/>');
+      svg.push('<circle cx="' + n.p[0].toFixed(1) + '" cy="' + n.p[1].toFixed(1) + '" r="3.6" fill="' + col2 + '" stroke="#fff" stroke-width="1.2"/>');
+    });
+  };
+  place(left, -1); place(right, 1);
+  /* on a narrow screen: the model alone, its points numbered, and the notes listed under it */
+  const dots = L.map((n, i) => '<circle cx="' + n.p[0].toFixed(1) + '" cy="' + n.p[1].toFixed(1) + '" r="11" fill="' + colOf(n) + '" stroke="#fff" stroke-width="2"/><text x="' + n.p[0].toFixed(1) + '" y="' + (n.p[1] + 4.5).toFixed(1) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">' + (i + 1) + '</text>').join('');
+  const list = '<ol style="margin:0;padding:4px 12px 8px 30px;font-size:13px;line-height:1.4">' + L.map(n => '<li style="margin:3px 0"><b style="color:' + colOf(n) + '">' + synEsc((n.ok === true ? '✓ ' : n.ok === false ? '✗ ' : '') + n.t) + '</b><br>' + synEsc(n.v) + '</li>').join('') + '</ol>';
+  const box = el('div', { class:'synfig' });
+  box.style.cssText = 'margin:4px 0 16px;border:1px solid var(--line,#e2e2e2);border-radius:8px;background:#fff;overflow:hidden';
+  box.innerHTML = '<svg class="synfig-w" viewBox="0 0 ' + VW + ' ' + H + '" width="100%" role="img" aria-label="' + synEsc(SY('Your model, with the notes of this tab', 'O seu modelo, com as notas deste separador', 'Twój model z uwagami tej zakładki')) + '" style="display:block;font-family:inherit">' +
+    '<defs><marker id="synArr' + g + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#111"/></marker></defs>' + svg.join('') + '</svg>' +
+    '<svg class="synfig-n" viewBox="' + (mid0 - 30) + ' 0 ' + (mid1 - mid0 + 60) + ' ' + H + '" width="100%" style="display:none"><defs><marker id="synArrN' + g + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#111"/></marker></defs>' + base.join('').replace('url(#synArr' + g + ')', 'url(#synArrN' + g + ')') + dots + '</svg>' + '<div class="synfig-n" style="display:none">' + list + '</div>' +
+    '<div style="font-size:11.5px;color:var(--muted);padding:2px 12px 8px">' + synEsc(SY('Your model as drawn, seen from the', 'O seu modelo como o desenhou, visto de', 'Twój model, widok od strony') + ' ' + COMPASS8[Math.round(az / 45) % 8]) + ' · <span style="color:' + SYN_FIG_OK + '">✓ ' + synEsc(SY('meets the rule', 'cumpre a regra', 'spełnia regułę')) + '</span> · <span style="color:' + SYN_FIG_NO + '">✗ ' + synEsc(SY('misses it', 'falha', 'nie spełnia')) + '</span> · <span style="color:' + SYN_FIG_RD + '">' + synEsc(SY('grey: a reading', 'cinzento: uma leitura', 'szary: odczyt')) + '</span></div>';
+  return box;
+}
 function buildSynthesis(host) {
   pageHead(host, 'Synthesis', '');
   const h = host.querySelector('.pagehead');
@@ -35731,6 +35898,8 @@ function buildSynthesis(host) {
   const D = synData(X), checks = synChecks(D);
   let mark = host.children.length;
   const tag = g => { [...host.children].slice(mark).forEach(n => { n.dataset.syg = g; }); mark = host.children.length; };
+  /* each sub-tab opens on the model with its notes; the tables follow */
+  SYN_GROUPS.forEach(([g]) => { try { const f = synFigure(g, D, checks, X); if (f) { host.appendChild(f); tag(g); } } catch (e) { console.error(e); } });
   /* comfort (L.10) is shown, but does not count: not every student has had that lecture */
   const scored = checks.filter(r => r[0] !== 'L.10');
   /* the lecture checks */
