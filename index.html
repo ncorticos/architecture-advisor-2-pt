@@ -35741,16 +35741,24 @@ function synAnchorOf(r) {
   if (/Wind tower|Torre de vento|Wieża/i.test(s)) return 'roof';
   return { 'L.07':'roof', 'L.08':'glass', 'L.10':'ground' }[r[0]] || 'house';
 }
-/** The notes of one sub-tab: [{ a: anchor, t: title, v: value, ok: true | false | null }]. */
+/** The notes of one sub-tab: [{ a: anchor, t: title, v: value, ok: true | false | null, full: the whole rule, ci: its row }].
+    Each tab carries only its own lecture, and nothing another tab already says: the checks it draws leave the table under
+    it, the glass per facade is Lighting's, the main facade Bioclimatic's, the supply Renewable's. The SWOT(E) does not
+    repeat the notes: it counts them by the part of the house they fall on. */
 function synFigNotes(g, D, checks, X) {
-  const N = [], fromCheck = r => ({ a:synAnchorOf(r), t:r[0] + ' · ' + synShort(r[1]), v:String(r[2]).replace(/<[^>]+>/g, ''), ok:r[0] === 'L.10' ? null : r[4] });
-  const pct = v => fmt(100 * (+v || 0), 0) + ' %';
-  const glassNotes = () => { const G = synFaceGlass(X.vm); VM_FACES.forEach(f => { const o = G[f]; if (!o || !(o.wall > 0)) return;
-    N.push({ a:'glass:' + f, t:SY('Facade', 'Fachada', 'Elewacja') + ' ' + modelSideLab(f), v:SY('glass', 'vidro', 'szkło') + ' ' + fmt(100 * o.glass / o.wall, 0) + ' % · ' + o.n + ' ' + SY(o.n === 1 ? 'window' : 'windows', o.n === 1 ? 'janela' : 'janelas', o.n === 1 ? 'okno' : 'okna'), ok:null }); }); };
+  const N = [], fromCheck = r => ({ a:synAnchorOf(r), t:synShort(r[1]), full:String(r[1]).replace(/<[^>]+>/g, ''), v:String(r[2]).replace(/<[^>]+>/g, ''), ok:r[0] === 'L.10' ? null : r[4], ci:checks.indexOf(r) });
+  const yr = v => fmt(v, 0) + ' kWh/' + SY('year', 'ano', 'rok');
   if (g === 'swot') {
-    checks.filter(r => r[4] === true || r[4] === false).filter(r => r[0] !== 'L.10').forEach(r => { const n = fromCheck(r);
-      n.t = (r[4] ? 'S · ' : 'W · ') + n.t; N.push(n); });
-    return N.slice(0, 12);
+    const P = {}, part = a => a.split(':')[0] === 'face' ? 'plan' : a.split(':')[0];
+    const PN = { roof:SY('Roof', 'Cobertura', 'Dach'), glass:SY('Windows', 'Janelas', 'Okna'), wall:SY('Walls', 'Paredes', 'Ściany'), ground:SY('Ground around the house', 'Terreno à volta', 'Teren wokół domu'),
+      house:SY('The house as a whole', 'A casa no seu todo', 'Dom jako całość'), plan:SY('Plan and orientation', 'Planta e orientação', 'Rzut i orientacja') };
+    const topic = g2 => { const G = SYN_GROUPS.find(x => x[0] === g2); return G ? VL({ en:G[1][0], pt:G[1][(typeof SY_PL !== 'undefined' && SY_PL) ? 2 : 1] }) : g2; };
+    checks.filter(r => r[0] !== 'L.10' && (r[4] === true || r[4] === false)).forEach(r => { const k = part(synAnchorOf(r)), o = P[k] || (P[k] = { s:0, w:0, T:new Set() });
+      r[4] ? o.s++ : o.w++; o.T.add(topic(SYN_OF[r[0]])); });
+    Object.keys(P).forEach(k => { const o = P[k], a = k === 'plan' ? 'face:S' : k;
+      N.push({ a, t:PN[k] || k, v:[o.s ? o.s + ' ' + SY(o.s === 1 ? 'strength' : 'strengths', o.s === 1 ? 'força' : 'forças', o.s === 1 ? 'mocna strona' : 'mocne strony') : '', o.w ? o.w + ' ' + SY(o.w === 1 ? 'weakness' : 'weaknesses', o.w === 1 ? 'fraqueza' : 'fraquezas', o.w === 1 ? 'słaba strona' : 'słabe strony') : ''].filter(Boolean).join(' · ') + ' — ' + [...o.T].join(', '),
+        ok:o.w ? false : true }); });
+    return N;
   }
   checks.filter(r => SYN_OF[r[0]] === g).forEach(r => N.push(fromCheck(r)));
   if (g === 'l02') {
@@ -35760,20 +35768,17 @@ function synFigNotes(g, D, checks, X) {
     if (tm.length === 12) N.push({ a:'ground', t:SY('Temperature over the year', 'Temperatura ao longo do ano', 'Temperatura w ciągu roku'),
       v:SY('mean', 'média', 'średnia') + ' ' + fmt(tm.reduce((a, b) => a + b, 0) / 12, 1) + ' °C · ' + fmt(Math.min(...tm), 1) + ' → ' + fmt(Math.max(...tm), 1) + ' °C', ok:null });
     if (P > 0) N.push({ a:'roof', t:SY('Rain over the year', 'Chuva ao longo do ano', 'Opad w ciągu roku'), v:fmt(P, 0) + ' mm', ok:null });
-    if (D.drSummer != null) N.push({ a:'wall', t:SY('Daily swing, three warmest months', 'Amplitude diária, três meses mais quentes', 'Amplituda dobowa, trzy najcieplejsze miesiące'), v:fmt(D.drSummer, 1) + ' K', ok:null });
-    N.push({ a:'face:S', t:SY('Main facade', 'Fachada principal', 'Elewacja frontowa'), v:modelSideLab('S'), ok:null });
   }
-  if (g === 'l03') N.push({ a:'face:S', t:SY('Main facade', 'Fachada principal', 'Elewacja frontowa'), v:modelSideLab('S'), ok:null });
-  if (g === 'l04') glassNotes();
-  if (g === 'l06') {
-    N.push({ a:'house', t:SY('People in the house', 'Pessoas na casa', 'Osoby w domu'), v:String(X.syn.occ), ok:null });
-    const U = D.sup;
-    if (U && U.need) { N.push({ a:'house', t:SY('Electricity the house uses', 'Eletricidade que a casa gasta', 'Prąd zużywany przez dom'), v:fmt(U.need.pv, 0) + ' kWh/' + SY('year', 'ano', 'rok'), ok:null });
-      N.push({ a:'roof', t:SY('PV on the roof', 'Fotovoltaico no telhado', 'PV na dachu'), v:U.pv ? fmt(U.pv.kwh, 0) + ' kWh/' + SY('year', 'ano', 'rok') + ' · ' + fmt(100 * U.pv.kwh / U.need.pv, 0) + ' %' : SY('none yet (Roof tab)', 'nenhum ainda (separador Cobertura)', 'jeszcze brak (zakładka Dach)'), ok:U.pv ? U.pv.kwh >= U.need.pv : false });
-      if (U.windOn) N.push({ a:'ground', t:SY('Wind turbine', 'Turbina eólica', 'Turbina wiatrowa'), v:U.wind != null ? fmt(U.wind, 0) + ' kWh/' + SY('year', 'ano', 'rok') : '—', ok:null }); }
+  if (g === 'l03') N.unshift({ a:'face:S', t:SY('Main facade', 'Fachada principal', 'Elewacja frontowa'), v:modelSideLab('S'), ok:null });
+  const U = D.sup;
+  if (g === 'l06' && U && U.need) {
+    N.push({ a:'house', t:SY('Electricity the house uses', 'Eletricidade que a casa gasta', 'Prąd zużywany przez dom'), v:yr(U.need.pv), ok:null });
+    if (U.need.thermal) N.push({ a:'house', t:SY('Heat for the hot water', 'Calor para a água quente', 'Ciepło na ciepłą wodę'), v:yr(U.need.thermal), ok:null });
   }
-  if (g === 'l08') glassNotes();
-  return N.slice(0, 12);
+  if (g === 'l07' && U && U.windOn) N.push({ a:'ground', t:SY('Wind turbine', 'Turbina eólica', 'Turbina wiatrowa'), v:U.wind != null ? yr(U.wind) : '—', ok:null });
+  if (g === 'l08') { const G = synFaceGlass(X.vm); VM_FACES.forEach(f => { const o = G[f]; if (!o || !(o.wall > 0)) return;
+    N.push({ a:'glass:' + f, t:SY('Facade', 'Fachada', 'Elewacja') + ' ' + modelSideLab(f), v:SY('glass', 'vidro', 'szkło') + ' ' + fmt(100 * o.glass / o.wall, 0) + ' % · ' + o.n + ' ' + SY(o.n === 1 ? 'window' : 'windows', o.n === 1 ? 'janela' : 'janelas', o.n === 1 ? 'okno' : 'okna'), ok:null }); }); }
+  return N.slice(0, 14);
 }
 /** Each facade's wall and glass on the model drawn (rectangular bodies; a party wall is no facade), and its windows. */
 function synFaceGlass(vm) {
@@ -35790,7 +35795,7 @@ function synFigure(g, D, checks, X) {
   const vm = X && X.vm; if (!vm || !vm.vols || !vm.vols.length) return null;
   const notes = synFigNotes(g, D, checks, X); if (!notes.length) return null;
   const az0 = VM_AZ, el0 = VM_EL;
-  try { return synFigureAt(g, notes, vm); } finally { VM_AZ = az0; VM_EL = el0; vmSetView(); }
+  try { const f = synFigureAt(g, notes, vm); if (f) f.synCI = notes.map(n => n.ci).filter(i => i != null); return f; } finally { VM_AZ = az0; VM_EL = el0; vmSetView(); }
 }
 function synFigureAt(g, notes, vm) {
   /* the turn that shows the facades the notes name: the student's own first, else the quarter turn that shows most */
@@ -35864,7 +35869,7 @@ function synFigureAt(g, notes, vm) {
     let lim = H - 26; col.slice().reverse().forEach(n => { if (n.y + n.h > lim) n.y = lim - n.h; lim = n.y; });
     col.forEach(n => {
       const c = colOf(n), tx = side < 0 ? LW : VW - LW, anc = side < 0 ? 'end' : 'start', lx = side < 0 ? LW + 5 : VW - LW - 5, ly = n.y + 7;
-      n.tl.forEach((l, i) => svg.push('<text x="' + tx + '" y="' + (n.y + 11 + i * 13) + '" text-anchor="' + anc + '" font-size="11.5" font-weight="600" fill="' + c + '">' + synEsc(l) + '</text>'));
+      n.tl.forEach((l, i) => svg.push('<text x="' + tx + '" y="' + (n.y + 11 + i * 13) + '" text-anchor="' + anc + '" font-size="11.5" font-weight="600" fill="' + c + '">' + (i === 0 && n.full ? '<title>' + synEsc(n.full) + '</title>' : '') + synEsc(l) + '</text>'));
       n.vl.forEach((l, i) => svg.push('<text x="' + tx + '" y="' + (n.y + 11 + (n.tl.length + i) * 13) + '" text-anchor="' + anc + '" font-size="11" fill="#333">' + synEsc(l) + '</text>'));
       const ex = lx - side * 18;
       svg.push('<polyline points="' + lx + ',' + ly + ' ' + ex + ',' + ly + ' ' + f1(n.p[0]) + ',' + f1(n.p[1]) + '" fill="none" stroke="' + c + '" stroke-width="1.1"/>');
@@ -35876,7 +35881,7 @@ function synFigureAt(g, notes, vm) {
   /* on a narrow screen: the model alone, its points numbered, the notes listed under it */
   const dp = n => [n.p0[0] + 22 * (n.k || 0), n.p0[1] + 9 * (n.k || 0)];
   const dots = L.map((n, i) => '<circle cx="' + f1(dp(n)[0]) + '" cy="' + f1(dp(n)[1]) + '" r="11" fill="' + colOf(n) + '" stroke="#fff" stroke-width="2"/><text x="' + f1(dp(n)[0]) + '" y="' + f1(dp(n)[1] + 4.5) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">' + (i + 1) + '</text>').join('');
-  const list = '<ol style="margin:0;padding:4px 12px 8px 30px;font-size:13px;line-height:1.4">' + L.map(n => '<li style="margin:3px 0"><b style="color:' + colOf(n) + '">' + synEsc((n.ok === true ? '✓ ' : n.ok === false ? '✗ ' : '') + n.t) + '</b><br>' + synEsc(n.v) + '</li>').join('') + '</ol>';
+  const list = '<ol style="margin:0;padding:4px 12px 8px 30px;font-size:13px;line-height:1.4">' + L.map(n => '<li style="margin:3px 0"><b style="color:' + colOf(n) + '">' + synEsc((n.ok === true ? '✓ ' : n.ok === false ? '✗ ' : '') + (n.full || n.t)) + '</b><br>' + synEsc(n.v) + '</li>').join('') + '</ol>';
   const mk = id => '<defs><marker id="' + id + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#111"/></marker></defs>';
   const box = el('div', { class:'synfig' });
   box.style.cssText = 'margin:4px 0 16px;border:1px solid var(--line,#e2e2e2);border-radius:8px;background:#fff;overflow:hidden';
@@ -35899,7 +35904,8 @@ function buildSynthesis(host) {
   let mark = host.children.length;
   const tag = g => { [...host.children].slice(mark).forEach(n => { n.dataset.syg = g; }); mark = host.children.length; };
   /* each sub-tab opens on the model with its notes; the tables follow */
-  SYN_GROUPS.forEach(([g]) => { try { const f = synFigure(g, D, checks, X); if (f) { host.appendChild(f); tag(g); } } catch (e) { console.error(e); } });
+  const FIG = {}, drawn = new Set();
+  SYN_GROUPS.forEach(([g]) => { try { const f = synFigure(g, D, checks, X); if (f) { host.appendChild(f); tag(g); FIG[g] = 1; (f.synCI || []).forEach(i => drawn.add(i)); } } catch (e) { console.error(e); } });
   /* comfort (L.10) is shown, but does not count: not every student has had that lecture */
   const scored = checks.filter(r => r[0] !== 'L.10');
   /* the lecture checks */
@@ -35907,12 +35913,12 @@ function buildSynthesis(host) {
     scored.filter(r => r[4] === true).length + ' / ' + scored.filter(r => r[4] != null).length + ' ✓', 'synthesis-checks',
     () => checks.map(r => [r[0], r[1], r[2], r[4] == null ? '' : r[4] ? 'ok' : 'no'].map(c => '"' + String(c).replace(/<[^>]+>/g, '').replace(/"/g, '""') + '"').join(',')).join('\n')));
   host.appendChild(dataTable([SY('Lecture', 'Aula', 'Wykład'), SY('Rule', 'Regra', 'Reguła'), SY('Your model', 'O seu modelo', 'Twój model'), ''], checks.map(r => r[0] === 'L.10' ? r.slice(0, 3).concat('<span class="pill">—</span>') : r.slice(0, 4)), [0, 1]));
-  { const lects = [...new Set(checks.map(r => SYN_OF[r[0]]))];
-    tag(lects.join(' '));
-    [...host.lastElementChild.querySelectorAll('tbody tr')].forEach((tr, i) => { tr.dataset.syg = SYN_OF[checks[i][0]]; }); }
+  { const lects = [...new Set(checks.filter((r, i) => !drawn.has(i)).map(r => SYN_OF[r[0]]))];
+    tag(lects.join(' ') || 'print');
+    [...host.lastElementChild.querySelectorAll('tbody tr')].forEach((tr, i) => { tr.dataset.syg = drawn.has(i) ? 'print' : SYN_OF[checks[i][0]]; }); }
   const occ = numCtl(SY('People in the house', 'Pessoas na casa', 'Osoby w domu'), 1, 20, 1, X.syn.occ, v => { X.syn.occ = v; host.innerHTML = ''; buildSynthesis(host); });
   host.appendChild(occ);
-  tag('l04 l06 l07');
+  tag('l06');
   host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
     'Daylight factor after Littlefair (BRE): DF = T·A<sub>g</sub>·θ / (A·(1 − R²)), with T = 0.70, glass = 75 % of the window, θ = 65°, R = 0.5 and A every inside surface — one figure for the whole house; the rooms differ by their windows. The lux at 0.7 m is what your meter should read in Exercise 3 under a 10 000 lx overcast sky. Rain: 0.8 is the share a roof gives up (L.04).',
     'Fator de luz diurna segundo Littlefair (BRE): FLD = T·A<sub>v</sub>·θ / (A·(1 − R²)), com T = 0,70, vidro = 75 % da janela, θ = 65°, R = 0,5 e A todas as superfícies interiores — um só número para a casa; as divisões diferem pelas suas janelas. Os lux a 0,7 m são o que o luxímetro deve ler no 3.º exercício sob céu encoberto de 10 000 lx. Chuva: 0,8 é a parte que a cobertura entrega (Aula 04).',
@@ -35924,7 +35930,7 @@ function buildSynthesis(host) {
     'The figures below are a first reading of the model. The glass, the frames and the envelope are chosen in the <a href="#" onclick="caGo(\'windows\');return false">Construct</a> step.',
     'Os valores abaixo são uma primeira leitura do modelo. O vidro, a caixilharia e a envolvente escolhem-se na etapa <a href="#" onclick="caGo(\'windows\');return false">Construir</a>.',
     'Poniższe wartości to pierwszy odczyt modelu. Szkło, ramy i przegrody dobiera się w kroku <a href="#" onclick="caGo(\'windows\');return false">Buduj</a>.') }));
-  tag('l08 l09');
+  tag('l08');
   host.appendChild(section(SY('Daylight room by room — what your lux meter should read (BRE)', 'Luz natural divisão a divisão — o que o luxímetro deve ler (BRE)', 'Światło dzienne w każdym pomieszczeniu — co powinien pokazać luksomierz (BRE)'),
     'L.08 · ' + SY('Exercise 3', '3.º exercício', 'Ćwiczenie 3'), 'synthesis-daylight-rooms',
     () => RM.map(r => [r.name, r.fl, fmt(r.area, 1), fmt(r.glass, 2), fmt(r.avg, 2), r.aim == null ? '' : r.aim].concat(r.prof.map(p => p == null ? '' : Math.round(p * 100))).map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n')));
@@ -35986,7 +35992,7 @@ function buildSynthesis(host) {
       'Despacho n.º 15793-K/2013: I<sub>t</sub> = Σ M<sub>si</sub> r S<sub>i</sub> / A<sub>p</sub> — fraca abaixo de 150 kg/m², média de 150 a 400, forte acima de 400. Sem isolamento, um elemento da envolvente ou uma parede de meação dá metade da sua massa (no máximo 150 kg/m²), um elemento interior a massa toda (no máximo 300). Massas: as paredes como estão no modelo; pavimento térreo de pedra, ladrilho ou terra 300 kg/m² (soalho 30); soalho entre pisos 40; divisórias de tabique 100 (tabuado 25), com a área lida das divisões; a cobertura vista de baixo: telha de canudo 70, telha marselha 45, lousa 60, lajes de pedra 150, tabuado 15, terra ou açoteia 300; o colmo, revestimento acima de 0,3 m²K/W, r = 0.',
       'Metoda portugalskiego REH (Despacho n.º 15793-K/2013), do nauki: I<sub>t</sub> = Σ M<sub>si</sub> r S<sub>i</sub> / A<sub>p</sub> — słaba poniżej 150 kg/m², średnia 150–400, silna powyżej 400. Bez izolacji element przegrody zewnętrznej lub ściana wspólna daje połowę swojej masy (najwyżej 150 kg/m²), element wewnętrzny całą (najwyżej 300). Masy: ściany jak w modelu; podłoga na gruncie z kamienia, płytek lub gliny 300 kg/m² (deski 30); strop drewniany 40; ścianki działowe tynkowane 100 (z desek 25), z powierzchnią z pomieszczeń; dach od spodu: dachówka 45–70, łupek 60, płyty kamienne 150, deski 15, ziemia 300; strzecha (opór ponad 0,3 m²K/W) r = 0.') }));
   }
-  tag('l03 l04');
+  tag('l03');
   /* outdoor comfort, UTCI */
   if (D.ut) {
     const U = D.ut, MO = SY('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', 'jan fev mar abr mai jun jul ago set out nov dez', 'sty lut mar kwi maj cze lip sie wrz paź lis gru').split(' ');
@@ -36013,7 +36019,7 @@ function buildSynthesis(host) {
       A.cone.inlet ? SY('in at', 'entra a', 'wchodzi z') + ' ' + fmt(A.cone.sup, 1) + ' °C · ' + fmt(A.cone.kW, 1) + ' kW' : SY('not on the side the summer air comes in by', 'fora do lado por onde entra o ar de verão', 'nie po stronie, którą wchodzi letnie powietrze')]);
     host.appendChild(section(SY('Carry the heat away: wind tower, earth tube, evaporation', 'Levar o calor: torre de vento, tubo enterrado, evaporação', 'Odprowadzić ciepło: wieża wiatrowa, wymiennik gruntowy, parowanie'), 'L.05', 'synthesis-air-water',
       () => (A.tube ? A.tube.months.map((o, m) => [MO[m], fmt(o.Tin, 1), fmt(o.Tg, 1), fmt(o.To, 1)].map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n') : '')));
-    if (R.length) host.appendChild(dataTable([SY('Element', 'Elemento', 'Element'), SY('What it does', 'O que faz', 'Co robi'), SY('Your model, hottest afternoon', 'O seu modelo, tarde mais quente', 'Twój model, najgorętsze popołudnie')], R, [0, 1]));
+    if (R.length) host.appendChild(dataTable([SY('Element', 'Elemento', 'Element'), SY('What it does', 'O que faz', 'Co robi')].concat(FIG.l04 ? [] : [SY('Your model, hottest afternoon', 'O seu modelo, tarde mais quente', 'Twój model, najgorętsze popołudnie')]), FIG.l04 ? R.map(r => r.slice(0, 2)) : R, [0, 1]));
     else host.appendChild(el('p', { style:'font-size:12.5px', text:SY('Draw a wind tower, an earth tube or terracotta cones in Draw › Outdoors to read them here.', 'Desenhe uma torre de vento, um tubo enterrado ou cones de terracota em Desenhar › Exterior para os ler aqui.', 'Narysuj wieżę wiatrową, wymiennik gruntowy lub stożki z terakoty w Rysuj › Na zewnątrz, aby je tu odczytać.') }));
     if (A.tube) host.appendChild(dataTable([''].concat(MO), [[SY('Air in, °C', 'Ar à entrada, °C', 'Powietrze na wlocie, °C')].concat(A.tube.months.map(o => fmt(o.Tin, 1))),
       [SY('Ground at', 'Solo a', 'Grunt na') + ' ' + fmt(AIRX.tube.z, 1) + ' m, °C'].concat(A.tube.months.map(o => fmt(o.Tg, 1))), [SY('Air out, °C', 'Ar à saída, °C', 'Powietrze na wylocie, °C')].concat(A.tube.months.map(o => '<b>' + fmt(o.To, 1) + '</b>'))], [0]));
@@ -36035,7 +36041,7 @@ function buildSynthesis(host) {
       'Os seis movimentos como a aula 03 os lista (deccoria.pl, o museu ao ar livre de Sanok) e o programa de Varsóvia da aula 05; os que o modelo falha passam a estratégias no E do SWOT(E). Os limites de 45°, ×1,5, 15 % e 40 % são a leitura desta página, não uma regra. As cinco zonas climáticas polacas (PN-EN 12831, temperaturas de projeto de −16 a −24 °C) estão a ser revistas com os dados de 1991–2020 e não estão mapeadas aqui; o clima do próprio local está nas cartas psicrométrica e UTCI.',
       'Sześć ruchów według wykładu 03 (deccoria.pl, skansen w Sanoku) i program warszawski z wykładu 05; ruchy, których model nie spełnia, stają się strategiami w E analizy SWOT(E). Progi 45°, ×1,5, 15 % i 40 % to odczytanie wykładu przez tę stronę, nie przepis. Pięć polskich stref klimatycznych (PN-EN 12831, temperatury obliczeniowe od −16 do −24 °C) jest w trakcie aktualizacji na danych 1991–2020 i nie jest tu mapowanych; klimat samej lokalizacji pokazują wykres psychrometryczny i UTCI.') }));
   }
-  tag('l03 l04');
+  tag('l03');
   /* the supply on the plot (L.06–L.07) */
   if (D.sup && D.sup.need) { const U = D.sup, N = U.need, ca = typeof CA_URL !== 'undefined' ? CA_URL : 'https://ncorticos.github.io/construction-advisor-pt/';
     host.appendChild(section(SY('Supply on the plot: what the roof and the wind give against what the house uses', 'Produção no lote: o que o telhado e o vento dão contra o que a casa usa', 'Produkcja na działce: co dają dach i wiatr wobec zużycia domu'), 'L.06 · L.07'));
@@ -36044,12 +36050,13 @@ function buildSynthesis(host) {
     R.push([SY('Turbine', 'Turbina', 'Turbina'), U.wind != null ? SY('on', 'ligada', 'włączona') : U.windOn ? SY('open the Ventilation tab to read it', 'abra o separador Ventilação para a ler', 'otwórz zakładkę Wentylacja, aby ją odczytać') : '—', U.wind != null ? kwh(U.wind) : '—', kwh(N.pv), U.wind != null ? fmt(100 * U.wind / N.pv, 0) + ' %' : '—']);
     R.push([SY('Solar collectors', 'Coletores solares', 'Kolektory słoneczne'), U.th ? fmt(U.th.area, 1) + ' m²' + (U.th.kit ? ' · ' + SY('thermosiphon', 'termossifão', 'termosyfon') : '') : '—', U.th ? kwh(U.th.kwh) : '—', kwh(N.thermal), U.th ? fmt(100 * Math.min(1, U.th.kwh / N.thermal), 0) + ' %' : '—']);
     host.appendChild(dataTable([SY('Source', 'Fonte', 'Źródło'), SY('Your model', 'O seu modelo', 'Twój model'), SY('A year', 'Por ano', 'Rocznie'), SY('The house uses', 'A casa usa', 'Dom zużywa'), SY('Covered', 'Coberto', 'Pokryte')], R, [0, 1]));
+    tag(FIG.l07 ? 'print' : 'l07');
     host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
       'L.06–L.07 in the Trias Energetica order: reduce (L.04–L.05), convert, deliver and recover (L.06), then supply what is left (L.07). Net zero is a year’s balance: the noon surplus goes to the grid and the evening is bought back. The figures are the Roof and Ventilation tabs’ own; the use is a yardstick, not an audit: ' + N.people + ' people for ' + fmt(N.area, 0) + ' m², 1 000 kWh plus 625 a person of electricity, and hot water at 40 L a person a day heated by 35 K (the REH convention; the lecture’s example heats it by 45 K, a third more). A zero-emission building burns no fossil fuel on site: a heat pump passes, a gas boiler does not (EU 2024/1275). The heating demand, the system and the REH class belong to the <a href="#" onclick="caGo(\'materials\');return false">Construct</a> step.',
       'Aulas 06–07 pela ordem da Trias Energetica: reduzir (aulas 04–05), converter, distribuir e recuperar (aula 06), e só depois produzir o que falta (aula 07). O balanço nulo é de um ano: o excedente do meio-dia vai para a rede e a noite compra-se de volta. Os valores são os dos separadores Cobertura e Ventilação; o consumo é uma referência, não uma auditoria: ' + N.people + ' pessoas para ' + fmt(N.area, 0) + ' m², 1 000 kWh mais 625 por pessoa de eletricidade, e água quente de 40 L por pessoa e dia aquecida 35 K (a convenção do REH; o exemplo da aula aquece-a 45 K, mais um terço). Um edifício de emissões nulas não queima combustível fóssil no local: uma bomba de calor passa, uma caldeira a gás não (UE 2024/1275). A necessidade de aquecimento, o sistema e a classe do REH são da etapa <a href="#" onclick="caGo(\'materials\');return false">Construir</a>.',
       'Wykłady 06–07 w kolejności Trias Energetica: ograniczyć (wykłady 04–05), przetworzyć, dostarczyć i odzyskać (wykład 06), a potem wytworzyć resztę (wykład 07). Bilans zerowy liczy się w roku: nadwyżka z południa trafia do sieci, wieczór kupuje się z powrotem. Wartości pochodzą z zakładek Dach i Wentylacja; zużycie to miara orientacyjna, nie audyt: ' + N.people + ' os. na ' + fmt(N.area, 0) + ' m², prąd 1 000 kWh plus 625 na osobę, ciepła woda 40 L na osobę dziennie podgrzana o 35 K (konwencja REH; przykład z wykładu podgrzewa o 45 K, o jedną trzecią więcej). Budynek zeroemisyjny nie spala paliw kopalnych na miejscu: pompa ciepła spełnia warunek, kocioł gazowy nie (UE 2024/1275). Zapotrzebowanie na ciepło, system i klasę energetyczną liczy krok <a href="#" onclick="caGo(\'materials\');return false">Buduj</a>.') }));
   }
-  tag('l06 l07');
+  tag('l06');
   /* the psychrometric chart */
   host.appendChild(section(SY('The climate on the psychrometric chart (Givoni; Manzano-Agugliaro et al., 2015)', 'O clima na carta psicrométrica (Givoni; Manzano-Agugliaro et al., 2015)', 'Klimat na wykresie psychrometrycznym (Givoni; Manzano-Agugliaro i in., 2015)'), 'L.02'));
   if (!D.G.M) {
