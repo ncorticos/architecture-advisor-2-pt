@@ -98,6 +98,9 @@ nav.tabs{border-bottom:1px solid var(--line); background:#fff}
 .step[aria-pressed="true"]{background:var(--ink); color:#fff; border-color:var(--ink)}
 .step[aria-pressed="true"] .n{background:#fff; color:var(--ink)}
 .subtabs{display:flex; gap:2px; flex:0 0 auto}
+@media screen{ .syg-off{display:none !important} }
+.subtabs .tab[data-syn]{white-space:normal; max-width:108px; line-height:1.2; text-align:center; font-size:12px; padding-left:6px; padding-right:6px}
+@media(min-width:900px){ .subtabs:has(.tab[data-syn]:not([hidden])){flex:1 1 0; min-width:320px; flex-wrap:wrap} }
 .tab.alias[aria-current="true"]{color:var(--ink); border-bottom-color:var(--ink); font-weight:600}
 /* the Estúdio's selection: a part picked in the view, named beside the cursor, with the page that edits it (see studioClick) */
 .pkchip{position:absolute; z-index:60; display:flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:5px 6px 5px 10px; box-shadow:0 6px 18px rgba(20,23,26,.16); font-size:12.5px; color:var(--ink2); max-width:min(92vw, 420px)}
@@ -35704,6 +35707,18 @@ function synDraft(D, X) {
   const j = a => [...new Set(a)].map(x => '• ' + x).join('\n');
   return { S:j(S), W:j(W), O:j(O), T:j(T), E:j(E) };
 }
+/** The Synthesis in sub-tabs, one per topic of the lectures, in their order (syllabus), then the SWOT(E). Every block is
+    built as before and marked with the sub-tabs it belongs to; the others are hidden on screen only (print keeps all). */
+const SYN_GROUPS = [['l02', ['Climate Analysis', 'Análise Climática', 'Analiza klimatu']], ['l03', ['Bioclimatic Architecture', 'Arquitetura Bioclimática', 'Architektura bioklimatyczna']],
+  ['l04', ['Passive Systems', 'Sistemas Passivos', 'Systemy pasywne']], ['l06', ['Active Systems & NZEB', 'Sistemas Ativos e NZEB', 'Systemy aktywne i NZEB']],
+  ['l07', ['Renewable Energy', 'Energias Renováveis', 'Energia odnawialna']], ['l08', ['Lighting', 'Iluminação', 'Oświetlenie']], ['l09', ['Acoustics', 'Acústica', 'Akustyka']],
+  ['l10', ['Comfort', 'Conforto', 'Komfort']], ['swot', ['SWOT(E)', 'SWOT(E)', 'SWOT(E)']]];
+const SYN_OF = { 'L.02':'l02', 'L.03':'l03', 'L.04':'l04', 'L.05':'l04', 'L.06':'l06', 'L.07':'l07', 'L.08':'l08', 'L.09':'l09', 'L.10':'l10' };
+function synShow() {
+  const g = STATE.synG || SYN_GROUPS[0][0];
+  document.querySelectorAll('#page-synthesis [data-syg]').forEach(n => n.classList.toggle('syg-off', n.dataset.syg.split(' ').indexOf(g) < 0));
+  document.querySelectorAll('.subtabs .tab[data-syn]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.syn === g)));
+}
 function buildSynthesis(host) {
   pageHead(host, 'Synthesis', '');
   const h = host.querySelector('.pagehead');
@@ -35714,23 +35729,33 @@ function buildSynthesis(host) {
   const X = synRead();
   if (!X) { host.appendChild(el('div', { class:'warn', text:SY('Choose an archetype first.', 'Escolha primeiro um arquétipo.', 'Najpierw wybierz archetyp.') })); return; }
   const D = synData(X), checks = synChecks(D);
+  let mark = host.children.length;
+  const tag = g => { [...host.children].slice(mark).forEach(n => { n.dataset.syg = g; }); mark = host.children.length; };
+  /* comfort (L.10) is shown, but does not count: not every student has had that lecture */
+  const scored = checks.filter(r => r[0] !== 'L.10');
   /* the lecture checks */
   host.appendChild(section(SY('What the lectures ask, read on your model', 'O que as aulas pedem, lido no seu modelo', 'Czego wymagają wykłady — odczyt na Twoim modelu'),
-    checks.filter(r => r[4] === true).length + ' / ' + checks.filter(r => r[4] != null).length + ' ✓', 'synthesis-checks',
+    scored.filter(r => r[4] === true).length + ' / ' + scored.filter(r => r[4] != null).length + ' ✓', 'synthesis-checks',
     () => checks.map(r => [r[0], r[1], r[2], r[4] == null ? '' : r[4] ? 'ok' : 'no'].map(c => '"' + String(c).replace(/<[^>]+>/g, '').replace(/"/g, '""') + '"').join(',')).join('\n')));
-  host.appendChild(dataTable([SY('Lecture', 'Aula', 'Wykład'), SY('Rule', 'Regra', 'Reguła'), SY('Your model', 'O seu modelo', 'Twój model'), ''], checks.map(r => r.slice(0, 4)), [0, 1]));
+  host.appendChild(dataTable([SY('Lecture', 'Aula', 'Wykład'), SY('Rule', 'Regra', 'Reguła'), SY('Your model', 'O seu modelo', 'Twój model'), ''], checks.map(r => r[0] === 'L.10' ? r.slice(0, 3).concat('<span class="pill">—</span>') : r.slice(0, 4)), [0, 1]));
+  { const lects = [...new Set(checks.map(r => SYN_OF[r[0]]))];
+    tag(lects.join(' '));
+    [...host.lastElementChild.querySelectorAll('tbody tr')].forEach((tr, i) => { tr.dataset.syg = SYN_OF[checks[i][0]]; }); }
   const occ = numCtl(SY('People in the house', 'Pessoas na casa', 'Osoby w domu'), 1, 20, 1, X.syn.occ, v => { X.syn.occ = v; host.innerHTML = ''; buildSynthesis(host); });
   host.appendChild(occ);
+  tag('l04 l06 l07');
   host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
     'Daylight factor after Littlefair (BRE): DF = T·A<sub>g</sub>·θ / (A·(1 − R²)), with T = 0.70, glass = 75 % of the window, θ = 65°, R = 0.5 and A every inside surface — one figure for the whole house; the rooms differ by their windows. The lux at 0.7 m is what your meter should read in Exercise 3 under a 10 000 lx overcast sky. Rain: 0.8 is the share a roof gives up (L.04).',
     'Fator de luz diurna segundo Littlefair (BRE): FLD = T·A<sub>v</sub>·θ / (A·(1 − R²)), com T = 0,70, vidro = 75 % da janela, θ = 65°, R = 0,5 e A todas as superfícies interiores — um só número para a casa; as divisões diferem pelas suas janelas. Os lux a 0,7 m são o que o luxímetro deve ler no 3.º exercício sob céu encoberto de 10 000 lx. Chuva: 0,8 é a parte que a cobertura entrega (Aula 04).',
     'Współczynnik światła dziennego wg Littlefaira (BRE): DF = T·A<sub>g</sub>·θ / (A·(1 − R²)), T = 0,70, szkło = 75 % okna, θ = 65°, R = 0,5, A — wszystkie powierzchnie wewnętrzne; jedna liczba dla całego domu. Luksy na 0,7 m to odczyt miernika przy zachmurzonym niebie 10 000 lx. Deszcz: 0,8 to część, którą oddaje dach.') }));
   /* daylight room by room */
   const RM = D.rooms || [];
+  tag('l08');
   host.appendChild(el('p', { class:'synlinks', style:'font-size:12px;line-height:1.5;margin:10px 0 2px;padding:8px 10px;border-left:3px solid var(--line,#ddd);background:rgba(0,0,0,.02)', html:SY(
     'The figures below are a first reading of the model. The glass, the frames and the envelope are chosen in the <a href="#" onclick="caGo(\'windows\');return false">Construct</a> step.',
     'Os valores abaixo são uma primeira leitura do modelo. O vidro, a caixilharia e a envolvente escolhem-se na etapa <a href="#" onclick="caGo(\'windows\');return false">Construir</a>.',
     'Poniższe wartości to pierwszy odczyt modelu. Szkło, ramy i przegrody dobiera się w kroku <a href="#" onclick="caGo(\'windows\');return false">Buduj</a>.') }));
+  tag('l08 l09');
   host.appendChild(section(SY('Daylight room by room — what your lux meter should read (BRE)', 'Luz natural divisão a divisão — o que o luxímetro deve ler (BRE)', 'Światło dzienne w każdym pomieszczeniu — co powinien pokazać luksomierz (BRE)'),
     'L.08 · ' + SY('Exercise 3', '3.º exercício', 'Ćwiczenie 3'), 'synthesis-daylight-rooms',
     () => RM.map(r => [r.name, r.fl, fmt(r.area, 1), fmt(r.glass, 2), fmt(r.avg, 2), r.aim == null ? '' : r.aim].concat(r.prof.map(p => p == null ? '' : Math.round(p * 100))).map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n')));
@@ -35747,6 +35772,7 @@ function buildSynthesis(host) {
       'Lux a 0,7 m ao longo da divisão a partir da parede da janela principal (a letra a seguir ao nome), pelo meio da divisão, sob céu encoberto de 10 000 lx — meça a estas distâncias no 3.º exercício e ponha as suas leituras ao lado; divida pelo céu que mediu para comparar. Ponto a ponto: a componente de céu por todas as janelas da divisão sob o céu encoberto CIE, mais a componente refletida (fluxo partido do BRE: C = 39, pavimento 0,3, teto e paredes 0,7), por vidro de T = 0,70 em 75 % do vão; sem obstrução exterior. FLD médio: a fórmula de Littlefair, como acima. Meta, BS 8206-2: cozinha 2 %, sala 1,5 %, quarto 1 %. Regra da profundidade para uma divisão iluminada por um só lado: L/W + L/H<sub>j</sub> ≤ 2/(1 − R<sub>b</sub>) = 4.',
       'Luksy na 0,7 m w głąb pomieszczenia od ściany z głównym oknem (litera po nazwie), przez środek pomieszczenia, przy zachmurzonym niebie 10 000 lx — zmierz w tych odległościach i porównaj. Punkt po punkcie: składowa nieba przez wszystkie okna pomieszczenia przy zachmurzonym niebie CIE plus składowa odbita (BRE: C = 39, podłoga 0,3, sufit i ściany 0,7), przez szkło T = 0,70 na 75 % otworu; bez przesłon zewnętrznych. Cel, BS 8206-2: kuchnia 2 %, pokój dzienny 1,5 %, sypialnia 1 %. Reguła głębokości dla pomieszczenia oświetlonego z jednej strony: L/W + L/H<sub>w</sub> ≤ 4.') }));
   }
+  tag('l08');
   /* thermal zones by hour of use */
   if (D.zn && D.zn.n) {
     const ZN = D.zn.rows, zl = z => VL({ en:SY_ZN[z.use].l[0], pt:SY_ZN[z.use].l[(typeof SY_PL !== 'undefined' && SY_PL) ? 2 : 1] });
@@ -35762,6 +35788,7 @@ function buildSynthesis(host) {
       'Opção 07 da aula 04, segundo Moita (2010, p. 44): as salas e a estufa a sul, onde está o sol durante o dia e ao fim da tarde; os quartos ao sol da manhã, longe da tarde de verão a poente; a cozinha, divisão de serviço, ao sol da manhã ou a norte; as divisões de serviço e tampão (entrada, escadas, arrumos, corte, casas de banho, sótão) a norte e contra o vento, entre o frio e o núcleo aquecido. Cada divisão é lida pelas paredes com vidro (ou pelas exteriores, se não tiver janela), cada parede pelo seu rumo, com a planta rodada como no Sítio; uma divisão sem parede exterior é a zona intermédia. Os setores são a leitura desta página, não uma regra.',
       'Opcja 07 z wykładu 04, za Moitą (2010, s. 44): pokoje dzienne i oranżeria na południe, gdzie słońce świeci przez dzień i wieczorem; sypialnie do porannego słońca, z dala od zachodniego letniego popołudnia; kuchnia, pomieszczenie gospodarcze, do porannego słońca lub na północ; pomieszczenia gospodarcze i buforowe (wejście, schody, schowki, obora, łazienki, strych) na północ i od wiatru, między zimnem a ogrzewanym rdzeniem. Pomieszczenie odczytuje się po ścianach z oknami (lub zewnętrznych, jeśli okien nie ma), każdą ścianę po jej kierunku, z rzutem obróconym jak w zakładce Działka; pomieszczenie bez ściany zewnętrznej to strefa pośrednia. Sektory to odczytanie wykładu przez tę stronę, nie przepis.') }));
   }
+  tag('l04');
   /* reverberation room by room */
   if (RM.length) {
     const RT = RM.filter(r => r.vol > 0);
@@ -35776,6 +35803,7 @@ function buildSynthesis(host) {
       'T<sub>60</sub> = 0,161 V / Σ α S (aula 09), a 500 Hz. α: face interior das paredes exteriores segundo a parede do arquétipo (reboco de cal 0,02, cantaria 0,03, alvenaria de pedra, xisto ou taipa 0,04, tabuado 0,10), divisórias rebocadas (tabuado numa casa de madeira), pavimento térreo 0,02, soalho 0,10, o telhado visto de baixo 0,10 (colmo 0,30), vidro 0,18, porta de madeira 0,08. Mobilada: cama, sofá, cortinas e tapete como 0,5 m² de absorção por m² de pavimento. A fala pede menos de 1,0 s (aula 09). No 3.º exercício, bata uma palma em cada divisão e escute a cauda: uma divisão vazia de pedra e cal soa durante segundos.',
       'T<sub>60</sub> = 0,161 V / Σ α S (wykład 09), przy 500 Hz. α: wewnętrzna strona ścian zewnętrznych według ściany archetypu (tynk wapienny 0,02, kamień ciosany 0,03, kamień łamany, łupek lub glina 0,04, deski 0,10), ścianki działowe tynkowane (deski w domu drewnianym), podłoga na gruncie 0,02, podłoga drewniana 0,10, dach widziany od spodu 0,10 (strzecha 0,30), szkło 0,18, drzwi drewniane 0,08. Umeblowany: łóżko, sofa, zasłony i dywan jako 0,5 m² chłonności na m² podłogi. Mowa wymaga poniżej 1,0 s (wykład 09). W ćwiczeniu 3 klaśnij raz w każdym pomieszczeniu i posłuchaj wybrzmienia.') }));
   }
+  tag('l09');
   /* the REH inertia class */
   if (D.it && D.it.Ap > 0) {
     const I = D.it;
@@ -35789,6 +35817,7 @@ function buildSynthesis(host) {
       'Despacho n.º 15793-K/2013: I<sub>t</sub> = Σ M<sub>si</sub> r S<sub>i</sub> / A<sub>p</sub> — fraca abaixo de 150 kg/m², média de 150 a 400, forte acima de 400. Sem isolamento, um elemento da envolvente ou uma parede de meação dá metade da sua massa (no máximo 150 kg/m²), um elemento interior a massa toda (no máximo 300). Massas: as paredes como estão no modelo; pavimento térreo de pedra, ladrilho ou terra 300 kg/m² (soalho 30); soalho entre pisos 40; divisórias de tabique 100 (tabuado 25), com a área lida das divisões; a cobertura vista de baixo: telha de canudo 70, telha marselha 45, lousa 60, lajes de pedra 150, tabuado 15, terra ou açoteia 300; o colmo, revestimento acima de 0,3 m²K/W, r = 0.',
       'Metoda portugalskiego REH (Despacho n.º 15793-K/2013), do nauki: I<sub>t</sub> = Σ M<sub>si</sub> r S<sub>i</sub> / A<sub>p</sub> — słaba poniżej 150 kg/m², średnia 150–400, silna powyżej 400. Bez izolacji element przegrody zewnętrznej lub ściana wspólna daje połowę swojej masy (najwyżej 150 kg/m²), element wewnętrzny całą (najwyżej 300). Masy: ściany jak w modelu; podłoga na gruncie z kamienia, płytek lub gliny 300 kg/m² (deski 30); strop drewniany 40; ścianki działowe tynkowane 100 (z desek 25), z powierzchnią z pomieszczeń; dach od spodu: dachówka 45–70, łupek 60, płyty kamienne 150, deski 15, ziemia 300; strzecha (opór ponad 0,3 m²K/W) r = 0.') }));
   }
+  tag('l03 l04');
   /* outdoor comfort, UTCI */
   if (D.ut) {
     const U = D.ut, MO = SY('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', 'jan fev mar abr mai jun jul ago set out nov dez', 'sty lut mar kwi maj cze lip sie wrz paź lis gru').split(' ');
@@ -35803,6 +35832,7 @@ function buildSynthesis(host) {
       'UTCI (Bröde et al., 2012), °C de ar equivalente, às 15 h solares no dia médio do mês — as alavancas da aula: a sombra corta a carga radiante, o vento arrefece no verão e gela no inverno. Ar: as normais com a amplitude diária do ERA5; humidade: a mínima diária média do ERA5; vento aberto 0,6 × a máxima diária média do ERA5 a 10 m, abrigado 0,5 m/s. T<sub>mrt</sub>: o ar mais o sol sobre um corpo de pé, ASHRAE 55 SolarCal (direta, difusa e refletida pelo chão a 0,25; à sombra sem direta e com meio céu); chão e paredes à temperatura do ar.',
       'UTCI (Bröde i in., 2012), °C powietrza równoważnego, o 15:00 czasu słonecznego w przeciętnym dniu miesiąca — dźwignie z wykładu: cień tnie obciążenie promieniowaniem, wiatr chłodzi latem i wychładza zimą. Powietrze: normy z dobową amplitudą ERA5; wilgotność: średnie dobowe minimum ERA5; wiatr na otwartej przestrzeni 0,6 × średnie dobowe maksimum ERA5 na 10 m, w osłonie 0,5 m/s. T<sub>mrt</sub>: powietrze plus słońce na stojącym ciele, ASHRAE 55 SolarCal; podłoże i ściany w temperaturze powietrza.') }));
   }
+  tag('l10');
   /* L.05: carry the heat away — wind tower, earth tube, evaporation */
   if (D.ax) {
     const A = D.ax, MO = SY('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', 'jan fev mar abr mai jun jul ago set out nov dez', 'sty lut mar kwi maj cze lip sie wrz paź lis gru').split(' '), R = [];
@@ -35823,6 +35853,7 @@ function buildSynthesis(host) {
       'Aula 05. A tarde mais quente é a média do mês mais quente mais metade da amplitude diária, à humidade definida para a água no Exterior. Torre de vento: de dia Q = 0,61 · A<sub>e</sub> · U · √0,9, U na boca pelo terreno, exposição e lei de potência do beirado, A<sub>e</sub> a sua secção em série com as janelas que abrem; de noite a chaminé, Q = 0,61 · A<sub>e</sub> · √(2gHΔT/T); com água, evaporação direta a 70 % do caminho até ao bolbo húmido. Tubo enterrado: o solo segundo Kusuda e Achenbach (1965), difusividade 0,043 m²/dia; o tubo por Dittus–Boelter; o ar sai a T<sub>g</sub> + (T<sub>in</sub> − T<sub>g</sub>)·e<sup>−hπDL/ṁc<sub>p</sub></sup>; na tabela, as médias mensais. Cones de terracota: 50 % do caminho até ao bolbo húmido, no ar de verão que entra por esse lado. Estimativas de aula, não um projeto.',
       'Wykład 05. Najgorętsze popołudnie to średnia najcieplejszego miesiąca plus połowa dobowej amplitudy, przy wilgotności ustawionej dla wody w zakładce Na zewnątrz. Wieża wiatrowa: w dzień Q = 0,61 · A<sub>e</sub> · U · √0,9, U u wlotu według terenu, ekspozycji i prawa potęgowego okapu, A<sub>e</sub> jej przekrój szeregowo z otwieranymi oknami; w nocy ciąg kominowy, Q = 0,61 · A<sub>e</sub> · √(2gHΔT/T); z wodą bezpośrednie parowanie do 70 % drogi do termometru mokrego. Wymiennik gruntowy: grunt według Kusudy i Achenbacha (1965), dyfuzyjność 0,043 m²/dobę; rura według Dittusa–Boeltera; powietrze wychodzi z T<sub>g</sub> + (T<sub>in</sub> − T<sub>g</sub>)·e<sup>−hπDL/ṁc<sub>p</sub></sup>; w tabeli średnie miesięczne. Stożki z terakoty: 50 % drogi do termometru mokrego, dla letniego powietrza wchodzącego tą stroną. Szacunki dydaktyczne, nie projekt.') }));
   }
+  tag('l04');
   /* the Polish strand: the six moves of the vernacular, and Warsaw */
   if (D.plmv) {
     host.appendChild(section(SY('Against the long winter: the six moves of the Polish vernacular', 'Contra o inverno longo: os seis movimentos do vernáculo polaco', 'Przeciw długiej zimie: sześć ruchów polskiej architektury ludowej'), 'L.03 · L.05', 'synthesis-pl-moves',
@@ -35835,6 +35866,7 @@ function buildSynthesis(host) {
       'Os seis movimentos como a aula 03 os lista (deccoria.pl, o museu ao ar livre de Sanok) e o programa de Varsóvia da aula 05; os que o modelo falha passam a estratégias no E do SWOT(E). Os limites de 45°, ×1,5, 15 % e 40 % são a leitura desta página, não uma regra. As cinco zonas climáticas polacas (PN-EN 12831, temperaturas de projeto de −16 a −24 °C) estão a ser revistas com os dados de 1991–2020 e não estão mapeadas aqui; o clima do próprio local está nas cartas psicrométrica e UTCI.',
       'Sześć ruchów według wykładu 03 (deccoria.pl, skansen w Sanoku) i program warszawski z wykładu 05; ruchy, których model nie spełnia, stają się strategiami w E analizy SWOT(E). Progi 45°, ×1,5, 15 % i 40 % to odczytanie wykładu przez tę stronę, nie przepis. Pięć polskich stref klimatycznych (PN-EN 12831, temperatury obliczeniowe od −16 do −24 °C) jest w trakcie aktualizacji na danych 1991–2020 i nie jest tu mapowanych; klimat samej lokalizacji pokazują wykres psychrometryczny i UTCI.') }));
   }
+  tag('l03 l04');
   /* the supply on the plot (L.06–L.07) */
   if (D.sup && D.sup.need) { const U = D.sup, N = U.need, ca = typeof CA_URL !== 'undefined' ? CA_URL : 'https://ncorticos.github.io/construction-advisor-pt/';
     host.appendChild(section(SY('Supply on the plot: what the roof and the wind give against what the house uses', 'Produção no lote: o que o telhado e o vento dão contra o que a casa usa', 'Produkcja na działce: co dają dach i wiatr wobec zużycia domu'), 'L.06 · L.07'));
@@ -35848,6 +35880,7 @@ function buildSynthesis(host) {
       'Aulas 06–07 pela ordem da Trias Energetica: reduzir (aulas 04–05), converter, distribuir e recuperar (aula 06), e só depois produzir o que falta (aula 07). O balanço nulo é de um ano: o excedente do meio-dia vai para a rede e a noite compra-se de volta. Os valores são os dos separadores Cobertura e Ventilação; o consumo é uma referência, não uma auditoria: ' + N.people + ' pessoas para ' + fmt(N.area, 0) + ' m², 1 000 kWh mais 625 por pessoa de eletricidade, e água quente de 40 L por pessoa e dia aquecida 35 K (a convenção do REH; o exemplo da aula aquece-a 45 K, mais um terço). Um edifício de emissões nulas não queima combustível fóssil no local: uma bomba de calor passa, uma caldeira a gás não (UE 2024/1275). A necessidade de aquecimento, o sistema e a classe do REH são da etapa <a href="#" onclick="caGo(\'materials\');return false">Construir</a>.',
       'Wykłady 06–07 w kolejności Trias Energetica: ograniczyć (wykłady 04–05), przetworzyć, dostarczyć i odzyskać (wykład 06), a potem wytworzyć resztę (wykład 07). Bilans zerowy liczy się w roku: nadwyżka z południa trafia do sieci, wieczór kupuje się z powrotem. Wartości pochodzą z zakładek Dach i Wentylacja; zużycie to miara orientacyjna, nie audyt: ' + N.people + ' os. na ' + fmt(N.area, 0) + ' m², prąd 1 000 kWh plus 625 na osobę, ciepła woda 40 L na osobę dziennie podgrzana o 35 K (konwencja REH; przykład z wykładu podgrzewa o 45 K, o jedną trzecią więcej). Budynek zeroemisyjny nie spala paliw kopalnych na miejscu: pompa ciepła spełnia warunek, kocioł gazowy nie (UE 2024/1275). Zapotrzebowanie na ciepło, system i klasę energetyczną liczy krok <a href="#" onclick="caGo(\'materials\');return false">Buduj</a>.') }));
   }
+  tag('l06 l07');
   /* the psychrometric chart */
   host.appendChild(section(SY('The climate on the psychrometric chart (Givoni; Manzano-Agugliaro et al., 2015)', 'O clima na carta psicrométrica (Givoni; Manzano-Agugliaro et al., 2015)', 'Klimat na wykresie psychrometrycznym (Givoni; Manzano-Agugliaro i in., 2015)'), 'L.02'));
   if (!D.G.M) {
@@ -35877,6 +35910,7 @@ function buildSynthesis(host) {
       'Cada célula é uma hora de um dia, a média de 2015–2024 (ERA5 a 2 m; vento a 10 m, Open-Meteo), sem o 29 de fevereiro. Leia o mapa pelo quando, não só pelo quanto: as horas do dia em que uma divisão aquece ou arrefece demais, quanto duram as estações amenas, se a noite arrefece o bastante para ventilar a casa (aula 05). As rosas dão a parte das horas de cada uma de 16 direções, empilhada por velocidade, na mesma escala para as quatro estações; o número ao centro é a calma (menos de 0,5 m/s). O vento é a 10 m em terreno aberto: junto às janelas de uma casa entre outras é cerca de metade.',
       'Każda komórka to jedna godzina jednego dnia, średnia z lat 2015–2024 (ERA5 na 2 m; wiatr na 10 m, Open-Meteo), bez 29 lutego. Czytaj mapę jako „kiedy”, nie tylko „ile”: godziny dnia, w których pokój jest za ciepły lub za zimny, jak długo trwają łagodne pory roku, czy noc chłodzi dość, by przewietrzyć dom (wykład 05). Róże podają udział godzin z każdego z 16 kierunków, warstwami wg prędkości, w jednej skali dla czterech pór roku; liczba w środku to cisza (poniżej 0,5 m/s). Wiatr na 10 m w otwartym terenie: przy oknach domu wśród innych to mniej więcej połowa.') }));
   }
+  tag('l02');
   /* adaptive comfort, month by month */
   const MN = SY('J F M A M J J A S O N D', 'J F M A M J J A S O N D', 'S L M K M C L S W P L G').split(' ');
   host.appendChild(section(SY('Adaptive comfort, month by month (EN 16798-1, category II)', 'Conforto adaptativo, mês a mês (EN 16798-1, categoria II)', 'Komfort adaptacyjny, miesiąc po miesiącu (EN 16798-1, kategoria II)'), 'L.10'));
@@ -35888,6 +35922,7 @@ function buildSynthesis(host) {
   host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', text:SY('Θc = 0.33·Θrm + 18.8 °C, from −4 to +3 K; the monthly mean stands for the running mean. Below 10 °C the model does not apply: the house is heated to a fixed set point. The warming is what sun, people and mass must add to the outdoor mean before any heater.',
     'Θc = 0,33·Θrm + 18,8 °C, de −4 a +3 K; a média mensal faz as vezes da média móvel. Abaixo de 10 °C o modelo não se aplica: a casa é aquecida a uma temperatura fixa. O aquecimento é o que o sol, as pessoas e a massa têm de juntar à média exterior antes de qualquer aquecedor.',
     'Θc = 0,33·Θrm + 18,8 °C, od −4 do +3 K; średnia miesięczna zastępuje średnią kroczącą. Poniżej 10 °C model nie obowiązuje. Ogrzanie to to, co słońce, ludzie i masa muszą dodać do średniej zewnętrznej, zanim włączy się grzejnik.') }));
+  tag('l10');
   /* the SWOT(E) board */
   const draft = synDraft(D, X);
   if (!X.syn.swot || !X.syn.edited) X.syn.swot = draft;   // the draft follows the study until the student writes in it
@@ -35910,6 +35945,11 @@ function buildSynthesis(host) {
   host.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', text:SY('S and W are the house as drawn, O and T the place and its climate; E (strategies) crosses them — what to keep, what to change, what to add. The board is kept with the study.',
     'S e W são a casa desenhada, O e T o lugar e o seu clima; E (estratégias) cruza-os — o que manter, o que mudar, o que acrescentar. O quadro fica guardado com o estudo.',
     'S i W to dom w rysunku, O i T miejsce i jego klimat; E (strategie) je łączy — co zachować, co zmienić, co dodać. Tablica zapisuje się ze studium.') }));
+  tag('swot');
+  /* a topic this study has nothing on yet says so */
+  SYN_GROUPS.forEach(([g]) => { if (![...host.querySelectorAll('[data-syg]')].some(n => n.dataset.syg.split(' ').indexOf(g) >= 0))
+    host.appendChild(el('p', { 'data-syg':g, style:'font-size:12.5px', text:SY('Nothing to read on your model for this topic yet.', 'Ainda nada a ler no seu modelo sobre este tema.', 'Na razie brak odczytów z Twojego modelu na ten temat.') })); });
+  synShow();
 }
 
 function continueToConstruction() {
@@ -37623,10 +37663,12 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
     subRow.appendChild(el('button', Object.assign({ class:'tab' + (it.alias ? ' alias' : ''), role:'tab', type:'button', 'data-step':st.key, 'data-page':it.page, title:tab.label,
       html:it.label ? VL(it.label) : tabShort(tab), onclick:() => activate(it.page, st.key) }, it.alias ? { 'aria-current':'false' } : { id:'tab-' + it.page, 'aria-selected':'false' })));
   }));
+  if (steps.some(st => st.key === 'synth')) SYN_GROUPS.forEach(([g, nm]) => subRow.appendChild(el('button', { class:'tab', role:'tab', type:'button', 'data-step':'synth', 'data-syn':g,
+    'aria-selected':'false', title:SY(...nm), text:SY(...nm), onclick:() => { STATE.synG = g; activate('synthesis', 'synth'); synShow(); window.scrollTo(0, 0); } })));
   /* the open step shows its pages; the page open is marked in it */
   const paintSteps = () => {
     stepRow.querySelectorAll('.step').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.step === STATE.step)));
-    subRow.querySelectorAll('.tab').forEach(b => { b.hidden = b.dataset.step !== STATE.step;
+    subRow.querySelectorAll('.tab').forEach(b => { b.hidden = b.dataset.step !== STATE.step || b.dataset.page === 'synthesis';   // its topics stand in for it
       if (b.classList.contains('alias')) b.setAttribute('aria-current', String(!b.hidden && b.dataset.page === STATE.tab)); });
   };
   /* save, export and continue sit in the header, always in view: the tab bar keeps only the tabs */
@@ -37681,6 +37723,7 @@ function mountApp(site, clim, keepTab, keepModel, keepScroll) {
       }
     });
     paintSteps();
+    if (key === 'synthesis') synShow();
     try { caRoute(key); } catch (err) { console.error(err); }
     CAM_SYNC.forEach(f => { try { f(); } catch (err) { /* a bar of a page since rebuilt */ } });
     requestAnimationFrame(() => { redrawVisiblePanels(); stickStages(); });
