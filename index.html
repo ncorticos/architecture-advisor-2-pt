@@ -35745,9 +35745,8 @@ function synAnchorOf(r) {
 function synFigNotes(g, D, checks, X) {
   const N = [], fromCheck = r => ({ a:synAnchorOf(r), t:r[0] + ' · ' + synShort(r[1]), v:String(r[2]).replace(/<[^>]+>/g, ''), ok:r[0] === 'L.10' ? null : r[4] });
   const pct = v => fmt(100 * (+v || 0), 0) + ' %';
-  const faces = () => { const M = roofModel(MASS, ROOF), seen = {}; M.pl.segs.forEach(sg => { if (!sg.step) seen[segFace(sg)] = 1; }); return ['S', 'E', 'N', 'W'].filter(f => seen[f]); };
-  const glassNotes = () => faces().forEach(f => { const o = OPEN && OPEN[f]; if (!o) return;
-    N.push({ a:'glass:' + f, t:SY('Facade', 'Fachada', 'Elewacja') + ' ' + sideLab(f), v:SY('glass', 'vidro', 'szkło') + ' ' + pct(o.wwr) + (o.ovD > 0 ? ' · ' + SY('overhang', 'pala', 'daszek') + ' ' + fmt(o.ovD, 1) + ' m' : ''), ok:null }); });
+  const glassNotes = () => { const G = synFaceGlass(X.vm); VM_FACES.forEach(f => { const o = G[f]; if (!o || !(o.wall > 0)) return;
+    N.push({ a:'glass:' + f, t:SY('Facade', 'Fachada', 'Elewacja') + ' ' + modelSideLab(f), v:SY('glass', 'vidro', 'szkło') + ' ' + fmt(100 * o.glass / o.wall, 0) + ' % · ' + o.n + ' ' + SY(o.n === 1 ? 'window' : 'windows', o.n === 1 ? 'janela' : 'janelas', o.n === 1 ? 'okno' : 'okna'), ok:null }); }); };
   if (g === 'swot') {
     checks.filter(r => r[4] === true || r[4] === false).filter(r => r[0] !== 'L.10').forEach(r => { const n = fromCheck(r);
       n.t = (r[4] ? 'S · ' : 'W · ') + n.t; N.push(n); });
@@ -35762,9 +35761,9 @@ function synFigNotes(g, D, checks, X) {
       v:SY('mean', 'média', 'średnia') + ' ' + fmt(tm.reduce((a, b) => a + b, 0) / 12, 1) + ' °C · ' + fmt(Math.min(...tm), 1) + ' → ' + fmt(Math.max(...tm), 1) + ' °C', ok:null });
     if (P > 0) N.push({ a:'roof', t:SY('Rain over the year', 'Chuva ao longo do ano', 'Opad w ciągu roku'), v:fmt(P, 0) + ' mm', ok:null });
     if (D.drSummer != null) N.push({ a:'wall', t:SY('Daily swing, three warmest months', 'Amplitude diária, três meses mais quentes', 'Amplituda dobowa, trzy najcieplejsze miesiące'), v:fmt(D.drSummer, 1) + ' K', ok:null });
-    N.push({ a:'face:S', t:SY('Main facade', 'Fachada principal', 'Elewacja frontowa'), v:sideLab('S'), ok:null });
+    N.push({ a:'face:S', t:SY('Main facade', 'Fachada principal', 'Elewacja frontowa'), v:modelSideLab('S'), ok:null });
   }
-  if (g === 'l03') N.push({ a:'face:S', t:SY('Main facade', 'Fachada principal', 'Elewacja frontowa'), v:sideLab('S'), ok:null });
+  if (g === 'l03') N.push({ a:'face:S', t:SY('Main facade', 'Fachada principal', 'Elewacja frontowa'), v:modelSideLab('S'), ok:null });
   if (g === 'l04') glassNotes();
   if (g === 'l06') {
     N.push({ a:'house', t:SY('People in the house', 'Pessoas na casa', 'Osoby w domu'), v:String(X.syn.occ), ok:null });
@@ -35776,114 +35775,115 @@ function synFigNotes(g, D, checks, X) {
   if (g === 'l08') glassNotes();
   return N.slice(0, 12);
 }
-/** The figure of one sub-tab, or null when there is nothing to note. */
+/** Each facade's wall and glass on the model drawn (rectangular bodies; a party wall is no facade), and its windows. */
+function synFaceGlass(vm) {
+  const out = {}; VM_FACES.forEach(f => { out[f] = { wall:0, glass:0, n:0 }; });
+  vmAllVols(vm).forEach(v => { if (v.kind !== 'rect' || v._r) return; const H = vmH(v);
+    VM_FACES.forEach(f => { if (v._party && v._party[f]) return; const o = out[f];
+      o.wall += (f === 'S' || f === 'N' ? v.L : v.D) * H;
+      (v.open[f] || []).filter(q => q.fl < v.fl && q.t === 'w').forEach(q => { o.glass += q.w * q.h; o.n++; }); }); });
+  return out;
+}
+/** The figure of one sub-tab, or null when there is nothing to note: the model as drawn in Draw (its own isometric),
+    on a disc of ground with the compass, and the notes beside it, each leader from its label to a point on the part. */
 function synFigure(g, D, checks, X) {
-  if (!MASS) return null;
+  const vm = X && X.vm; if (!vm || !vm.vols || !vm.vols.length) return null;
   const notes = synFigNotes(g, D, checks, X); if (!notes.length) return null;
-  const G = MASS, M = roofModel(G, ROOF), z0 = (() => { try { return raiseBottom(G); } catch (e) { return 0; } })();
-  const b = (G.rot - 180) * RAD, cb = Math.cos(b), sb = Math.sin(b), toW = (x, y) => [x * cb + y * sb, -x * sb + y * cb];
-  const nW = n => toW(n[0], n[1]);
-  /* the parts: walls with their outward normal, the roof pieces, and the rest the views draw */
-  const walls = M.walls.map(wl => { const sg = wl.sg, P = (u, z) => [sg.a[0] + (sg.b[0] - sg.a[0]) * u / sg.len, sg.a[1] + (sg.b[1] - sg.a[1]) * u / sg.len, z];
-    return { sg, f:segFace(sg), pts:[[0, z0], [sg.len, z0]].concat(wl.prof.slice().reverse()).map(q => P(q[0], q[1])), n:sg.n }; });
-  const roofs = M.pieces.map(pc => ({ pts:pc.poly.map(q => [q[0], q[1], M.zOf(pc.f, q[0], q[1])]) }));
-  let other = []; try { other = studioParts({}).filter(o => o.part.kind !== 'wall' && o.part.kind !== 'roof'); } catch (e) {}
-  const glass = []; M.pl.segs.forEach(sg => { let w = null; try { w = segWindow(sg, G); } catch (e) {} if (!w) return;
-    let R = []; try { R = unitRects(sg, w, G, Infinity); } catch (e) {}
-    const P = (u, z) => [sg.a[0] + (sg.b[0] - sg.a[0]) * u / sg.len + sg.n[0] * 0.03, sg.a[1] + (sg.b[1] - sg.a[1]) * u / sg.len + sg.n[1] * 0.03, z];
-    R.forEach(q => glass.push({ sg, f:segFace(sg), n:sg.n, pts:[P(q.a, q.v0), P(q.b, q.v0), P(q.b, q.v1), P(q.a, q.v1)] })); });
-  /* every point in the compass frame, x east, y north */
-  const W3 = q => { const w = toW(q[0], q[1]); return [w[0], w[1], q[2] || 0]; };
-  const all = walls.concat(roofs, other).reduce((a, o) => a.concat(o.pts.map(W3)), []);
-  if (!all.length) return null;
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, zt = 0;
-  all.forEach(q => { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); zt = Math.max(zt, q[2]); });
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, Rg = Math.max(8, 0.62 * Math.hypot(x1 - x0, y1 - y0) + 3);
-  /* the corner the camera stands at: the one that sees most of the facades the notes point at */
-  const want = notes.map(n => /^(glass|face):(.)$/.exec(n.a)).filter(Boolean).map(m => m[2]);
-  const seesFace = (az, f) => walls.some(w => w.f === f && (() => { const n = nW(w.n); return n[0] * Math.sin(az * RAD) + n[1] * Math.cos(az * RAD) > 0.05; })());
-  let az = 225, best = -1; [225, 135, 315, 45].forEach(a => { const s = want.filter(f => seesFace(a, f)).length; if (s > best) { best = s; az = a; } });
-  const vx = Math.sin(az * RAD), vy = Math.cos(az * RAD), el3 = 30 * RAD, se = Math.sin(el3), ce = Math.cos(el3);
-  /* the projection, in metres; fitted to the page below */
-  const pj = (x, y, z) => { x -= cx; y -= cy; return [x * -vy + y * vx, -((z || 0) * ce - (x * vx + y * vy) * se)]; };
-  const depth = (x, y, z) => -((x - cx) * vx + (y - cy) * vy) * ce - (z || 0) * se;   // larger: farther
-  const VW = 960, LW = 250, mid0 = LW + 20, mid1 = VW - LW - 20;
-  /* the extent of the drawing: the disc and the house */
-  const ext = []; for (let a = 0; a < 360; a += 10) ext.push(pj(cx + Rg * Math.sin(a * RAD), cy + Rg * Math.cos(a * RAD), 0));
-  all.forEach(q => ext.push(pj(q[0], q[1], q[2])));
-  const ex0 = Math.min(...ext.map(p => p[0])), ex1 = Math.max(...ext.map(p => p[0])), ey0 = Math.min(...ext.map(p => p[1])), ey1 = Math.max(...ext.map(p => p[1]));
+  const az0 = VM_AZ, el0 = VM_EL;
+  try { return synFigureAt(g, notes, vm); } finally { VM_AZ = az0; VM_EL = el0; vmSetView(); }
+}
+function synFigureAt(g, notes, vm) {
+  /* the turn that shows the facades the notes name: the student's own first, else the quarter turn that shows most */
+  const want = [...new Set(notes.map(n => /^(glass|face):(.)$/.exec(n.a)).filter(Boolean).map(m => m[2]))];
+  const NL = { S:[0, -1], N:[0, 1], E:[1, 0], W:[-1, 0] };
+  vmSetView();
+  const seen = (a, f) => { const r = a * RAD, n = NL[f], x = n[0] * Math.cos(r) - n[1] * Math.sin(r), y = n[0] * Math.sin(r) + n[1] * Math.cos(r); return x * VM_VIEW[0] + y * VM_VIEW[1] > 0.05; };
+  const score = a => want.filter(f => seen(a, f)).length;
+  let az = VM_AZ; [0, 90, 180, 270].forEach(a => { if (score(a) > score(az)) az = a; });
+  VM_AZ = az;
+  const F = vmFaces(vm), iso = vmIsoSVG(vm, 600), m = /viewBox="([^"]+)"/.exec(iso); if (!m) return null;
+  const vb = m[1].split(/\s+/).map(Number), inner = iso.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
+  /* the ground disc and compass, in the turned frame of the faces */
+  const bb = vmBBox(vm), cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2, Rg = 0.5 * Math.hypot(bb[2] - bb[0], bb[3] - bb[1]) + 4;
+  let gz = 0; try { gz = vmGroundAt(vm, cx, cy) || 0; } catch (e) {}
+  const tr = VM_AZ * RAD, turnDir = d => [d[0] * Math.cos(tr) - d[1] * Math.sin(tr), d[0] * Math.sin(tr) + d[1] * Math.cos(tr)];
+  const compass = k => { const a = (k + 180 - modelRot()) * RAD; return turnDir([Math.sin(a), Math.cos(a)]); };   // a compass bearing in the turned frame
+  const onGround = (d, r) => vmIso([cx + d[0] * r, cy + d[1] * r, gz]);
+  const disc = []; for (let a = 0; a < 360; a += 4) disc.push(onGround([Math.sin(a * RAD), Math.cos(a * RAD)], Rg));
+  /* the page: the drawing in the middle, the labels left and right */
+  const VW = 960, LW = 250, mid0 = LW + 30, mid1 = VW - LW - 30;
   const wrap = (t, n) => { const out = []; let line = ''; String(t).split(/\s+/).forEach(w => { if ((line + ' ' + w).trim().length > n && line) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); }); if (line) out.push(line); return out; };
-  const hOf = n => (wrap((n.ok == null ? '' : '✓ ') + n.t, 40).slice(0, 2).length + wrap(n.v, 44).slice(0, 2).length) * 13 + 10;
-  const lab = n => { const mark = n.ok === true ? '✓ ' : n.ok === false ? '✗ ' : ''; n.tl = wrap(mark + n.t, 40).slice(0, 2); n.vl = wrap(n.v, 44).slice(0, 2); n.h = (n.tl.length + n.vl.length) * 13 + 10; };
-  const tot = notes.reduce((a, n) => a + hOf(n), 0), H = Math.max(380, Math.ceil(tot / 2 + Math.max(...notes.map(hOf))) + 50);
-  const s = Math.min((mid1 - mid0) / (ex1 - ex0), (H - 40) / (ey1 - ey0));
-  const ox = (mid0 + mid1) / 2 - (ex0 + ex1) / 2 * s, oy = (H - (ey1 - ey0) * s) / 2 - ey0 * s;
-  const P2 = (x, y, z) => { const p = pj(x, y, z); return [ox + p[0] * s, oy + p[1] * s]; };
-  const PW = q => { const w = W3(q); return P2(w[0], w[1], w[2]); };
-  const path = pts => 'M' + pts.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L') + 'Z';
+  const lab = n => { const mk = n.ok === true ? '✓ ' : n.ok === false ? '✗ ' : ''; n.tl = wrap(mk + n.t, 40).slice(0, 2); n.vl = wrap(n.v, 44).slice(0, 2); n.h = (n.tl.length + n.vl.length) * 13 + 10; };
+  notes.forEach(lab);
+  const tot = notes.reduce((a, n) => a + n.h, 0), H = Math.max(400, Math.ceil(tot / 2 + Math.max(...notes.map(n => n.h))) + 50);
+  const ex0 = Math.min(vb[0], ...disc.map(p => p[0])), ex1 = Math.max(vb[0] + vb[2], ...disc.map(p => p[0])), ey0 = Math.min(vb[1], ...disc.map(p => p[1])), ey1 = Math.max(vb[1] + vb[3], ...disc.map(p => p[1]));
+  const s = Math.min((mid1 - mid0) / (ex1 - ex0), (H - 50) / (ey1 - ey0));
+  const ox = (mid0 + mid1) / 2 - (ex0 + ex1) / 2 * s, oy = (H - 20 - (ey1 - ey0) * s) / 2 - ey0 * s;
+  const X2 = p => [ox + p[0] * s, oy + p[1] * s], f1 = v => v.toFixed(1);
   const svg = [];
-  /* the ground disc, its north */
-  const disc = []; for (let a = 0; a <= 360; a += 4) disc.push(P2(cx + Rg * Math.sin(a * RAD), cy + Rg * Math.cos(a * RAD), 0));
-  svg.push('<path d="' + path(disc) + '" fill="#EEF0EA" stroke="#C9CEC4" stroke-width="1"/>');
-  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([k, a]) => { const p = P2(cx + Rg * 1.07 * Math.sin(a * RAD), cy + Rg * 1.07 * Math.cos(a * RAD), 0);
-    svg.push('<text x="' + p[0].toFixed(1) + '" y="' + (p[1] + 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="' + (k === 'N' ? 700 : 400) + '" fill="' + (k === 'N' ? '#111' : '#888') + '">' + (k === 'N' ? 'N' : SY(k, k === 'W' ? 'O' : k, { S:'S', E:'E', W:'W' }[k])) + '</text>'); });
-  { const a = P2(cx, cy + Rg * 0.72, 0), c = P2(cx, cy + Rg * 0.95, 0); svg.push('<line x1="' + a[0].toFixed(1) + '" y1="' + a[1].toFixed(1) + '" x2="' + c[0].toFixed(1) + '" y2="' + c[1].toFixed(1) + '" stroke="#111" stroke-width="1.6" marker-end="url(#synArr' + g + ')"/>'); }
-  /* the faces, back to front; walls and glass culled when they turn away */
-  const light = [-0.45, -0.6, 0.66], shade = (n, base) => { const k = 0.72 + 0.28 * Math.max(0, n[0] * light[0] + n[1] * light[1] + n[2] * light[2]); return 'rgb(' + base.map(c => Math.round(c * k)).join(',') + ')'; };
-  const F = [], dOf = pts => pts.reduce((a, q) => a + depth(q[0], q[1], q[2]), 0) / pts.length;
-  walls.forEach(w => { const n = nW(w.n); if (n[0] * vx + n[1] * vy <= 0) return; const P = w.pts.map(W3); F.push({ d:dOf(P), P, fill:shade([n[0], n[1], 0], [236, 230, 218]), st:'#7A7368' }); });
-  glass.forEach(q => { const n = nW(q.n); if (n[0] * vx + n[1] * vy <= 0) return; const P = q.pts.map(W3); F.push({ d:dOf(P) - 0.05, P, fill:SYN_FIG_GLASS, st:'#3E6E92' }); });
-  roofs.forEach(r => { const P = r.pts.map(W3); let n = newell3(P) || [0, 0, 1]; if (n[2] < 0) n = n.map(v => -v); F.push({ d:dOf(P) - 0.2, P, fill:shade(n, [196, 120, 92]), st:'#7A4A38' }); });
-  other.forEach(o => { const P = o.pts.map(W3), n = newell3(P) || [0, 0, 1]; F.push({ d:dOf(P), P, fill:o.part.kind === 'body' ? shade(n[2] < 0 ? n.map(v => -v) : n, [226, 222, 214]) : shade(n[2] < 0 ? n.map(v => -v) : n, [205, 205, 200]), st:'#80786E' }); });
-  F.sort((a, c) => c.d - a.d).forEach(f => svg.push('<path d="' + path(f.P.map(q => P2(q[0], q[1], q[2]))) + '" fill="' + f.fill + '" stroke="' + f.st + '" stroke-width="0.8" stroke-linejoin="round"/>'));
-  /* the anchors */
-  const H0 = M.H0 || 3, vis = w => { const n = nW(w.n); return n[0] * vx + n[1] * vy > 0; };
-  const cen = P => P.reduce((a, q) => [a[0] + q[0] / P.length, a[1] + q[1] / P.length, a[2] + q[2] / P.length], [0, 0, 0]);
-  const longest = L => L.slice().sort((a, c) => (vis(c) - vis(a)) || (c.sg.len - a.sg.len))[0];
+  svg.push('<path d="M' + disc.map(p => X2(p).map(f1).join(' ')).join('L') + 'Z" fill="#EEF0EA" stroke="#C9CEC4"/>');
+  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([k, a]) => { const p = X2(onGround(compass(a), Rg * 1.09));
+    svg.push('<text x="' + f1(p[0]) + '" y="' + f1(p[1] + 4) + '" text-anchor="middle" font-size="12" font-weight="' + (k === 'N' ? 700 : 400) + '" fill="' + (k === 'N' ? '#111' : '#888') + '">' + (k === 'N' ? 'N' : SY(k, k === 'W' ? 'O' : k, k)) + '</text>'); });
+  { const a = X2(onGround(compass(0), Rg * 0.7)), b = X2(onGround(compass(0), Rg * 0.97));
+    svg.push('<line x1="' + f1(a[0]) + '" y1="' + f1(a[1]) + '" x2="' + f1(b[0]) + '" y2="' + f1(b[1]) + '" stroke="#111" stroke-width="1.6" marker-end="url(#synArr' + g + ')"/>'); }
+  /* the model, exactly as Draw draws it */
+  const tl0 = X2([vb[0], vb[1]]);
+  svg.push('<svg x="' + f1(tl0[0]) + '" y="' + f1(tl0[1]) + '" width="' + f1(vb[2] * s) + '" height="' + f1(vb[3] * s) + '" viewBox="' + m[1] + '" overflow="visible">' + inner + '</svg>');
+  /* the anchors: a point on a face that is drawn (the culled list), the student's own house first in a row */
+  const own = F.filter(q => !q.rr), pool = own.length ? own : F;
+  const area2 = q => { const P = q.P.map(vmIso); let a = 0; P.forEach((p, i) => { const r = P[(i + 1) % P.length]; a += p[0] * r[1] - r[0] * p[1]; }); return Math.abs(a) / 2; };
+  const biggest = L => L.slice().sort((a, b) => area2(b) - area2(a))[0];
+  const ctr = q => { const P = q.P.map(vmIso); return P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0]); };
+  const wallOf = q => q.wall || (q.host && q.host.wall);
+  /* a facade turned away is named on the ground beyond it, a little off its axis so as not to sit on the north arrow */
+  const rim = f => { const n = NL[f], k = 0.26, d = turnDir([n[0] * Math.cos(k) - n[1] * Math.sin(k), n[0] * Math.sin(k) + n[1] * Math.cos(k)]); return onGround(d, Rg * 0.86); };
   const anchor = a => {
-    let m;
-    if (a === 'roof') { const r = roofs.slice().sort((p, q) => dOf(p.pts.map(W3)) - dOf(q.pts.map(W3)))[0]; if (r) { const c = cen(r.pts.map(W3)); return P2(c[0], c[1], c[2]); } }
-    /* a facade turned away from the camera is named on the ground beyond it, at the disc's edge */
-    const rim = w => { const n = nW(w.n), c = cen(w.pts.map(W3)), d = Rg * 0.9; return P2(cx + n[0] * d, cy + n[1] * d, 0); };
-    if ((m = /^glass:(.)$/.exec(a))) { const L = glass.filter(q => q.f === m[1] && vis(q)); if (L.length) { const c = cen(L[0].pts.map(W3)); return P2(c[0], c[1], c[2]); } a = 'face:' + m[1]; }
-    if (a === 'glass') { const q = glass.filter(vis)[0]; if (q) { const c = cen(q.pts.map(W3)); return P2(c[0], c[1], c[2]); } a = 'wall'; }
-    if ((m = /^face:(.)$/.exec(a))) { const ws = walls.filter(w => w.f === m[1]), w = longest(ws); if (w) { if (!vis(w)) return rim(w); const c = cen(w.pts.map(W3)); return P2(c[0], c[1], z0 + H0 * 0.35); } a = 'wall'; }
-    if (a === 'wall') { const w = longest(walls); if (w) { const c = cen(w.pts.map(W3)); return P2(c[0], c[1], z0 + H0 * 0.3); } }
-    if (a === 'ground') return P2(cx + vx * Rg * 0.72 + vy * Rg * 0.3, cy + vy * Rg * 0.72 - vx * Rg * 0.3, 0);   // the ground before the house, on the camera's side
-    return P2(cx, cy, zt * 0.45);
+    let mm, q;
+    if (a === 'roof' && (q = biggest(pool.filter(q => q.roof && !q.fascia)))) return ctr(q);
+    if ((mm = /^glass:(.)$/.exec(a))) { if ((q = biggest(pool.filter(q => q.open === 'w' && wallOf(q) === mm[1])))) return ctr(q); a = 'face:' + mm[1]; }
+    if (a === 'glass' && (q = biggest(pool.filter(q => q.open === 'w')))) return ctr(q);
+    if ((mm = /^face:(.)$/.exec(a))) { q = biggest(pool.filter(q => q.wall === mm[1])); return q ? ctr(q) : rim(mm[1]); }
+    if ((a === 'wall' || a === 'glass') && (q = biggest(pool.filter(q => q.wall)))) return ctr(q);
+    if (a === 'ground') { const d = [VM_VIEW[0], VM_VIEW[1]], l = Math.hypot(d[0], d[1]) || 1, r = 0.5 * Math.hypot(bb[2] - bb[0], bb[3] - bb[1]) + 1.6;
+      return vmIso([cx + d[0] / l * r + d[1] / l * 1.5, cy + d[1] / l * r - d[0] / l * 1.5, gz]); }
+    const W = pool.filter(q => q.wall); if (W.length) { const c = W.map(ctr); return [c.reduce((a, p) => a + p[0], 0) / c.length, c.reduce((a, p) => a + p[1], 0) / c.length]; }
+    return vmIso([cx, cy, gz + 2]);
   };
-  /* the labels: left and right of the drawing, by where their anchor falls, in its order down the page */
-  const L = notes.map(n => Object.assign({}, n, { p:anchor(n.a) })); L.forEach(lab);
-  /* notes on the same point stand a little apart along it */
+  const L = notes.map(n => Object.assign({}, n, { p:X2(anchor(n.a)) }));
+  /* notes on one point stand a little apart */
   L.forEach(n => { n.p0 = n.p.slice(); });
-  L.forEach((n, i) => { const k = L.slice(0, i).filter(o => Math.hypot(o.p0[0] - n.p[0], o.p0[1] - n.p[1]) < 8).length; if (k) n.p = [n.p[0] + 13 * k, n.p[1] + 6 * k]; });
-  const base = svg.slice(), colOf = n => n.ok === true ? SYN_FIG_OK : n.ok === false ? SYN_FIG_NO : SYN_FIG_RD;
-  const midX = (mid0 + mid1) / 2, left = [], right = [];
+  L.forEach((n, i) => { const k = L.slice(0, i).filter(o => Math.hypot(o.p0[0] - n.p0[0], o.p0[1] - n.p0[1]) < 8).length; n.k = k; if (k) n.p = [n.p[0] + 12 * k, n.p[1] + 7 * k]; });
+  const colOf = n => n.ok === true ? SYN_FIG_OK : n.ok === false ? SYN_FIG_NO : SYN_FIG_RD;
+  const base = svg.slice();
+  /* the labels, left and right by where their point falls, in its order down the page; each leader starts at its label */
+  const left = [], right = [];
   { let acc = 0; L.slice().sort((a, c) => a.p[0] - c.p[0]).forEach(n => { (acc + n.h / 2 <= tot / 2 ? left : right).push(n); acc += n.h; }); }
   const place = (col, side) => {
     col.sort((a, c) => a.p[1] - c.p[1]);
     let y = 12; col.forEach(n => { n.y = Math.max(y, n.p[1] - 10); y = n.y + n.h; });
     let lim = H - 26; col.slice().reverse().forEach(n => { if (n.y + n.h > lim) n.y = lim - n.h; lim = n.y; });
     col.forEach(n => {
-      const col2 = n.ok === true ? SYN_FIG_OK : n.ok === false ? SYN_FIG_NO : SYN_FIG_RD;
-      const tx = side < 0 ? 12 : VW - LW + 4, ex = side < 0 ? LW + 8 : VW - LW - 4, ty = n.y;
-      n.tl.forEach((l, i) => svg.push('<text x="' + tx + '" y="' + (ty + 11 + i * 13) + '" font-size="11.5" font-weight="600" fill="' + col2 + '">' + synEsc(l) + '</text>'));
-      n.vl.forEach((l, i) => svg.push('<text x="' + tx + '" y="' + (ty + 11 + (n.tl.length + i) * 13) + '" font-size="11" fill="#333">' + synEsc(l) + '</text>'));
-      const ly = ty + 7;
-      svg.push('<polyline points="' + ex + ',' + ly + ' ' + (ex - side * 16) + ',' + ly + ' ' + n.p[0].toFixed(1) + ',' + n.p[1].toFixed(1) + '" fill="none" stroke="' + col2 + '" stroke-width="1" opacity="0.85"/>');
-      svg.push('<circle cx="' + n.p[0].toFixed(1) + '" cy="' + n.p[1].toFixed(1) + '" r="3.6" fill="' + col2 + '" stroke="#fff" stroke-width="1.2"/>');
+      const c = colOf(n), tx = side < 0 ? LW : VW - LW, anc = side < 0 ? 'end' : 'start', lx = side < 0 ? LW + 5 : VW - LW - 5, ly = n.y + 7;
+      n.tl.forEach((l, i) => svg.push('<text x="' + tx + '" y="' + (n.y + 11 + i * 13) + '" text-anchor="' + anc + '" font-size="11.5" font-weight="600" fill="' + c + '">' + synEsc(l) + '</text>'));
+      n.vl.forEach((l, i) => svg.push('<text x="' + tx + '" y="' + (n.y + 11 + (n.tl.length + i) * 13) + '" text-anchor="' + anc + '" font-size="11" fill="#333">' + synEsc(l) + '</text>'));
+      const ex = lx - side * 18;
+      svg.push('<polyline points="' + lx + ',' + ly + ' ' + ex + ',' + ly + ' ' + f1(n.p[0]) + ',' + f1(n.p[1]) + '" fill="none" stroke="' + c + '" stroke-width="1.1"/>');
+      svg.push('<circle cx="' + lx + '" cy="' + ly + '" r="2" fill="' + c + '"/>');
+      svg.push('<circle cx="' + f1(n.p[0]) + '" cy="' + f1(n.p[1]) + '" r="4" fill="' + c + '" stroke="#fff" stroke-width="1.4"/>');
     });
   };
   place(left, -1); place(right, 1);
-  /* on a narrow screen: the model alone, its points numbered, and the notes listed under it */
-  const dots = L.map((n, i) => '<circle cx="' + n.p[0].toFixed(1) + '" cy="' + n.p[1].toFixed(1) + '" r="11" fill="' + colOf(n) + '" stroke="#fff" stroke-width="2"/><text x="' + n.p[0].toFixed(1) + '" y="' + (n.p[1] + 4.5).toFixed(1) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">' + (i + 1) + '</text>').join('');
+  /* on a narrow screen: the model alone, its points numbered, the notes listed under it */
+  const dp = n => [n.p0[0] + 22 * (n.k || 0), n.p0[1] + 9 * (n.k || 0)];
+  const dots = L.map((n, i) => '<circle cx="' + f1(dp(n)[0]) + '" cy="' + f1(dp(n)[1]) + '" r="11" fill="' + colOf(n) + '" stroke="#fff" stroke-width="2"/><text x="' + f1(dp(n)[0]) + '" y="' + f1(dp(n)[1] + 4.5) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">' + (i + 1) + '</text>').join('');
   const list = '<ol style="margin:0;padding:4px 12px 8px 30px;font-size:13px;line-height:1.4">' + L.map(n => '<li style="margin:3px 0"><b style="color:' + colOf(n) + '">' + synEsc((n.ok === true ? '✓ ' : n.ok === false ? '✗ ' : '') + n.t) + '</b><br>' + synEsc(n.v) + '</li>').join('') + '</ol>';
+  const mk = id => '<defs><marker id="' + id + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#111"/></marker></defs>';
   const box = el('div', { class:'synfig' });
   box.style.cssText = 'margin:4px 0 16px;border:1px solid var(--line,#e2e2e2);border-radius:8px;background:#fff;overflow:hidden';
-  box.innerHTML = '<svg class="synfig-w" viewBox="0 0 ' + VW + ' ' + H + '" width="100%" role="img" aria-label="' + synEsc(SY('Your model, with the notes of this tab', 'O seu modelo, com as notas deste separador', 'Twój model z uwagami tej zakładki')) + '" style="display:block;font-family:inherit">' +
-    '<defs><marker id="synArr' + g + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#111"/></marker></defs>' + svg.join('') + '</svg>' +
-    '<svg class="synfig-n" viewBox="' + (mid0 - 30) + ' 0 ' + (mid1 - mid0 + 60) + ' ' + H + '" width="100%" style="display:none"><defs><marker id="synArrN' + g + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#111"/></marker></defs>' + base.join('').replace('url(#synArr' + g + ')', 'url(#synArrN' + g + ')') + dots + '</svg>' + '<div class="synfig-n" style="display:none">' + list + '</div>' +
-    '<div style="font-size:11.5px;color:var(--muted);padding:2px 12px 8px">' + synEsc(SY('Your model as drawn, seen from the', 'O seu modelo como o desenhou, visto de', 'Twój model, widok od strony') + ' ' + COMPASS8[Math.round(az / 45) % 8]) + ' · <span style="color:' + SYN_FIG_OK + '">✓ ' + synEsc(SY('meets the rule', 'cumpre a regra', 'spełnia regułę')) + '</span> · <span style="color:' + SYN_FIG_NO + '">✗ ' + synEsc(SY('misses it', 'falha', 'nie spełnia')) + '</span> · <span style="color:' + SYN_FIG_RD + '">' + synEsc(SY('grey: a reading', 'cinzento: uma leitura', 'szary: odczyt')) + '</span></div>';
+  box.innerHTML = '<svg class="synfig-w" viewBox="0 0 ' + VW + ' ' + H + '" width="100%" role="img" aria-label="' + synEsc(SY('Your model, with the notes of this tab', 'O seu modelo, com as notas deste separador', 'Twój model z uwagami tej zakładki')) + '" style="display:block;font-family:inherit">' + mk('synArr' + g) + svg.join('') + '</svg>' +
+    '<svg class="synfig-n" viewBox="' + (mid0 - 30) + ' 0 ' + (mid1 - mid0 + 60) + ' ' + H + '" width="100%" style="display:none">' + mk('synArrN' + g) + base.join('').replace('url(#synArr' + g + ')', 'url(#synArrN' + g + ')') + dots + '</svg>' +
+    '<div class="synfig-n" style="display:none">' + list + '</div>' +
+    '<div style="font-size:11.5px;color:var(--muted);padding:2px 12px 8px">' + synEsc(SY('Your model as drawn in Draw', 'O seu modelo como o desenhou em Desenhar', 'Twój model narysowany w Rysuj')) + ' · <span style="color:' + SYN_FIG_OK + '">✓ ' + synEsc(SY('meets the rule', 'cumpre a regra', 'spełnia regułę')) + '</span> · <span style="color:' + SYN_FIG_NO + '">✗ ' + synEsc(SY('misses it', 'falha', 'nie spełnia')) + '</span> · <span style="color:' + SYN_FIG_RD + '">' + synEsc(SY('grey: a reading', 'cinzento: uma leitura', 'szary: odczyt')) + '</span></div>';
   return box;
 }
 function buildSynthesis(host) {
