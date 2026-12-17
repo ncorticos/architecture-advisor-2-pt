@@ -26132,8 +26132,8 @@ const STEP_DEFS = [
     items:[{ page:'modeller', label:{ en:'Model', pt:'Modelo' } }, { page:'site', popular:true }, { page:'roof' }, { page:'openings' }, { page:'ventilation', label:{ en:'Outdoors', pt:'Exterior' } }, { page:'visualization' }] },
   { key:'build', label:{ en:'Construct', pt:'Construir' }, tip:{ en:'Build the house: materials, suppliers, roofs, floors, walls, windows, solar protection and indoor air, with the budget', pt:'Construir a casa: materiais, fornecedores, coberturas, pavimentos, paredes, vãos, proteções solares e ar interior, com o orçamento' },
     items:[{ page:'ca-materials', label:{ en:'Materials', pt:'Materiais' } }, { page:'ca-suppliers', label:{ en:'Suppliers', pt:'Fornecedores' } }, { page:'ca-roofs', label:{ en:'Roofs', pt:'Coberturas' } }, { page:'ca-floors', label:{ en:'Floors', pt:'Pavimentos' } }, { page:'ca-wallsext', label:{ en:'Outer walls', pt:'Paredes ext.' } }, { page:'ca-wallsint', label:{ en:'Inner walls', pt:'Paredes int.' } }, { page:'ca-windows', label:{ en:'Windows', pt:'Vãos' } }, { page:'ca-shading', label:{ en:'Shading', pt:'Proteções' } }, { page:'ca-iaq', label:{ en:'Indoor air', pt:'Ar interior' } }] },
-  { key:'analyse', label:{ en:'Analyse', pt:'Analisar' }, tip:{ en:'The analyses on the model: microclimate, wind, radiation, temperature, light and noise', pt:'As análises sobre o modelo: microclima, vento, radiação, temperatura, luz e ruído' },
-    items:[{ page:'microclimate', label:{ en:'Microclimate', pt:'Microclima' } }, { page:'ventilation', alias:true, label:{ en:'Wind', pt:'Vento' } }, { page:'sunrad' }, { page:'outtemp' }, { page:'daylight' }, { page:'noise' }] },
+  { key:'analyse', label:{ en:'Analyse', pt:'Analisar' }, tip:{ en:'The analyses on the model: context, wind, radiation, temperature, light and noise', pt:'As análises sobre o modelo: contexto, vento, radiação, temperatura, luz e ruído' },
+    items:[{ page:'microclimate', label:{ en:'Context', pt:'Contexto' } }, { page:'ventilation', alias:true, label:{ en:'Wind', pt:'Vento' } }, { page:'sunrad' }, { page:'outtemp' }, { page:'daylight' }, { page:'noise' }] },
   { key:'synth', label:{ en:'Synthesis', pt:'Síntese' }, tip:{ en:'The lectures read on your model, and the SWOT(E) board', pt:'As aulas lidas no seu modelo e o quadro SWOT(E)' }, items:[{ page:'synthesis' }] }
 ];
 /* --- Construct: the Construction Advisor inside this app (v2.1). Its pages are the Construct step, between Draw and
@@ -26218,7 +26218,7 @@ function tabsFor(S) {
     { key:'archetype', label:'Archetype', build:buildArchetype },
     { key:'modeller', label:'Draw the model', build:buildModeller },
     { key:'environment', label:'Environmental', build:popular('environment', buildEnvironment) },
-    { key:'microclimate', label:'Microclimate', build:buildMicroclimate },
+    { key:'microclimate', label:'Context', build:buildMicroclimate },
     { key:'site', label:'Plan and massing', build:popular('site', buildSite) },
     { key:'roof', label:'Roof and covering', build:popular('roof', buildRoof) },
     { key:'openings', label:'Openings', build:popular('openings', buildOpenings) },
@@ -33851,25 +33851,80 @@ function mcHeat(Hr) {
   return { per, n:per.length, avg, pHw:per.length ? per.filter(r => r.hw > 0).length / per.length : NaN, pHwdi:per.length ? per.filter(r => r.hwdi > 0).length / per.length : NaN,
     pCold:per.length ? per.filter(r => r.cold > 0).length / per.length : NaN, max:Math.max(...per.map(r => r.max)), min:Math.min(...per.map(r => r.min)), longest:Math.max(0, ...per.map(r => r.longest)) };
 }
+/** What stands within a walk of the plot (OpenStreetMap, 500 m): culture, schools, health, public services, shops and
+    markets, food and drink, offices, sport and play; the stops of buses, trams, trains and the metro; the cycleways and
+    the paths for walking. Kept for the session. */
+const MC_AM = {}, MC_SHOW = { lc:true, svc:true, mov:true };
+const MC_CAT = {
+  cult:{ c:'#7C3AED', g:'C', n:['Culture', 'Cultura', 'Kultura'] }, edu:{ c:'#EA580C', g:'E', n:['Schools', 'Escolas', 'Szkoły'] },
+  health:{ c:'#DC2626', g:'+', n:['Health', 'Saúde', 'Zdrowie'] }, pub:{ c:'#1E3A8A', g:'P', n:['Public services', 'Serviços públicos', 'Usługi publiczne'] },
+  shop:{ c:'#DB2777', g:'S', n:['Shops and markets', 'Comércio e mercados', 'Sklepy i targi'] }, food:{ c:'#92400E', g:'R', n:['Food and drink', 'Restauração', 'Gastronomia'] },
+  off:{ c:'#475569', g:'O', n:['Offices', 'Escritórios', 'Biura'] }, sport:{ c:'#15803D', g:'D', n:['Sport and play', 'Desporto e recreio', 'Sport i rekreacja'] },
+  stop:{ c:'#0369A1', g:'T', n:['Transport stops', 'Paragens de transporte', 'Przystanki'] } };
+function mcCat(tg) {
+  const a = tg.amenity, sh = tg.shop, of = tg.office, le = tg.leisure, rw = tg.railway, hw = tg.highway, pt = tg.public_transport;
+  if (hw === 'bus_stop' || pt === 'platform' || pt === 'station' || /^(station|halt|tram_stop|subway_entrance)$/.test(rw || '')) return 'stop';
+  if (/^(theatre|cinema|arts_centre|library|concert_hall)$/.test(a || '') || tg.tourism === 'museum' || tg.tourism === 'gallery') return 'cult';
+  if (/^(school|kindergarten|university|college|childcare)$/.test(a || '')) return 'edu';
+  if (/^(hospital|clinic|doctors|dentist|pharmacy)$/.test(a || '')) return 'health';
+  if (/^(townhall|police|fire_station|post_office|courthouse|community_centre|social_facility)$/.test(a || '') || of === 'government') return 'pub';
+  if (sh || a === 'marketplace') return 'shop';
+  if (/^(restaurant|cafe|bar|pub|fast_food)$/.test(a || '')) return 'food';
+  if (of) return 'off';
+  if (/^(sports_centre|playground|fitness_centre|swimming_pool|stadium)$/.test(le || '')) return 'sport';
+  return null;
+}
+function mcAmen(lat, lon) {
+  const key = lat.toFixed(4) + ',' + lon.toFixed(4); if (MC_AM[key]) return MC_AM[key];
+  const a = '(around:' + MC_R + ',' + lat.toFixed(6) + ',' + lon.toFixed(6) + ')';
+  const q = '[out:json][timeout:30];(nwr["amenity"~"^(theatre|cinema|arts_centre|library|concert_hall|school|kindergarten|university|college|childcare|hospital|clinic|doctors|dentist|pharmacy|townhall|police|fire_station|post_office|courthouse|community_centre|social_facility|marketplace|restaurant|cafe|bar|pub|fast_food)$"]' + a + ';'
+    + 'nwr["shop"]' + a + ';nwr["office"]' + a + ';nwr["tourism"~"^(museum|gallery)$"]' + a + ';nwr["leisure"~"^(sports_centre|playground|fitness_centre|swimming_pool|stadium)$"]' + a + ';'
+    + 'node["highway"="bus_stop"]' + a + ';node["public_transport"="platform"]' + a + ';nwr["railway"~"^(station|halt|tram_stop|subway_entrance)$"]' + a + ';);out center qt;'
+    + 'way["highway"~"^(cycleway|footway|pedestrian|path|steps|living_street)$"]' + a + ';out geom qt;';
+  const kx = 111320 * Math.cos(lat * RAD), ky = 111320, rec = MC_AM[key] = { pending:true, pois:[], paths:[] };
+  const ask = k => overpass(q).catch(e => k < 2 ? new Promise(r => setTimeout(r, k ? 60000 : 15000)).then(() => ask(k + 1)) : Promise.reject(e));
+  ask(0).then(js => {
+    (js.elements || []).forEach(e => { const tg = e.tags || {};
+      if (e.type === 'way' && Array.isArray(e.geometry) && /^(cycleway|footway|pedestrian|path|steps|living_street)$/.test(tg.highway || '')) {
+        const cyc = tg.highway === 'cycleway' || tg.bicycle === 'designated', P = e.geometry.filter(Boolean).map(o => [(o.lon - lon) * kx, (o.lat - lat) * ky]);
+        if (P.length >= 2) rec.paths.push({ k:cyc ? 'cycle' : 'foot', P }); return; }
+      const k = mcCat(tg), c = e.center || (isFinite(e.lat) ? e : null); if (!k || !c) return;
+      const m = k === 'stop' ? (tg.railway === 'subway_entrance' || tg.subway === 'yes' ? 'M' : tg.railway === 'tram_stop' || tg.tram === 'yes' ? 'T' : /station|halt/.test(tg.railway || '') || tg.train === 'yes' ? 'R' : 'B') : null;
+      const x = (c.lon - lon) * kx, y = (c.lat - lat) * ky;
+      /* a stop is often drawn twice (the pole and the platform): one within 25 m of the same kind is the same stop */
+      if (k === 'stop' && rec.pois.some(p => p.k === 'stop' && p.m === m && Math.hypot(p.x - x, p.y - y) < 25)) return;
+      rec.pois.push({ k, m, x, y, n:String(tg.name || '').slice(0, 40) }); });
+    rec.pending = false; }).catch(() => { rec.pending = false; rec.failed = true; delete MC_AM[key]; })
+    .then(() => { (rec.wait || []).forEach(f => { try { f(); } catch (e) {} }); rec.wait = []; });
+  return rec;
+}
 function buildMicroclimate(host) {
   const S = STATE.site; if (!S) { host.appendChild(el('p', { text:t('Define the site first — go to the Site tab.') })); return; }
   const lat = +S.lat, lon = +S.lon, pos = ENV.plot || { lat, lon }, cl = Math.cos(lat * RAD), px = (pos.lon - lon) * 111320 * cl, py = (pos.lat - lat) * 111320;
-  pageHead(host, SY('Microclimate', 'Microclima', 'Mikroklimat'), SY('The site as the air near the ground meets it: what is built round it, the water and the green that cool it, the ground that holds or drains the night’s cold air, the calm that lets all of it show — and the heat waves and cold spells of the last ten years here. The sun is on Radiation, the wind on Wind.',
-    'O sítio como o ar junto ao chão o encontra: o que está construído à volta, a água e o verde que o arrefecem, o terreno que retém ou escoa o ar frio da noite, a calmaria que deixa tudo isso aparecer — e as ondas de calor e de frio dos últimos dez anos aqui. O sol está em Radiação, o vento em Vento.',
-    'Miejsce takie, jakim spotyka je powietrze przy gruncie: co jest zbudowane wokół, woda i zieleń, które je chłodzą, teren, który zatrzymuje lub odprowadza nocne zimne powietrze, cisza, która pozwala to wszystko zobaczyć — oraz fale upałów i mrozów ostatnich dziesięciu lat. Słońce jest w Promieniowaniu, wiatr w Wietrze.'));
+  pageHead(host, SY('Context', 'Contexto', 'Kontekst'), SY('The site round the plot: the services and the transport within a walk, and the site as the air near the ground meets it: what is built round it, the water and the green that cool it, the ground that holds or drains the night’s cold air, the calm that lets all of it show — and the heat waves and cold spells of the last ten years here. The sun is on Radiation, the wind on Wind.',
+    'O sítio à volta do lote: os serviços e os transportes a uma caminhada, e o sítio como o ar junto ao chão o encontra: o que está construído à volta, a água e o verde que o arrefecem, o terreno que retém ou escoa o ar frio da noite, a calmaria que deixa tudo isso aparecer — e as ondas de calor e de frio dos últimos dez anos aqui. O sol está em Radiação, o vento em Vento.',
+    'Otoczenie działki: usługi i transport w zasięgu spaceru oraz miejsce takie, jakim spotyka je powietrze przy gruncie: co jest zbudowane wokół, woda i zieleń, które je chłodzą, teren, który zatrzymuje lub odprowadza nocne zimne powietrze, cisza, która pozwala to wszystko zobaczyć — oraz fale upałów i mrozów ostatnich dziesięciu lat. Słońce jest w Promieniowaniu, wiatr w Wietrze.'));
   const root = host.appendChild(el('div', { class:'mc', style:'display:grid;grid-template-columns:minmax(300px,560px) minmax(300px,1fr);gap:18px;align-items:start' }));
   const left = root.appendChild(el('div')), right = root.appendChild(el('div'));
+  const sw = left.appendChild(el('div', { style:'display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 6px;font-size:12px' }));
+  [['lc', SY('Land cover', 'Ocupação do solo', 'Pokrycie terenu')], ['svc', SY('Services', 'Serviços e equipamentos', 'Usługi')], ['mov', SY('Transport and paths', 'Transportes e percursos', 'Transport i ścieżki')]].forEach(([k, l]) => {
+    const lb = sw.appendChild(el('label', { style:'display:inline-flex;align-items:center;gap:5px;cursor:pointer' })), cb = lb.appendChild(el('input', { type:'checkbox' })); cb.checked = MC_SHOW[k]; cb.addEventListener('change', () => { MC_SHOW[k] = cb.checked; draw(); }); lb.appendChild(el('span', { text:l })); });
   const W = 560, cv = left.appendChild(el('canvas', { style:'width:100%;max-width:' + W + 'px;aspect-ratio:1;border:1px solid var(--line,#e3e6e2);border-radius:6px;background:#F4F2EC' }));
   const legend = left.appendChild(el('div', { style:'font-size:11.5px;line-height:1.7;color:var(--muted,#7b838b);margin:6px 0 0' }));
   const tbl = right.appendChild(el('div'));
   const heatBox = host.appendChild(el('div', { style:'margin:22px 0 0' }));
   const refs = host.appendChild(el('details', { style:'margin:16px 0 0;font-size:12px' }));
   const WG = { o:null };
-  placeWaterGreen(lat, lon).then(o => { WG.o = o; }, () => { WG.o = { failed:true }; }).then(() => { if (root.isConnected) draw(); });
+  const readWG = k => placeWaterGreen(lat, lon).then(o => { WG.o = o; }, () => { WG.o = { failed:true }; if (k < 2) setTimeout(() => { if (root.isConnected) { WG.o = null; readWG(k + 1); draw(); } }, k ? 60000 : 20000); }).then(() => { if (root.isConnected) draw(); });
+  readWG(0);
+  const AM = mcAmen(lat, lon); if (AM.pending) (AM.wait = AM.wait || []).push(() => { if (root.isConnected) draw(); });
   const LC = mcLandCover(lat, lon); if (LC.pending) (LC.wait = LC.wait || []).push(() => { if (root.isConnected) draw(); });
   const TER = cdTerrain(S, () => { if (root.isConnected) draw(); });
-  const Hr = synHours(S);
-  if (Hr.pending) { const iv = setInterval(() => { if (!root.isConnected) return clearInterval(iv); if (!Hr.pending) { clearInterval(iv); draw(); drawHeat(); } }, 1000); }
+  let Hr = synHours(S), hrTries = 0;
+  const waitHr = () => { const iv = setInterval(() => { if (!root.isConnected) return clearInterval(iv); if (!Hr.pending) { clearInterval(iv); draw(); drawHeat(); if (Hr.failed && hrTries < 2) setTimeout(rereadHr, hrTries ? 60000 : 20000); } }, 1000); };
+  /* Open-Meteo refuses when busy: the ten years asked again, after 20 s and after a minute, or at the student's word */
+  const rereadHr = () => { if (!root.isConnected || !Hr.failed) return; hrTries++; delete SY_HOURS[(+S.lat).toFixed(2) + ',' + (+S.lon).toFixed(2)]; Hr = synHours(S); drawHeat(); waitHr(); };
+  if (Hr.pending || Hr.failed) { if (Hr.failed) rereadHr(); else waitHr(); }
   if (ENV.nb) { wantNeighbours(pos, () => { if (root.isConnected) draw(); }); if (NB.status === 'loading') { const iv = setInterval(() => { if (!root.isConnected || NB.status !== 'loading') { clearInterval(iv); if (root.isConnected) draw(); } }, 800); } }
   /* the buildings in metres from the site, and those round the plot as the dome and the Synthesis read them */
   const nbs = () => (ENV.nb ? NB.list : []).map(b => { const P = b.ll.map(q => [(q[1] - lon) * 111320 * cl, (q[0] - lat) * 111320]); let a = 0; P.forEach((q, i) => { const r = P[(i + 1) % P.length]; a += q[0] * r[1] - r[0] * q[1]; });
@@ -33892,12 +33947,23 @@ function buildMicroclimate(host) {
     const path = (P, close) => { ctx.beginPath(); P.forEach((q, i) => { const p = P2(q); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }); if (close) ctx.closePath(); };
     ctx.fillStyle = '#F4F2EC'; ctx.fillRect(0, 0, W, W);
     ctx.save(); ctx.beginPath(); ctx.arc(W / 2, W / 2, MC_R * s, 0, 6.2832); ctx.clip(); ctx.fillStyle = '#FBFAF6'; ctx.fill();
-    const order = ['farm', 'res', 'paved', 'ind', 'bare', 'green']; order.forEach(k => (LC.list || []).filter(f => f.k === k).forEach(f => { path(f.P, true); ctx.fillStyle = COL[k]; ctx.fill(); }));
+    const order = ['farm', 'res', 'paved', 'ind', 'bare', 'green']; if (MC_SHOW.lc) order.forEach(k => (LC.list || []).filter(f => f.k === k).forEach(f => { path(f.P, true); ctx.fillStyle = COL[k]; ctx.fill(); }));
     const wg = WG.o && !WG.o.failed ? WG.o : null;
-    if (wg) { wg.green.forEach(f => { path(f.pts, !f.line); if (f.line) { ctx.strokeStyle = COL.wood; ctx.lineWidth = 2; ctx.stroke(); } else { ctx.fillStyle = COL.wood; ctx.fill(); } });
+    if (wg && MC_SHOW.lc) { wg.green.forEach(f => { path(f.pts, !f.line); if (f.line) { ctx.strokeStyle = COL.wood; ctx.lineWidth = 2; ctx.stroke(); } else { ctx.fillStyle = COL.wood; ctx.fill(); } });
       wg.water.forEach(f => { path(f.pts, !f.line); if (f.line) { ctx.strokeStyle = '#5DA2D3'; ctx.lineWidth = 3; ctx.stroke(); } else { ctx.fillStyle = COL.water; ctx.fill(); } }); }
     (LC.coast || []).forEach(P => { path(P, false); ctx.strokeStyle = '#3B82C4'; ctx.lineWidth = 3.5; ctx.stroke(); });
-    const B = nbs(); B.forEach(b => { path(b.P, true); ctx.fillStyle = COL.bld; ctx.fill(); });
+    const B = nbs(); B.forEach(b => { path(b.P, true); ctx.fillStyle = MC_SHOW.svc ? '#8A929C' : COL.bld; ctx.fill(); });
+    /* the paths for walking dotted, the cycleways in green */
+    if (MC_SHOW.mov) { ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      (AM.paths || []).filter(p => p.k === 'foot').forEach(p => { path(p.P, false); ctx.save(); ctx.setLineDash([1.5, 3]); ctx.strokeStyle = '#6B5B45'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.restore(); });
+      (AM.paths || []).filter(p => p.k === 'cycle').forEach(p => { path(p.P, false); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4.5; ctx.stroke(); ctx.strokeStyle = '#059669'; ctx.lineWidth = 2.6; ctx.stroke(); }); }
+    const pin = (p, cat) => { const q = P2([p.x + 0, p.y + 0].map((v, i) => v)), C = MC_CAT[cat];
+      if (cat === 'stop') { ctx.fillStyle = C.c; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(q[0] - 6.5, q[1] - 6.5, 13, 13, 3); else ctx.rect(q[0] - 6.5, q[1] - 6.5, 13, 13); ctx.fill(); ctx.stroke(); }
+      else { ctx.fillStyle = C.c; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(q[0], q[1], cat === 'food' || cat === 'shop' || cat === 'off' ? 4.6 : 6.2, 0, 6.2832); ctx.fill(); ctx.stroke(); }
+      if (cat !== 'food' && cat !== 'shop' && cat !== 'off') { ctx.fillStyle = '#fff'; ctx.font = '700 8.5px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(cat === 'stop' ? p.m : C.g, q[0], q[1] + 0.5); ctx.textBaseline = 'alphabetic'; } };
+    const am = (AM.pois || []).map(p => ({ ...p, x:p.x + px * 0, y:p.y }));
+    if (MC_SHOW.svc) ['off', 'food', 'shop', 'sport', 'pub', 'health', 'edu', 'cult'].forEach(k => am.filter(p => p.k === k).forEach(p => pin(p, k)));
+    if (MC_SHOW.mov) am.filter(p => p.k === 'stop').forEach(p => pin(p, 'stop'));
     ctx.restore();
     /* the rings: 100 m, the Local Climate Zone's; 250 m and 500 m, the cool reach of a park or of water */
     [[100, 'LCZ'], [250, '250 m'], [500, '500 m']].forEach(([r, l]) => { ctx.save(); ctx.setLineDash(r === 100 ? [] : [6, 5]); ctx.strokeStyle = r === 100 ? '#B45309' : 'rgba(40,50,60,.55)'; ctx.lineWidth = r === 100 ? 1.6 : 1;
@@ -33910,6 +33976,9 @@ function buildMicroclimate(host) {
     legend.innerHTML = [['water', SY('water', 'água', 'woda')], ['wood', SY('woods, scrub', 'mata, matos', 'las, zarośla')], ['green', SY('parks, grass, cemeteries', 'parques, relva, cemitérios', 'parki, trawniki, cmentarze')], ['farm', SY('farmland, orchards', 'cultivo, pomares', 'pola, sady')],
       ['res', SY('residential land', 'solo residencial', 'zabudowa mieszkaniowa')], ['paved', SY('commerce, car parks', 'comércio, parques de estacionamento', 'handel, parkingi')], ['ind', SY('industry, railway', 'indústria, ferrovia', 'przemysł, kolej')], ['bld', SY('buildings (to 170 m)', 'edifícios (até 170 m)', 'budynki (do 170 m)')]]
       .map(([k, l]) => '<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="display:inline-block;width:11px;height:11px;border-radius:2px;background:' + COL[k] + '"></i>' + l + '</span>').join('')
+      + '<br>' + Object.keys(MC_CAT).map(k => '<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;border-radius:' + (k === 'stop' ? '3px' : '50%') + ';background:' + MC_CAT[k].c + ';color:#fff;font:700 8px ' + SANS + ';font-style:normal">' + (k === 'stop' ? 'B' : /food|shop|off/.test(k) ? '' : MC_CAT[k].g) + '</i>' + MC_CAT[k].n[+SY('0', '1', '2')] + '</span>').join('')
+      + '<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="display:inline-block;width:16px;height:3px;background:#059669"></i>' + SY('cycleway', 'ciclovia', 'droga rowerowa') + '</span><span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="display:inline-block;width:16px;border-top:2px dotted #6B5B45"></i>' + SY('path for walking', 'percurso pedonal', 'ciąg pieszy') + '</span>'
+      + '<br>' + SY('Stops: B bus, T tram, R train, M metro.', 'Paragens: B autocarro, T elétrico, R comboio, M metro.', 'Przystanki: B autobus, T tramwaj, R pociąg, M metro.') + (AM.pending ? ' ' + SY('reading the services…', 'a ler os serviços…', 'wczytywanie usług…') : AM.failed ? ' ' + SY('the services could not be read — the public servers are busy', 'não foi possível ler os serviços — os servidores públicos estão ocupados', 'nie udało się odczytać usług — serwery są zajęte') : '')
       + '<br>' + (LC.pending || !WG.o ? SY('reading the land cover…', 'a ler a ocupação do solo…', 'wczytywanie pokrycia terenu…') : LC.failed ? SY('the land cover could not be read — the public servers are busy', 'não foi possível ler a ocupação do solo — os servidores públicos estão ocupados', 'nie udało się odczytać pokrycia terenu — serwery są zajęte') : '')
       + (!ENV.nb ? ' ' + SY('Buildings are off: turn the neighbours on in Place.', 'Os edifícios estão desligados: ligue os vizinhos em Lugar.', 'Budynki są wyłączone: włącz sąsiadów w Miejscu.') : NB.status === 'loading' ? ' ' + SY('reading the buildings…', 'a ler os edifícios…', 'wczytywanie budynków…') : '');
     table(B);
@@ -33926,7 +33995,7 @@ function buildMicroclimate(host) {
     const segD = (p, q) => { const ax = p[0] - px, ay = p[1] - py, dx = q[0] - p[0], dy = q[1] - p[1], L = dx * dx + dy * dy, u = L ? clamp(-(ax * dx + ay * dy) / L, 0, 1) : 0; return Math.hypot(ax + u * dx, ay + u * dy); };
     let dC = Infinity; (LC.coast || []).forEach(P => { for (let i = 1; i < P.length; i++) dC = Math.min(dC, segD(P[i - 1], P[i])); }); dC = dC <= 1500 ? dC : null;
     const dW = wg ? wg.dW : null, wNear = (dW != null && dW <= 300 && s500.water > 0.03) || (dC != null && dC <= 1000);
-    row(SY('Water', 'Água', 'Woda'), (dC != null ? SY('the sea at', 'o mar a', 'morze w odl.') + ' ' + fmt(dC, 0) + ' m<br>' : '') + (wg ? (dW == null ? SY('no lake or river within 1.5 km', 'sem lago nem rio a menos de 1,5 km', 'brak jeziora ani rzeki w promieniu 1,5 km') : fmt(dW, 0) + ' m · ' + pc(s500.water) + ' ' + SY('of 500 m', 'dos 500 m', 'z 500 m')) : '…'),
+    row(SY('Water', 'Água', 'Woda'), (dC != null ? SY('the sea at', 'o mar a', 'morze w odl.') + ' ' + fmt(dC, 0) + ' m<br>' : '') + (WG.o && WG.o.failed ? SY('could not be read — asked again', 'não foi possível ler — pedido de novo', 'nie udało się odczytać — ponawiam') : wg ? (dW == null ? SY('no lake or river within 1.5 km', 'sem lago nem rio a menos de 1,5 km', 'brak jeziora ani rzeki w promieniu 1,5 km') : fmt(dW, 0) + ' m · ' + pc(s500.water) + ' ' + SY('of 500 m', 'dos 500 m', 'z 500 m')) : '…'),
       wNear ? SY('Open water within ~300 m: summer afternoons about 1–2 K cooler, nights milder, the air more humid (Völker et al., 2013). A sea or a lake also turns the wind (breezes): by day from the water, by night towards it.', 'Água aberta a menos de ~300 m: tardes de verão cerca de 1–2 K mais frescas, noites mais amenas, ar mais húmido (Völker et al., 2013). Um mar ou lago também vira o vento (brisas).', 'Otwarta woda w zasięgu ~300 m: letnie popołudnia o ok. 1–2 K chłodniejsze, łagodniejsze noce, wilgotniejsze powietrze (Völker i in., 2013). Morze lub jezioro zmienia też wiatr (bryzy).')
         : SY('Too far or too small to change the plot’s air; a fountain or a pond on the plot works only within a few metres.', 'Demasiado longe ou pequena para mudar o ar do lote; uma fonte ou um tanque no lote só atua a poucos metros.', 'Zbyt daleko lub za mała, by zmienić powietrze działki; fontanna lub staw działa tylko w promieniu kilku metrów.'), wNear ? 'cool' : '');
     const gr = s250.wood + s250.green, gNear = gr >= 0.3 || (wg && wg.dG != null && wg.dG <= 100);
@@ -33945,13 +34014,25 @@ function buildMicroclimate(host) {
       calm == null ? '' : calm > 0.25 ? SY('Many calm hours: the heat island, the cold pools and the cool of water and parks all show at their strongest; air pollution lingers.', 'Muitas horas calmas: a ilha de calor, os lagos de ar frio e o fresco da água e dos parques aparecem com toda a força; a poluição demora.', 'Wiele godzin ciszy: wyspa ciepła, zastoiska zimna i chłód wody i parków działają najsilniej; zanieczyszczenia zalegają.') : SY('A windy site: the wind mixes the air and evens out the local differences; shelter matters more than shade.', 'Um sítio ventoso: o vento mistura o ar e esbate as diferenças locais; o abrigo conta mais do que a sombra.', 'Miejsce wietrzne: wiatr miesza powietrze i wyrównuje lokalne różnice; osłona liczy się bardziej niż cień.'), '');
     tbl.innerHTML = '<div class="gh">' + SY('The plot’s microclimate', 'O microclima do lote', 'Mikroklimat działki') + '</div><table style="width:100%;border-collapse:collapse;border-top:1px solid var(--line,#e3e6e2)">' + rows.join('').replace(/<tr>/g, '<tr style="border-bottom:1px solid var(--line,#e3e6e2)">') + '</table>'
       + '<p style="font-size:11.5px;color:var(--muted,#7b838b);margin:6px 0 0">' + SY('Typical magnitudes from the literature, to read the site by; a measurement or a simulation (ENVI-met) gives the plot’s own.', 'Ordens de grandeza típicas da literatura, para ler o sítio; uma medição ou uma simulação (ENVI-met) dá os valores do próprio lote.', 'Typowe wielkości z literatury do odczytania miejsca; pomiar lub symulacja (ENVI-met) da wartości samej działki.') + '</p>';
+    /* what is within a walk: each kind's count within 250 m and 500 m and the nearest, at 80 m a minute; the share of the
+       kinds within 500 m (about six minutes) reads the plot against the 15-minute city (Moreno et al., 2021) */
+    if (!AM.pending && !AM.failed) { const ds = p => Math.hypot(p.x - px, p.y - py), wk = d => Math.max(1, Math.round(d * 1.25 / 80)), RR = [];
+      const kinds = Object.keys(MC_CAT); let got = 0;
+      kinds.forEach(k => { const L = (AM.pois || []).filter(p => p.k === k).map(ds).sort((a, b) => a - b), n250 = L.filter(d => d <= 250).length, n500 = L.filter(d => d <= 500).length; if (n500) got++;
+        RR.push('<tr style="border-bottom:1px solid var(--line,#e3e6e2)"><td style="padding:5px 8px 5px 0"><i style="display:inline-block;width:10px;height:10px;border-radius:' + (k === 'stop' ? '2px' : '50%') + ';background:' + MC_CAT[k].c + ';margin-right:6px"></i>' + MC_CAT[k].n[+SY('0', '1', '2')] + '</td><td style="padding:5px 8px;text-align:right;font-family:' + MONO + ';font-size:11.5px">' + n250 + '</td><td style="padding:5px 8px;text-align:right;font-family:' + MONO + ';font-size:11.5px">' + n500 + '</td><td style="padding:5px 0;text-align:right;font-family:' + MONO + ';font-size:11.5px;white-space:nowrap">' + (L.length ? fmt(L[0], 0) + ' m · ' + wk(L[0]) + ' min' : '—') + '</td></tr>'); });
+      const len = k => (AM.paths || []).filter(p => p.k === k).reduce((a, p) => { let s = 0; for (let i = 1; i < p.P.length; i++) { const m = [(p.P[i][0] + p.P[i - 1][0]) / 2 - px, (p.P[i][1] + p.P[i - 1][1]) / 2 - py]; if (Math.hypot(m[0], m[1]) <= 500) s += Math.hypot(p.P[i][0] - p.P[i - 1][0], p.P[i][1] - p.P[i - 1][1]); } return a + s; }, 0);
+      tbl.insertAdjacentHTML('beforeend', '<div class="gh" style="margin-top:16px">' + SY('Within a walk', 'A uma caminhada', 'W zasięgu spaceru') + ' · ' + got + ' / ' + kinds.length + ' ' + SY('kinds within 500 m', 'tipos a menos de 500 m', 'rodzajów w 500 m') + '</div>'
+        + '<table style="width:100%;border-collapse:collapse;font-size:12.5px;border-top:1px solid var(--line,#e3e6e2)"><tr style="color:var(--muted,#7b838b);font-size:11px"><td></td><td style="text-align:right;padding:4px 8px">250 m</td><td style="text-align:right;padding:4px 8px">500 m</td><td style="text-align:right;padding:4px 0">' + SY('nearest, on foot', 'mais perto, a pé', 'najbliżej, pieszo') + '</td></tr>' + RR.join('') + '</table>'
+        + '<p style="font-size:11.5px;color:var(--muted,#7b838b);margin:6px 0 0">' + SY('Cycleways', 'Ciclovias', 'Drogi rowerowe') + ' ' + fmt(len('cycle') / 1000, 2) + ' km · ' + SY('paths for walking', 'percursos pedonais', 'ciągi piesze') + ' ' + fmt(len('foot') / 1000, 2) + ' km ' + SY('within 500 m', 'a menos de 500 m', 'w promieniu 500 m') + '. '
+        + SY('Distances straight, walked at 80 m a minute with a quarter more for the streets’ turns. What OpenStreetMap has mapped: a shop or a stop it lacks is not counted. The more kinds within a short walk, the less the car — and the more the plot is worth (Moreno et al., 2021).', 'Distâncias em linha reta, a pé a 80 m por minuto com mais um quarto pelas voltas das ruas. O que o OpenStreetMap tem cartografado: uma loja ou paragem que lhe falte não conta. Quantos mais tipos a uma curta caminhada, menos carro — e mais vale o lote (Moreno et al., 2021).', 'Odległości w linii prostej, pieszo 80 m na minutę plus jedna czwarta na zakręty ulic. To, co jest w OpenStreetMap: brakujący sklep lub przystanek nie jest liczony. Im więcej rodzajów w krótkim spacerze, tym mniej samochodu — i tym więcej warta działka (Moreno i in., 2021).') + '</p>'); }
     MC_LAST.uhi = Z.uhi; drawHeat();
   }
   const MC_LAST = { uhi:0 };
   function drawHeat() {
     heatBox.innerHTML = ''; heatBox.appendChild(el('div', { class:'gh', text:SY('Heat waves and cold spells here, 2015–2024', 'Ondas de calor e de frio aqui, 2015–2024', 'Fale upałów i mrozów tutaj, 2015–2024') }));
     if (Hr.pending) { heatBox.appendChild(el('p', { text:SY('loading ten years of hours (ERA5)…', 'a carregar dez anos de horas (ERA5)…', 'wczytywanie dziesięciu lat godzin (ERA5)…') })); return; }
-    if (Hr.failed || !Hr.n) { heatBox.appendChild(el('p', { text:SY('The ten years could not be read — Open-Meteo is busy; try again later.', 'Não foi possível ler os dez anos — o Open-Meteo está ocupado; tente mais tarde.', 'Nie udało się odczytać dziesięciu lat — Open-Meteo jest zajęty; spróbuj później.') })); return; }
+    if (Hr.failed || !Hr.n) { heatBox.appendChild(el('p', { text:SY('The ten years could not be read — Open-Meteo is busy. They are asked again by themselves; or ask now:', 'Não foi possível ler os dez anos — o Open-Meteo está ocupado. Voltam a ser pedidos sozinhos; ou peça agora:', 'Nie udało się odczytać dziesięciu lat — Open-Meteo jest zajęty. Zapytanie ponowi się samo; albo zapytaj teraz:') }));
+      heatBox.appendChild(el('button', { type:'button', class:'btn', text:SY('Read again', 'Ler de novo', 'Odczytaj ponownie'), onclick:() => { hrTries = 0; rereadHr(); } })); return; }
     const H = Hr._mc || (Hr._mc = mcHeat(Hr)); if (!H.n) return;
     const u = MC_LAST.uhi * 0.5, tropU = H.per.reduce((a, r) => a + r.mns.filter(v => v + u >= 20).length, 0) / H.n;
     const wrap = heatBox.appendChild(el('div', { style:'display:grid;grid-template-columns:minmax(300px,560px) minmax(300px,1fr);gap:18px;align-items:start' }));
@@ -33988,6 +34069,7 @@ function buildMicroclimate(host) {
     'Bowler, D. E., Buyung-Ali, L., Knight, T. M., &amp; Pullin, A. S. (2010). Urban greening to cool towns and cities: A systematic review of the empirical evidence. <i>Landscape and Urban Planning, 97</i>(3), 147–155.',
     'Geiger, R., Aron, R. H., &amp; Todhunter, P. (2009). <i>The climate near the ground</i> (7th ed.). Rowman &amp; Littlefield.',
     'Hersbach, H., et al. (2020). The ERA5 global reanalysis. <i>Quarterly Journal of the Royal Meteorological Society, 146</i>(730), 1999–2049.',
+    'Moreno, C., Allam, Z., Chabaud, D., Gall, C., &amp; Pratlong, F. (2021). Introducing the “15-minute city”: Sustainability, resilience and place identity in future post-pandemic cities. <i>Smart Cities, 4</i>(1), 93–111.',
     'Oke, T. R., Mills, G., Christen, A., &amp; Voogt, J. A. (2017). <i>Urban climates</i>. Cambridge University Press.',
     'Stewart, I. D., &amp; Oke, T. R. (2012). Local Climate Zones for urban temperature studies. <i>Bulletin of the American Meteorological Society, 93</i>(12), 1879–1900.',
     'Völker, S., Baumeister, H., Classen, T., Hornberg, C., &amp; Kistemann, T. (2013). Evidence for the temperature-mitigating capacity of urban blue space: A health geographic perspective. <i>Erdkunde, 67</i>(4), 355–371.',
@@ -34002,7 +34084,7 @@ const buildSurfRad = host => buildSurfaces(host, 'rad'), buildSurfTemp = host =>
 
 const TABS_OLGYAY = [
   { key:'environment', label:'Environmental', build:buildEnvironment },
-  { key:'microclimate', label:'Microclimate', build:buildMicroclimate },
+  { key:'microclimate', label:'Context', build:buildMicroclimate },
   { key:'site', label:'Site', build:buildSite },
   { key:'roof', label:'Roof', build:buildRoof },
   { key:'openings', label:'Openings and Shadowing', build:buildOpenings },
