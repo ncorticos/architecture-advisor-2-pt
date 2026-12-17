@@ -53,8 +53,17 @@ const L = require('./lib');
       await p.mouse.move(box.x + q.from[0], box.y + q.from[1]); await p.mouse.down(); await p.mouse.move(box.x + q.to[0], box.y + q.to[1], { steps:8 }); await p.mouse.up(); await p.waitForTimeout(500); };
     await p.evaluate(() => { const r = document.querySelectorAll('.cdome input[type=range]'); r[0].value = 172; r[0].dispatchEvent(new Event('input')); r[1].value = 14; r[1].dispatchEvent(new Event('input')); });
     await drag(22.5);
+    const up = await p.evaluate(() => document.querySelector('.cdome').cdState().sp.alt);
+    ok(up > 0, 'dragging the sun by day never brings the night, even onto the moon’s track (sun at ' + up.toFixed(1) + '°)');
+    /* 21 December from a summer evening: the hour kept in the day's light, less light but not the night */
+    const dec = await p.evaluate(async () => { const r = document.querySelectorAll('.cdome input[type=range]'); r[0].value = 172; r[0].dispatchEvent(new Event('input')); r[1].value = 18.5; r[1].dispatchEvent(new Event('input'));
+      const b = [...document.querySelectorAll('.cdome button')].find(x => /^21 (Dec|dez|gru)$/.test(x.textContent.trim())); b.click(); await new Promise(z => setTimeout(z, 300));
+      return { h:+document.querySelectorAll('.cdome input[type=range]')[1].value, alt:document.querySelector('.cdome').cdState().sp.alt }; });
+    ok(dec.alt >= 0 && dec.h < 18.5, '21 December from 18:30 in June keeps the sun up: ' + dec.h + ' h, sun at ' + dec.alt.toFixed(1) + '°');
+    await p.evaluate(() => { const r = document.querySelectorAll('.cdome input[type=range]'); r[0].value = 172; r[0].dispatchEvent(new Event('input')); r[1].value = 22.5; r[1].dispatchEvent(new Event('input')); });
+    await p.waitForTimeout(300); await drag(23.5);
     const n = await p.evaluate(() => { const d = document.querySelector('.cdome'), s = d.cdState(), cards = [...d.querySelectorAll('.cdcards > div')].map(c => c.innerText); return { h:+d.querySelectorAll('input[type=range]')[1].value, alt:s.sp.alt, G:[s.sc.macro.G, s.sc.meso.G, s.sc.micro.G], cards, full:cards.every(c => !/…/.test(c) && /Macro[\s\S]*Meso[\s\S]*Micro/.test(c)) }; });
-    ok(n.h > 20 && n.alt < 0, 'dragging the sun past sunset reaches the night: ' + n.h + ' h, sun at ' + n.alt.toFixed(1) + '°');
+    ok(n.h > 20 && n.alt < 0, 'by night the moon drags along its track: ' + n.h + ' h, sun at ' + n.alt.toFixed(1) + '°');
     ok(n.G.every(g => g === 0), 'at night the radiation is 0 W/m² at the three scales');
     ok(n.full && n.cards.length === 4, 'at night the four readings still show the three scales');
     /* the sun dragged freely over the sky: between the arcs the day changes, along the arc the hour */
