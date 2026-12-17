@@ -8806,8 +8806,10 @@ function buildEnvironment(host) {
     const se = Math.sin(e), ce = Math.cos(e);
     const top = 10, bottom = H - 10, left = 10, right = W - 10;
     const vUp = plan ? Rg : Math.max(Rs, Rg * se), vDown = Rg * se;
-    const s = Math.min((right - left) / (2 * Rg + 4), (bottom - top) / (vUp + vDown + 3));
-    const cx = (left + right) / 2, cy = top + (vUp + 1.5) * s + Math.max(0, (bottom - top) - (vUp + vDown + 3) * s) / 2;
+    const s0 = Math.min((right - left) / (2 * Rg + 4), (bottom - top) / (vUp + vDown + 3));
+    /* the pinch (two fingers on the trackpad, or Ctrl and the wheel) enlarges about the middle of the picture; the dome's too */
+    const zm = isFinite(+ENV.zoom) ? clamp(+ENV.zoom, 0.5, 4) : 1, s = s0 * zm;
+    const cx = (left + right) / 2, cy0 = top + (vUp + 1.5) * s0 + Math.max(0, (bottom - top) - (vUp + vDown + 3) * s0) / 2, cy = (top + bottom) / 2 + (cy0 - (top + bottom) / 2) * zm;
     const F = { M, PV:PVf, Rs, Rg, half, plan, se, ce, ca:Math.cos(al), sa:Math.sin(al), s, cx, cy, camH:[Math.sin(envAz() * RAD), Math.cos(envAz() * RAD)] };
     /* in perspective (see camPersp) about the building's centre at mid-height, the camera PERSP_K ground radii away */
     if (VIEW_PERSP && !plan) F.P = { D:PERSP_K * Rg, d0:0, sx:cx, sy:cy - (PVf ? PVf.top : M.ridge) / 2 * ce * s };
@@ -9531,6 +9533,9 @@ function buildEnvironment(host) {
   const climDay = x => { const P = climRect(clim.W, clim.H), q = clamp(-0.5 + (x - P.x) / P.w * 12, -0.5, 11.49); ENV.doy = posToDoy(q); clampHour(); refreshEnv(); };
   const inClim = (x, y) => { const P = climRect(clim.W, clim.H); return x >= P.x - 4 && x <= P.x + P.w + 4 && y >= 4 && y <= P.y + P.h + 14; };
   bindDrag(clim, (x, y) => { if (!inClim(x, y)) return null; climDay(x); return { kind:'month' }; }, (d, x) => climDay(x), (x, y) => inClim(x, y) ? 'ew-resize' : 'default');
+  envPanel.canvas.addEventListener('wheel', ev => { if (!(ev.ctrlKey || ev.metaKey)) return; ev.preventDefault();   // a pinch arrives as Ctrl + wheel
+    const z0 = isFinite(+ENV.zoom) ? +ENV.zoom : 1; ENV.zoom = clamp(z0 * Math.exp(clamp(-ev.deltaY * 0.01, -0.25, 0.25)), 0.5, 4); redrawEnv(); }, { passive:false });
+  envPanel.canvas.addEventListener('dblclick', () => { ENV.zoom = 1; redrawEnv(); });
   wxLayer(clim, drawWeatherClim); wxLayer(envPanel, drawWeatherEnv); wxLayer(chart, drawWeatherChart);
   clampHour();
   refreshEnv();
@@ -35855,7 +35860,7 @@ function cdRoads(pos, R, done) {
 }
 /** A street's width on the map, in metres, by its OpenStreetMap class. */
 const cdRoadW = k => ({ motorway:12, trunk:11, primary:10, secondary:9, tertiary:7.5, unclassified:6, residential:6, living_street:5, pedestrian:5, service:4, track:3, cycleway:2.2, footway:2.2, path:2, steps:2 })[k] || 4;
-const CD = { map:'light', doy:172, h:14, hum:true, wind:true, rain:true, src:'era5', az:null, el:null, play:null, drag:null, which:null };
+const CD = { map:'light', doy:172, h:14, hum:true, wind:true, paint:'rad', rain:true, src:'era5', az:null, el:null, play:null, drag:null, which:null };
 /** The two houses the dome can stand: the vernacular as the region built it, and the student's once worked on (a changed
     body, opening or element, or a turned orientation). Until it is worked on there is only the vernacular. */
 function cdHouses(X) {
@@ -36209,7 +36214,10 @@ function cdBlock(X, D) {
     FC.forEach(q => q.P.forEach(p => fitPts.push(vmIso(p))));
     const x0 = Math.min(...fitPts.map(p => p[0])), x1 = Math.max(...fitPts.map(p => p[0])), y0 = Math.min(...fitPts.map(p => p[1])), y1 = Math.max(...fitPts.map(p => p[1]));
     const mg = 18, top = 34, s = Math.min((W - 2 * mg) / (x1 - x0), (H - top - mg - 8) / (y1 - y0)), ox = (W - (x1 - x0) * s) / 2 - x0 * s, oy = top + (H - top - mg - (y1 - y0) * s) / 2 - y0 * s;
-    const SP = q => [ox + q[0] * s, oy + q[1] * s], P2 = w => SP(isoW(w));
+    /* the pinch (two fingers on the trackpad, or Ctrl and the wheel) enlarges about the middle of the picture: ENV.zoom, Place's too */
+    const zm = isFinite(+ENV.zoom) ? Math.max(0.5, Math.min(4, +ENV.zoom)) : 1, s0z = s;
+    const oxz = W / 2 + (ox - W / 2) * zm, oyz = H / 2 + (oy - H / 2) * zm, sz = s0z * zm;
+    const SP = q => [oxz + q[0] * sz, oyz + q[1] * sz], P2 = w => SP(isoW(w));
     const sp = ST.sp, M = ST.M, night = Math.max(0, Math.min(1, (3 - sp.alt) / 9)), cc = M && isFinite(M.cc) ? M.cc / 100 : 0.3, Gn = M ? Math.max(0, M.G) / 1000 : 0;
     const wet = M && M.P > 0.05, snowy = wet && ST.sc && ST.sc.micro.T < 2.5;
     /* the sky: bright with the sun, greyed by cloud, dark at night */
@@ -36308,7 +36316,7 @@ function cdBlock(X, D) {
     const wsM = ST.sc ? ST.sc.meso.ws : 0;
     const drawWind = front => { if (!CD.wind || !ST.fl || wsM < 0.2) return; const vs = Math.max(0.3, wsM / 5);
       ST.fl.lines.forEach((L, li) => { for (let j = 1; j < L.pts.length; j++) { const a = L.pts[j - 1], b = L.pts[j]; if ((depth(a) > 0) !== front || Math.hypot(a[0], a[1]) > Rg * 0.98 || Math.hypot(b[0], b[1]) > Rg * 0.98) continue;
-        const c = speedRGB(b[3]), pa = P2(a), pb = P2(b); ctx.strokeStyle = 'rgba(' + c.join(',') + ',' + (li % 2 ? 0.55 : 0.8) + ')'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke(); }
+        const c = speedRGB(b[3]), pa = P2(a), pb = P2(b); ctx.strokeStyle = 'rgba(' + c.join(',') + ',' + (li % 2 ? 0.65 : 0.9) + ')'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke(); }
         if (!reduce) for (let k = 0; k < 3; k++) { const sv = ((tNow * 0.00012 * vs + k / 3 + li * 0.137) % 1) * L.len; let j = 1; while (j < L.cum.length - 1 && L.cum[j] < sv) j++;
           const a = L.pts[j - 1], b = L.pts[j], f = (sv - L.cum[j - 1]) / ((L.cum[j] - L.cum[j - 1]) || 1), w = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2]]; if ((depth(w) > 0) !== front || Math.hypot(w[0], w[1]) > Rg * 0.98) continue;
           const q = P2(w), c = speedRGB(b[3]); ctx.fillStyle = 'rgb(' + c.join(',') + ')'; ctx.beginPath(); ctx.arc(q[0], q[1], 2.3, 0, 6.284); ctx.fill(); }
@@ -36322,10 +36330,25 @@ function cdBlock(X, D) {
     const sw = ST.sp.alt > 0 ? [Math.cos(ST.sp.alt * RAD) * Math.sin(ST.sp.azi * RAD), Math.cos(ST.sp.alt * RAD) * Math.cos(ST.sp.azi * RAD), Math.sin(ST.sp.alt * RAD)] : null;
     const inShade = q => { if (!sw || q.ghost || !NBS.length) return false; const n = [q.n[0] * cb + q.n[1] * sb, -q.n[0] * sb + q.n[1] * cb, q.n[2]]; if (n[0] * sw[0] + n[1] * sw[1] + n[2] * sw[2] <= 0.02) return false;
       const c = q.P.map(M2W).reduce((a, p, i, A) => [a[0] + p[0] / A.length, a[1] + p[1] / A.length, a[2] + p[2] / A.length], [0, 0, 0]); return cdShadedBy(NBS, ST.sp.alt, ST.sp.azi, c[0], c[1], c[2]); };
-    FC.forEach(q => { const P = q.P.map(p => SP(vmIso(p))), fill = q.fill.indexOf('rgba') === 0 ? q.fill : (q.thin || q.el ? q.fill : vmLit(q.fill, q.n));
+    /* the model painted with what the hour does to it: the solar radiation each face receives (beam past the neighbours, the
+       sky it sees, the ground's light — as the Radiation tab reads them), or its surface temperature (sol-air: the air's,
+       raised by the sun the face absorbs against the wind's convection, lowered at night by the clear sky on what faces up) */
+    const RB = vmTurn(vm, true), wN = q => { const a = M2W(RB(q.P[0])), b = M2W(RB([q.P[0][0] + q.n[0], q.P[0][1] + q.n[1], q.P[0][2] + q.n[2]])); return [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; };
+    const PNT = M && CD.paint !== 'none' && ST.sc ? CD.paint : null, dniH = M && sp.alt > 2 ? Math.min(1100, M.B / Math.sin(sp.alt * RAD)) : 0, Ta = ST.sc ? ST.sc.micro.T : 0, hc = 5.7 + 3.8 * Math.min(10, ST.sc ? ST.sc.micro.ws : 2);
+    const faceVal = q => { const n = wN(q), c = q.P.map(p => M2W(RB(p))).reduce((a, p, i, A) => [a[0] + p[0] / A.length, a[1] + p[1] / A.length, a[2] + p[2] / A.length], [0, 0, 0]);
+      const ct = sw ? n[0] * sw[0] + n[1] * sw[1] + n[2] * sw[2] : 0, beam = ct > 0 && !(NBS.length && cdShadedBy(NBS, sp.alt, sp.azi, c[0], c[1], c[2]));
+      const I = (beam ? dniH * ct : 0) + Math.max(0, M.D) * SVF * (1 + n[2]) / 2 + 0.2 * Math.max(0, M.G) * (1 - n[2]) / 2;
+      if (PNT === 'rad') return I;
+      const al = q.open === 'w' ? 0.15 : q.roof || q.top ? 0.7 : 0.55;   // glass passes most of it in; tile and render take more or less
+      return Ta + al * I / hc - (sp.alt <= 0 ? 4 * (1 - cc) * Math.max(0, n[2]) : 0); };
+    const ramp = (t, stops) => { t = Math.max(0, Math.min(1, t)); const k = Math.min(stops.length - 2, Math.floor(t * (stops.length - 1))), f = t * (stops.length - 1) - k, a = stops[k], b = stops[k + 1]; return 'rgb(' + a.map((v, i) => Math.round(v + (b[i] - v) * f)).join(',') + ')'; };
+    const RAD_ST = [[255, 247, 214], [254, 217, 118], [253, 141, 60], [227, 74, 51], [153, 27, 30]], TS_ST = [[49, 54, 149], [116, 173, 209], [248, 248, 240], [244, 165, 130], [215, 48, 39], [103, 0, 13]];
+    const colOf = v => PNT === 'rad' ? ramp(v / 1000, RAD_ST) : ramp((v + 10) / 70, TS_ST);   // 0–1000 W/m²; −10 to 60 °C
+    FC.forEach(q => { const P = q.P.map(p => SP(vmIso(p))), painted = PNT && !q.ghost && !q.thin && !q.el && (q.wall || q.roof || q.top || q.open);
+      const fill = painted ? colOf(faceVal(q)) : q.fill.indexOf('rgba') === 0 ? q.fill : (q.thin || q.el ? q.fill : vmLit(q.fill, q.n));
       poly(P, fill, q.ghost ? 'rgba(60,70,80,.3)' : 'rgba(0,0,0,.35)', q.thin ? 0.4 : 0.7);
-      if (night < 0.5 && inShade(q)) poly(P, 'rgba(30,42,60,.30)');
-      if (night > 0.05) { if (q.open === 'w' && !q.ghost) poly(P, winC); else if (q.fill.indexOf('rgba') !== 0) poly(P, 'rgba(12,18,32,' + 0.55 * night + ')'); } });
+      if (night < 0.5 && !painted && inShade(q)) poly(P, 'rgba(30,42,60,.30)');
+      if (night > 0.05 && !painted) { if (q.open === 'w' && !q.ghost) poly(P, winC); else if (q.fill.indexOf('rgba') !== 0) poly(P, 'rgba(12,18,32,' + 0.55 * night + ')'); } });
     NBD.filter(o => o.ghost).forEach(o => nbPaint(o, true));
     drawWind(true); drawArcs(true);
     /* the arcs' names at their noon, with the noon height */
@@ -36346,10 +36369,10 @@ function cdBlock(X, D) {
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hq[0], hq[1], 8.5, 0, 6.284); ctx.fill(); ctx.fillStyle = '#F59E0B'; ctx.beginPath(); ctx.arc(hq[0], hq[1], 6.5, 0, 6.284); ctx.fill(); }
     else { ctx.fillStyle = 'rgba(226,232,240,.95)'; ctx.beginPath(); ctx.arc(hq[0], hq[1], 7.5, 0, 6.284); ctx.fill(); ctx.fillStyle = 'rgb(' + sky.join(',') + ')'; ctx.beginPath(); ctx.arc(hq[0] + 3.2, hq[1] - 2.2, 6.4, 0, 6.284); ctx.fill(); }
     /* the fog: denser and whiter as the air nears saturation */
-    if (CD.hum && ST.sc) { const rh = ST.sc.micro.RH, f = Math.max(0, Math.min(1, (rh - 45) / 55)), n = Math.round(FOG.length * f);
+    if (CD.hum && ST.sc) { const rh = ST.sc.micro.RH, f = Math.max(0, Math.min(1, (rh - 30) / 70)), n = Math.round(FOG.length * f);   // visible from 30 %, dense near saturation
       for (let i = 0; i < n; i++) { const [u, v, z, ph] = FOG[i], dr = reduce ? 0 : Math.sin(tNow * 0.0004 + ph * 6.28) * 0.04, q = P2([(u + dr) * Rg, (v - dr) * Rg, z * Rs * 0.35]);
         const rr = 5 + 9 * f * (0.4 + 0.6 * ph), g = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], rr), c0 = night > 0.5 ? '205,214,228' : '255,255,255';
-        g.addColorStop(0, 'rgba(' + c0 + ',' + (0.08 + 0.3 * f) + ')'); g.addColorStop(1, 'rgba(' + c0 + ',0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.284); ctx.fill(); } }
+        g.addColorStop(0, 'rgba(' + c0 + ',' + (0.14 + 0.36 * f) + ')'); g.addColorStop(1, 'rgba(' + c0 + ',0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.284); ctx.fill(); } }
     /* rain, or snow below 2.5 °C: as much as the hour brings, slanted by the wind */
     if (CD.rain && wet) { const n = Math.min(DROPS.length, Math.round(40 + M.P * (snowy ? 120 : 70))), tw = [Math.sin(((M.wd || 0) + 180) * RAD), Math.cos(((M.wd || 0) + 180) * RAD)], lean = Math.min(0.6, (wsM || 0) / 12);
       for (let i = 0; i < n; i++) { const [u, v, ph] = DROPS[i], fall = ((ph + (reduce ? 0 : tNow * (snowy ? 0.00012 : 0.0009))) % 1), z = Rs * 0.7 * (1 - fall), x = u * Rg * 0.9 + tw[0] * lean * z, y = v * Rg * 0.9 + tw[1] * lean * z;
@@ -36358,6 +36381,10 @@ function cdBlock(X, D) {
         else { const q2 = P2([x - tw[0] * lean * 1.6, y - tw[1] * lean * 1.6, z + 1.6]); ctx.strokeStyle = 'rgba(70,110,170,.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(q2[0], q2[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); } } }
     /* the readout, on the picture too, so a PNG carries its hour */
     label(ctx, cdDoyLabel(CD.doy) + ' · ' + cdHM(CD.h) + ' ' + SY('solar time', 'hora solar', 'czas słoneczny') + ' · ' + (sp.alt > 0 ? SY('sun', 'sol', 'słońce') + ' ' + fmt(sp.alt, 0) + '° / ' + fmt(sp.azi, 0) + '°' : SY('night', 'noite', 'noc')), 10, 14, ink, '600 11px ' + MONO, 'left', 'middle');
+    if (PNT) { const lw = 150, lx = 12, ly = H - 34, st = PNT === 'rad' ? RAD_ST : TS_ST; ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(lx - 6, ly - 16, lw + 12, 36);
+      for (let i = 0; i < lw; i++) { ctx.fillStyle = ramp(i / lw, st); ctx.fillRect(lx + i, ly, 1.2, 8); }
+      label(ctx, PNT === 'rad' ? SY('On the model: solar radiation, W/m²', 'No modelo: radiação solar, W/m²', 'Na modelu: promieniowanie, W/m²') : SY('On the model: surface temperature, °C', 'No modelo: temperatura de superfície, °C', 'Na modelu: temperatura powierzchni, °C'), lx, ly - 7, CH.ink, F(9.5), 'left', 'middle');
+      label(ctx, PNT === 'rad' ? '0' : '−10', lx, ly + 14, CH.muted, F(9), 'left', 'middle'); label(ctx, PNT === 'rad' ? '1000' : '60', lx + lw, ly + 14, CH.muted, F(9), 'right', 'middle'); label(ctx, PNT === 'rad' ? '500' : '25', lx + lw / 2, ly + 14, CH.muted, F(9), 'center', 'middle'); }
     if (attr) { ctx.font = F(9); const tt = attr, tw = ctx.measureText(tt).width; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillRect(W - tw - 14, H - 16, tw + 10, 13); label(ctx, tt, W - 9, H - 9.5, CH.muted, F(9), 'right', 'middle'); }
     if (PN && ctx.canvas !== PN.canvas && ST.sc) { const sc = ST.sc, L2 = [['Macro', sc.macro], ['Meso', sc.meso], ['Micro', sc.micro]];
       L2.forEach(([n, o], i) => label(ctx, n + '  ' + fmt(o.G, 0) + ' W/m² · ' + fmt(o.T, 1) + ' °C · ' + fmt(o.RH, 0) + ' % · ' + fmt(o.wd, 0) + '° ' + cdCompass(o.wd) + ' ' + fmt(o.ws, 1) + ' m/s', 10, 30 + 13 * i, ink, '10.5px ' + MONO, 'left', 'middle')); }
@@ -36384,6 +36411,7 @@ function cdBlock(X, D) {
   bar2.appendChild(HS.worked ? segCtl(SY('House', 'Casa', 'Dom'), [{ value:'vern', label:SY('Vernacular', 'Vernacular', 'Wernakularny') }, { value:'work', label:SY('Worked', 'Trabalhada', 'Przepracowany') }], CD.which, v => { CD.which = v; if (CD.play) { clearInterval(CD.play); CD.play = null; } root.replaceWith(cdBlock(X, D)); })
     : el('span', { style:'font-size:11.5px;color:var(--muted,#7b838b)', text:SY('House: vernacular — work it in Draw to set your version beside it', 'Casa: vernacular — trabalhe-a em Desenhar para pôr a sua versão ao lado', 'Dom: wernakularny — przepracuj go w Rysuj, by postawić obok swoją wersję') }));
   bar2.appendChild(segCtl(SY('Map', 'Mapa', 'Mapa'), [{ value:'light', label:SY('Streets', 'Ruas', 'Ulice') }, { value:'sat', label:SY('Satellite', 'Satélite', 'Satelita') }, { value:'none', label:SY('None', 'Nenhum', 'Brak') }], CD.map, v => { CD.map = v; refresh(); }));
+  bar2.appendChild(segCtl(SY('On the model', 'No modelo', 'Na modelu'), [{ value:'rad', label:SY('Solar radiation', 'Radiação solar', 'Promieniowanie') }, { value:'ts', label:SY('Surface temp.', 'Temp. superfície', 'Temp. powierzchni') }, { value:'none', label:SY('Its colours', 'As suas cores', 'Jego kolory') }], CD.paint || 'rad', v => { CD.paint = v; refresh(); }));
   bar2.appendChild(checkCtl(SY('Humidity', 'Humidade', 'Wilgotność'), CD.hum, v => { CD.hum = v; refresh(); }));
   bar2.appendChild(checkCtl(SY('Wind', 'Vento', 'Wiatr'), CD.wind, v => { CD.wind = v; refresh(); }));
   bar2.appendChild(checkCtl(SY('Rain', 'Chuva', 'Opady'), CD.rain, v => { CD.rain = v; refresh(); }));
@@ -36400,7 +36428,7 @@ function cdBlock(X, D) {
   let srcSeg = srcCtl(); bar2.appendChild(srcSeg); bar2.appendChild(epwIn);
   bar2.appendChild(el('button', { class:'btn small', text:SY('Open an EPW…', 'Abrir um EPW…', 'Otwórz EPW…'), title:SY('A typical-year weather file (climate.onebuilding.org, PVGIS): read in this browser, never sent', 'Um ficheiro de clima de ano típico (climate.onebuilding.org, PVGIS): lido neste navegador, nunca enviado', 'Plik pogodowy roku typowego (climate.onebuilding.org, PVGIS): czytany w tej przeglądarce, nigdy nie wysyłany'), onclick:() => epwIn.click() }));
   const holder = root.appendChild(el('div'));
-  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun across the sky: along its arc for the hour, between the arcs for the day (by day, as in Place); the night comes with the hour or Play the day. Drag off the sun to turn the view (sideways) and raise or lower the eye (up and down), as in Place › Environmental.', 'Arraste o sol pelo céu: ao longo do arco muda a hora, entre os arcos muda o dia (de dia, como em Lugar); a noite chega pela hora ou por «Reproduzir o dia». Arraste fora do sol para rodar a vista (para os lados) e subir ou baixar o olhar (para cima e para baixo), como em Lugar › Ambiente.', 'Przeciągnij słońce po niebie: wzdłuż łuku zmienia się godzina, między łukami dzień (za dnia, jak w Położeniu); noc przychodzi z godziną lub Odtwórz dzień. Przeciągnij poza słońcem, by obrócić widok (w bok) i podnieść lub obniżyć oko (w górę i w dół), jak w Położenie › Otoczenie.'),
+  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun across the sky: along its arc for the hour, between the arcs for the day (by day, as in Place); the night comes with the hour or Play the day. Drag off the sun to turn the view (sideways) and raise or lower the eye (up and down), as in Place › Environmental; pinch (or Ctrl + wheel) to zoom, double-click to reset.', 'Arraste o sol pelo céu: ao longo do arco muda a hora, entre os arcos muda o dia (de dia, como em Lugar); a noite chega pela hora ou por «Reproduzir o dia». Arraste fora do sol para rodar a vista (para os lados) e subir ou baixar o olhar (para cima e para baixo), como em Lugar › Ambiente; aproxime com dois dedos (ou Ctrl + roda), duplo clique repõe.', 'Przeciągnij słońce po niebie: wzdłuż łuku zmienia się godzina, między łukami dzień (za dnia, jak w Położeniu); noc przychodzi z godziną lub Odtwórz dzień. Przeciągnij poza słońcem, by obrócić widok (w bok) i podnieść lub obniżyć oko (w górę i w dół), jak w Położenie › Otoczenie; przybliż dwoma palcami (lub Ctrl + kółko), dwuklik przywraca.'),
     heightFn:w => Math.max(300, Math.min(620, w < 600 ? w * 0.72 + 40 : w * 0.62)), render, csv:() => cdCsv() });
   const cards = root.appendChild(el('div', { class:'cdcards', style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:8px 0 4px' }));
   root.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
@@ -36453,6 +36481,9 @@ function cdBlock(X, D) {
     if (CD.drag.k === 'sun' && CD.drag.night) { const h = cdNearestHour(panel.data.track || [], x, y); if (h != null && Math.abs(h - CD.h) > 0.04) { CD.h = Math.round(h * 4) / 4; refresh(); } }
     else if (CD.drag.k === 'sun') { const g = nearSky(x, y); if (g) { const hh = Math.round(g.h * 20) / 20; if (g.doy !== CD.doy || Math.abs(hh - CD.h) > 0.01) { CD.doy = g.doy; CD.h = hh; refresh(); } } }
     else if (ENV.view !== 'Plan') { ENV.az = (((CD.drag.az0 + (x - CD.drag.x0) * 0.4) % 360) + 360) % 360; ENV.el = Math.round(Math.max(8, Math.min(89, CD.drag.el0 - (y - CD.drag.y0) * 0.3)) * 10) / 10; panel.draw(); } });
+  cv.addEventListener('wheel', ev => { if (!(ev.ctrlKey || ev.metaKey)) return; ev.preventDefault();   // a pinch on the trackpad arrives as Ctrl + wheel
+    const z0 = isFinite(+ENV.zoom) ? +ENV.zoom : 1; ENV.zoom = Math.max(0.5, Math.min(4, z0 * Math.exp(Math.max(-0.25, Math.min(0.25, -ev.deltaY * 0.01))))); panel.draw(); }, { passive:false });
+  cv.addEventListener('dblclick', () => { ENV.zoom = 1; panel.draw(); });
   const end = () => { CD.drag = null; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   /* ---- the motion: wind, fog and rain move while the scene is on screen ---- */
   function kick() { if (raf || reduce) return; raf = requestAnimationFrame(loop); }
