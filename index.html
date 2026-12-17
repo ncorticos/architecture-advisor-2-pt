@@ -1017,7 +1017,7 @@ details.more[open] > summary{color:var(--ink)}
                  Use them in that order: shape the building here, then take it there to be checked.</p>
             </div>
           </div>
-          <p class="note" data-t="privacyNote">Nothing is uploaded; your work stays in this browser. What leaves it, only to fill something in: the coordinates, to two elevation services when you press Look up and to Open-Meteo when you press Fetch web normals; the map area, to Esri and OpenStreetMap for the tiles; the plot’s position, to OpenStreetMap’s Overpass servers for the neighbouring buildings and, once you move the plot, to Open-Meteo for the ground’s height and to Nominatim for its municipality; an address you search for, to OpenStreetMap’s Nominatim; for the climate dome of the Synthesis, the coordinates to Open-Meteo for the hourly ERA5 and for the ground’s heights (Copernicus DEM). An EPW file you open is read in this browser and never sent.</p>
+          <p class="note" data-t="privacyNote">Nothing is uploaded; your work stays in this browser. What leaves it, only to fill something in: the coordinates, to two elevation services when you press Look up and to Open-Meteo when you press Fetch web normals; the map area, to Esri and OpenStreetMap for the tiles; the plot’s position, to OpenStreetMap’s Overpass servers for the neighbouring buildings and, once you move the plot, to Open-Meteo for the ground’s height and to Nominatim for its municipality; an address you search for, to OpenStreetMap’s Nominatim; for the climate dome of the Synthesis, the coordinates to Open-Meteo for the hourly ERA5 and for the ground’s heights (Copernicus DEM), and Overpass for the streets round the plot, as for its buildings. An EPW file you open is read in this browser and never sent.</p>
         </div>
         </div>
         <div class="s-go">
@@ -1056,7 +1056,7 @@ details.more[open] > summary{color:var(--ink)}
            computed from the normals you enter; for a site in Portugal, the winter and summer climate zones of the
            Manual SCE, from the region and the altitude.</p>
         <h5 style="margin-top:14px" data-t="footPriv">Privacy</h5>
-        <p style="color:var(--muted)" data-t="footPrivBody">Nothing is uploaded or stored outside this browser. Coordinates go only to the services that fill something in: elevation (Look up), Open-Meteo (Fetch web normals), the map tiles (Esri, OpenStreetMap), the neighbouring buildings (Overpass), the address search (Nominatim) and, when the plot moves, its height (Open-Meteo) and municipality (Nominatim); the climate dome asks Open-Meteo for the hourly ERA5 and the ground’s heights (Copernicus DEM). An EPW you open never leaves the browser.</p>
+        <p style="color:var(--muted)" data-t="footPrivBody">Nothing is uploaded or stored outside this browser. Coordinates go only to the services that fill something in: elevation (Look up), Open-Meteo (Fetch web normals), the map tiles (Esri, OpenStreetMap), the neighbouring buildings (Overpass), the address search (Nominatim) and, when the plot moves, its height (Open-Meteo) and municipality (Nominatim); the climate dome asks Open-Meteo for the hourly ERA5 and the ground’s heights (Copernicus DEM), and Overpass for the streets round the plot, as for its buildings. An EPW you open never leaves the browser.</p>
       </div>
     </div>
 
@@ -35733,7 +35733,21 @@ function synShow() {
    the buildings round the plot, the heat island of its Local Climate Zone) and the plot and the model (micro: its
    planting and water, its own wake, the sun on its envelope). A didactic parametric model, not ENVI-met or CFD.
    ========================================================================== */
-const CD = { doy:172, h:14, hum:true, wind:true, rain:true, src:'era5', az:null, el:null, play:null, drag:null, which:null };
+/** The dome's street map: the streets round the plot from OpenStreetMap (asked of Overpass, as the buildings are), kept in this browser for 30 days. */
+const CD_ROADS = {}, LS_ROADS = 'aa2-roads';
+function cdRoads(pos, R, done) {
+  const k = pos.lat.toFixed(4) + ',' + pos.lon.toFixed(4) + ',' + R; if (CD_ROADS[k]) return CD_ROADS[k];
+  const e = CD_ROADS[k] = { list:[], pending:true };
+  try { const c = JSON.parse(localStorage.getItem(LS_ROADS) || '{}')[k]; if (c && Date.now() - c.t < 30 * 864e5) { e.list = c.list; e.pending = false; return e; } } catch (x) {}
+  overpass('[out:json][timeout:25];way["highway"](around:' + R + ',' + pos.lat.toFixed(6) + ',' + pos.lon.toFixed(6) + ');out geom;').then(js => {
+    e.list = (js.elements || []).filter(w => w.geometry && w.tags).map(w => ({ k:w.tags.highway, area:w.tags.area === 'yes', ll:w.geometry.map(g => [+g.lat.toFixed(6), +g.lon.toFixed(6)]) })); e.pending = false;
+    try { const all = JSON.parse(localStorage.getItem(LS_ROADS) || '{}'); all[k] = { t:Date.now(), list:e.list }; const ks = Object.keys(all); if (ks.length > 8) delete all[ks[0]]; localStorage.setItem(LS_ROADS, JSON.stringify(all)); } catch (x) {}
+    if (done) done(); }, () => { e.pending = false; e.failed = true; if (done) done(); });
+  return e;
+}
+/** A street's width on the map, in metres, by its OpenStreetMap class. */
+const cdRoadW = k => ({ motorway:12, trunk:11, primary:10, secondary:9, tertiary:7.5, unclassified:6, residential:6, living_street:5, pedestrian:5, service:4, track:3, cycleway:2.2, footway:2.2, path:2, steps:2 })[k] || 4;
+const CD = { map:'light', doy:172, h:14, hum:true, wind:true, rain:true, src:'era5', az:null, el:null, play:null, drag:null, which:null };
 /** The two houses the dome can stand: the vernacular as the region built it, and the student's once worked on (a changed
     body, opening or element, or a turned orientation). Until it is worked on there is only the vernacular. */
 function cdHouses(X) {
@@ -35944,7 +35958,6 @@ function cdBlock(X, D) {
   if (!vm || !vm.vols || !vm.vols.length) { root.appendChild(el('p', { style:'font-size:12.5px', text:SY('Draw the model in Draw to see the climate act on it.', 'Desenhe o modelo em Desenhar para ver o clima a atuar sobre ele.', 'Narysuj model w kroku Rysuj, aby zobaczyć, jak działa na niego klimat.') })); return root; }
   /* seen from the south-south-west and low, so the sun paths open as arches over the model: from higher, at these
      latitudes, the eye lies nearly in their plane and they close into lines */
-  if (CD.az == null || CD.azRot !== ROT) { CD.az = (((245 - ROT) % 360) + 360) % 360; CD.el = CD.el || 22; CD.azRot = ROT; }
   const pos = ENV.plot || { lat, lon }, cl = Math.cos(pos.lat * RAD);
   const mono = 'font-family:' + MONO + ';font-size:11.5px';
   /* ---- the model in the world: metres east, north and up from the middle of the plot ---- */
@@ -35968,14 +35981,14 @@ function cdBlock(X, D) {
     return [...by.entries()].map(([id, P]) => { const H = hull(P.map(p => [p[0], p[1]])), top = Math.max(...P.map(p => p[2])), xs = H.map(p => p[0]), ys = H.map(p => p[1]);
       return { poly:H, h:top, bb:[Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], pts3:P, own:/\.0$/.test(id) }; }); })();
   const OWN = VOLS.filter(v => v.own), half = Math.max(4, ...OWN.flatMap(v => v.poly.map(p => Math.hypot(p[0], p[1])))), topH = Math.max(3, ...OWN.map(v => v.h));
-  const Rs = Math.max(18, 2.4 * half), Rg = Rs * 1.28;
+  const Rs = Math.max(18, 2.4 * half), Rg = Rs * 1.28, Rmap = Math.max(90, Rg * 3);   // the street map reaches past the disc, as a neighbourhood plan
   /* the neighbours (OpenStreetMap, as Analyse › Sun reads them), in the same metres; the one standing on the plot gives way */
   let NBS = [], LCZ = cdLcz([]), SVF = 1;
   const readNb = () => { const out = [];
     (ENV.nb ? NB.list : []).forEach(b => { const pts = b.ll.map(q => [(q[1] - pos.lon) * 111320 * cl, (q[0] - pos.lat) * 111320]); let a = 0;
       const B = [Infinity, Infinity, -Infinity, -Infinity]; pts.forEach((q, i) => { const r = pts[(i + 1) % pts.length]; a += q[0] * r[1] - r[0] * q[1]; B[0] = Math.min(B[0], q[0]); B[1] = Math.min(B[1], q[1]); B[2] = Math.max(B[2], q[0]); B[3] = Math.max(B[3], q[1]); });
       if (inPoly(0, 0, pts) || VOLS.some(v => v.poly.some(q => inPoly(q[0], q[1], pts)) || pts.some(q => inPoly(q[0], q[1], v.poly)))) return;
-      out.push({ pts, h:b.h, bb:B, area:a / 2, cx:(B[0] + B[2]) / 2, cy:(B[1] + B[3]) / 2, r:Math.hypot(B[2] - B[0], B[3] - B[1]) / 2 }); });
+      out.push({ pts, h:b.h, how:b.how, bb:B, area:a / 2, cx:(B[0] + B[2]) / 2, cy:(B[1] + B[3]) / 2, r:Math.hypot(B[2] - B[0], B[3] - B[1]) / 2 }); });
     /* each neighbour cut by the disc, as a model's base cuts it: what is drawn is what stands in the wind */
     const D = []; for (let a = 0; a < 360; a += 7.5) D.push([Rg * 0.98 * Math.cos(a * RAD), Rg * 0.98 * Math.sin(a * RAD)]);
     out.forEach(b => { let P = b.pts.slice(); for (let i = 0; i < D.length && P.length; i++) { const a0 = D[i], a1 = D[(i + 1) % D.length], side = p => (a1[0] - a0[0]) * (p[1] - a0[1]) - (a1[1] - a0[1]) * (p[0] - a0[0]), Q = [];
@@ -36059,15 +36072,23 @@ function cdBlock(X, D) {
   const trackPt = h => { const sp = sunPos(CD.doy, h, lat, lon, lon / 15); return sp.alt >= 0 ? { day:true, w:domePt(sp), sp } : { day:false, w:domePt({ alt:Math.min(55, -sp.alt + 8), azi:(sp.azi + 180) % 360 }), sp }; };
   let ST = hourState(), tNow = 0, raf = 0, last = 0;
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /* the eye as in Place › Environmental: its azimuth (ENV.az: SW 225, SE 135, NE 45, NW 315, a drag in between) and 30° up, or the plan from above;
+     the model's own view turns with the model, so the angle that stands the eye there is found from the view itself */
+  let camKey = '';
+  const eyeAz = az => { const a0 = VM_AZ, e0 = VM_EL; VM_AZ = az; VM_EL = 30; vmSetView();
+    try { const R = vmTurn(vm), V = VM_VIEW, d = w => { const q = R(W2M(w)); return q[0] * V[0] + q[1] * V[1] + q[2] * V[2]; }, o = d([0, 0, 0]); return Math.atan2(d([1, 0, 0]) - o, d([0, 1, 0]) - o) * DEG; }
+    finally { VM_AZ = a0; VM_EL = e0; vmSetView(); } };
+  const camSet = () => { const A = ENV.view === 'Plan' ? 180 : isFinite(+ENV.az) ? +ENV.az : 225, k = A + '|' + ENV.view + '|' + ROT; if (k === camKey) return; camKey = k;
+    const e0 = eyeAz(0), s = ((((eyeAz(90) - e0) % 360) + 540) % 360 - 180) > 0 ? 1 : -1; CD.az = ((((A - e0) * s) % 360) + 360) % 360; CD.el = ENV.view === 'Plan' ? 89.9 : 30; };
   const render = (ctx, W, H, PN) => {
     if (PN) kick();
-    const az0 = VM_AZ, el0 = VM_EL; VM_AZ = CD.az; VM_EL = CD.el; vmSetView();
+    camSet(); const az0 = VM_AZ, el0 = VM_EL; VM_AZ = CD.az; VM_EL = CD.el; vmSetView();
     try { draw(ctx, W, H, PN); } finally { VM_AZ = az0; VM_EL = el0; vmSetView(); } };
   const draw = (ctx, W, H, PN) => {
     const R = vmTurn(vm), FC = vmFaces(vm), V = VM_VIEW, cT = R([mx, my, gz]);
     const isoW = w => vmIso(R(W2M(w))), depth = w => { const p = R(W2M(w)); return (p[0] - cT[0]) * V[0] + (p[1] - cT[1]) * V[1] + (p[2] - cT[2]) * V[2]; };
     /* fit: the disc, the dome's top, the model */
-    const fitPts = []; for (let a = 0; a < 360; a += 15) fitPts.push(isoW([Rg * Math.sin(a * RAD), Rg * Math.cos(a * RAD), 0]), isoW([Rs * Math.sin(a * RAD), Rs * Math.cos(a * RAD), 0]));
+    const fitPts = []; const Rf = CD.map === 'light' ? Rg * 1.3 : Rg; for (let a = 0; a < 360; a += 15) fitPts.push(isoW([Rf * Math.sin(a * RAD), Rf * Math.cos(a * RAD), 0]), isoW([Rs * Math.sin(a * RAD), Rs * Math.cos(a * RAD), 0]));
     fitPts.push(isoW([0, 0, Rs])); FC.forEach(q => q.P.forEach(p => fitPts.push(vmIso(p))));
     const x0 = Math.min(...fitPts.map(p => p[0])), x1 = Math.max(...fitPts.map(p => p[0])), y0 = Math.min(...fitPts.map(p => p[1])), y1 = Math.max(...fitPts.map(p => p[1]));
     const mg = 18, top = 22, s = Math.min((W - 2 * mg) / (x1 - x0), (H - top - mg - 8) / (y1 - y0)), ox = (W - (x1 - x0) * s) / 2 - x0 * s, oy = top + (H - top - mg - (y1 - y0) * s) / 2 - y0 * s;
@@ -36087,10 +36108,11 @@ function cdBlock(X, D) {
     const poly = (P, fill, stroke, lw) => { ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); } };
     const snowLying = M && M.sd > 1;
     poly(ring(Rg), 'rgb(' + mix(snowLying ? [244, 247, 251] : [236, 238, 232], [52, 58, 66], night * 0.75).join(',') + ')', night > 0.5 ? 'rgba(255,255,255,.15)' : '#d5d9d2', 1);
-    /* the ground as in Place › Environmental: its base map on the disc (satellite, streets or none, the choice shared with it), in the light of the hour */
+    /* the ground as in Place › Environmental: a base map on the disc (the light street map, the satellite or none), in the light of the hour */
     let attr = null;
-    if (ENV.map !== 'none' && typeof TILE_SRC !== 'undefined' && TILE_SRC[ENV.map]) {
-      const src = TILE_SRC[ENV.map], cosl = Math.cos(pos.lat * RAD), z = Math.max(14, Math.min(src.max, Math.floor(Math.log2(40075016.686 * cosl / (0.8 * Rg)))));
+    const src = CD.map === 'sat' && typeof TILE_SRC !== 'undefined' ? TILE_SRC.sat : null;
+    if (src || CD.map === 'light') {
+      const cosl = Math.cos(pos.lat * RAD), z = Math.max(14, Math.min(src ? src.max : 19, Math.floor(Math.log2(40075016.686 * cosl / (0.8 * Rg)))));
       const o = P2([0, 0, 0]), ex = P2([1, 0, 0]), ey = P2([0, 1, 0]); let shown = 0;   // the screen per metre east and north: the ground is flat, the view parallel
       const level = (zl, fine) => { const mpp = 40075016.686 * cosl / Math.pow(2, zl) / 256, xy = mercTile(pos.lat, pos.lon, zl), span = Rg / (256 * mpp);
         for (let tx = Math.floor(xy[0] - span); tx <= Math.floor(xy[0] + span); tx++) for (let ty = Math.floor(xy[1] - span); ty <= Math.floor(xy[1] + span); ty++) {
@@ -36099,15 +36121,28 @@ function cdBlock(X, D) {
           const q0 = P2([(tx - xy[0]) * 256 * mpp, -(ty - xy[1]) * 256 * mpp, 0]);
           ctx.save(); ctx.transform((ex[0] - o[0]) * mpp, (ex[1] - o[1]) * mpp, -(ey[0] - o[0]) * mpp, -(ey[1] - o[1]) * mpp, q0[0], q0[1]); ctx.drawImage(tile.img, 0, 0, 256.8, 256.8); ctx.restore(); } };
       ctx.save(); ctx.beginPath(); ring(Rg).forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.clip();
-      if (z - 3 >= 12) level(z - 3, false); level(z, true); ctx.restore();
-      if (shown) { poly(ring(Rg), 'rgba(255,255,255,.14)'); attr = src.attr; }
+      if (src) { if (z - 3 >= 12) level(z - 3, false); level(z, true); }
+      /* the street map: the streets of OpenStreetMap (Overpass, as the buildings) drawn to their width on a light ground, crisp at any size */
+      else { const RD = cdRoads(pos, Math.round(Rmap + 20), () => { if (PN && root.isConnected) PN.draw(); });
+        ctx.restore(); ctx.save(); poly(ring(Rmap), null); ctx.clip(); poly(ring(Rmap), 'rgb(' + mix([232, 232, 228], [52, 58, 66], night * 0.75).join(',') + ')');
+        ctx.transform(ex[0] - o[0], ex[1] - o[1], ey[0] - o[0], ey[1] - o[1], o[0], o[1]); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        const ways = RD.list.map(w => ({ w, W:cdRoadW(w.k), P:w.ll.map(q => [(q[1] - pos.lon) * 111320 * cl, (q[0] - pos.lat) * 111320]) })).sort((a, b) => a.W - b.W);
+        const path = P => { ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); };
+        ways.filter(r => r.w.area).forEach(r => { path(r.P); ctx.closePath(); ctx.fillStyle = '#fff'; ctx.fill(); });
+        ways.filter(r => !r.w.area).forEach(r => { path(r.P); ctx.strokeStyle = '#c9c9c3'; ctx.lineWidth = r.W + 1.2; ctx.stroke(); });
+        ways.filter(r => !r.w.area).forEach(r => { path(r.P); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = r.W; ctx.stroke(); });
+        if (RD.list.length) shown = 1; }
+      ctx.restore();
+      if (shown) { if (CD.map === 'sat') poly(ring(Rg), 'rgba(255,255,255,.14)'); attr = CD.map === 'light' ? SY('Streets and buildings © OpenStreetMap contributors', 'Ruas e edifícios © contribuidores do OpenStreetMap', 'Ulice i budynki © współtwórcy OpenStreetMap') : t(src.attr); }
       /* the light on the ground: brighter under a clear sky and a high sun, duller under cloud, dark once the sun is down; white under snow lying */
-      const sunF = Math.max(0, Math.min(1, (sp.alt + 2) / 22)), dim = Math.min(0.72, 0.42 * cc * (0.55 + 0.45 * sunF) + 0.55 * (1 - sunF)), lift = 0.3 * (1 - cc) * sunF;
-      if (shown && dim > 0.01) poly(ring(Rg), 'rgba(22,28,38,' + dim.toFixed(3) + ')');
+      const sunF = Math.max(0, Math.min(1, (sp.alt + 2) / 22)), dim = Math.min(0.72, (CD.map === 'light' ? 0.18 : 0.42) * cc * (0.55 + 0.45 * sunF) + 0.55 * (1 - sunF)), lift = CD.map === 'light' ? 0 : 0.3 * (1 - cc) * sunF;
+      const RG = CD.map === 'light' ? Rmap : Rg;
+      if (shown && dim > 0.01) poly(ring(RG), 'rgba(22,28,38,' + dim.toFixed(3) + ')');
       if (shown && lift > 0.01) { ctx.save(); ctx.globalCompositeOperation = 'screen'; poly(ring(Rg), 'rgba(255,241,210,' + lift.toFixed(3) + ')'); ctx.restore(); }
-      if (shown && snowLying) poly(ring(Rg), 'rgba(246,248,252,' + (0.55 * (1 - night * 0.5)).toFixed(2) + ')');
+      if (shown && snowLying) poly(ring(RG), 'rgba(246,248,252,' + (0.55 * (1 - night * 0.5)).toFixed(2) + ')');
     }
-    poly(ring(Rg), null, night > 0.5 ? 'rgba(255,255,255,.2)' : CH.line, 1.2);
+    if (CD.map === 'light') { ctx.save(); ctx.setLineDash([9, 6]); poly(ring(Rg), null, night > 0.5 ? 'rgba(147,197,253,.6)' : 'rgba(37,99,160,.75)', 1.6); ctx.restore(); }
+    else poly(ring(Rg), null, night > 0.5 ? 'rgba(255,255,255,.2)' : CH.line, 1.2);
     for (let a = 0; a < 360; a += 15) { const big = a % 90 === 0, r1 = Rg * (big ? 0.93 : 0.97), p0 = P2([r1 * Math.sin(a * RAD), r1 * Math.cos(a * RAD), 0]), p1 = P2([Rg * Math.sin(a * RAD), Rg * Math.cos(a * RAD), 0]);
       ctx.strokeStyle = night > 0.5 ? 'rgba(255,255,255,.5)' : big ? CH.ink2 : CH.muted; ctx.lineWidth = big ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke(); }
     poly(ring(Rs), null, night > 0.5 ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.08)', 1);
@@ -36126,14 +36161,21 @@ function cdBlock(X, D) {
       label(ctx, n, q[0], q[1], k === 0 ? ink : muted, F(k === 0 ? 12 : 11, k === 0 ? '700' : '600'), 'center', 'middle'); });
     { const a = P2([-Rg * 0.92, -Rg * 0.25, 0]), dx = P2([-Rg * 0.92 + 10, -Rg * 0.25, 0]); ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(dx[0], dx[1]); ctx.stroke();
       label(ctx, '10 m', (a[0] + dx[0]) / 2, Math.min(a[1], dx[1]) - 6, ink, F(10, '600'), 'center', 'bottom'); }
-    /* the neighbours: flat-topped prisms, far ones first */
-    NBS.filter(b => b.cut).map(b => Object.assign({ h:b.h }, b.cut)).sort((a, b) => depth([a.cx, a.cy, 0]) - depth([b.cx, b.cy, 0])).forEach(b => {
-      const lift = night > 0.5 ? [90, 96, 104] : [214, 218, 222];
-      b.pts.forEach((p, i) => { const q = b.pts[(i + 1) % b.pts.length], mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, b.h / 2], nx = (q[1] - p[1]), ny = -(q[0] - p[0]);
-        const out = (b.area > 0 ? 1 : -1) * 1, nW = [nx * out, ny * out, 0], nT = R(W2M([mid[0] + nW[0], mid[1] + nW[1], 0])), nT0 = R(W2M([mid[0], mid[1], 0]));
-        if ((nT[0] - nT0[0]) * V[0] + (nT[1] - nT0[1]) * V[1] <= 0) return;
-        poly([P2([p[0], p[1], 0]), P2([q[0], q[1], 0]), P2([q[0], q[1], b.h]), P2([p[0], p[1], b.h])], 'rgb(' + lift.map(c => c - 18).join(',') + ')', 'rgba(0,0,0,.12)', 0.6); });
-      poly(b.pts.map(p => P2([p[0], p[1], b.h])), 'rgb(' + lift.join(',') + ')', 'rgba(0,0,0,.15)', 0.6); });
+    /* the neighbours as in Place › Environmental: whole, flat-topped, slate as on the street map, sunlit walls lighter, an assumed height dashed;
+       any standing between the eye and the house is drawn after it, see-through, so the house always reads */
+    const mB = [Infinity, Infinity, -Infinity, -Infinity]; FC.forEach(q => q.P.forEach(p => { const v = SP(vmIso(p)); mB[0] = Math.min(mB[0], v[0]); mB[1] = Math.min(mB[1], v[1]); mB[2] = Math.max(mB[2], v[0]); mB[3] = Math.max(mB[3], v[1]); }));
+    const mD = depth([0, 0, topH / 2]), sunH = sp.alt > 0.5 ? [Math.sin(sp.azi * RAD), Math.cos(sp.azi * RAD)] : null;
+    /* those reaching into the disc in slate, whole; on the street map, those round it out to its edge in light grey, as on a neighbourhood plan */
+    const NBD = NBS.filter(b => b.cut || (CD.map === 'light' && Math.hypot(b.cx, b.cy) + b.r * 0.3 < Rmap)).map(b => { const sb = [Infinity, Infinity, -Infinity, -Infinity];
+      b.pts.forEach(p => [0, b.h].forEach(z => { const v = P2([p[0], p[1], z]); sb[0] = Math.min(sb[0], v[0]); sb[1] = Math.min(sb[1], v[1]); sb[2] = Math.max(sb[2], v[0]); sb[3] = Math.max(sb[3], v[1]); }));
+      return { b, inner:!!b.cut, d:depth([b.cx, b.cy, b.h / 2]), ghost:CD.el < 80 && depth([b.cx, b.cy, b.h / 2]) > mD && sb[0] < mB[2] + 8 && sb[2] > mB[0] - 8 && sb[1] < mB[3] + 8 && sb[3] > mB[1] - 8 }; }).sort((a, b) => a.d - b.d);
+    const nbPaint = (o, ghost) => { const b = o.b, nf = night > 0.5 ? 0.45 : 1, pal = o.inner ? [[178, 185, 194], [138, 146, 158], [158, 166, 177]] : [[246, 246, 244], [218, 219, 215], [232, 233, 230]], col = c => 'rgba(' + c.map(v => Math.round(v * nf)).join(',') + ',' + (ghost ? 0.28 : 1) + ')', ln = ghost ? 'rgba(90,100,112,.8)' : 'rgba(60,68,80,.45)';
+      b.pts.forEach((p, i) => { const q = b.pts[(i + 1) % b.pts.length], nx = (q[1] - p[1]) * (b.area > 0 ? 1 : -1), ny = -(q[0] - p[0]) * (b.area > 0 ? 1 : -1), mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, b.h / 2];
+        if (depth([mid[0] + nx, mid[1] + ny, mid[2]]) <= depth(mid)) return;
+        poly([P2([p[0], p[1], 0]), P2([q[0], q[1], 0]), P2([q[0], q[1], b.h]), P2([p[0], p[1], b.h])], col(sunH && nx * sunH[0] + ny * sunH[1] > 0 ? pal[0] : pal[1]), o.inner ? ln : 'rgba(150,152,150,.5)', 0.6); });
+      const top = b.pts.map(p => P2([p[0], p[1], b.h])); poly(top, col(pal[2]));
+      ctx.save(); ctx.setLineDash(b.how === 'assumed' ? [3, 2] : []); poly(top, null, ln, 0.8); ctx.restore(); };
+    NBD.filter(o => !o.ghost).forEach(o => nbPaint(o, false));
     /* the sun paths: each split where it passes behind the middle of the model, so the model hides what it should */
     const arcs = DAYS.map(d => { const ss = sunriseSunset(d.doy, lat, lon, lon / 15), out = []; if (!ss) return { d, pts:out };
       for (let h = ss.rise; h <= ss.set + 1e-6; h += 0.1) { const p = sunPos(d.doy, h, lat, lon, lon / 15); if (p.alt > -0.3) out.push({ h, w:domePt(p), alt:p.alt }); } return { d, pts:out }; });
@@ -36167,6 +36209,7 @@ function cdBlock(X, D) {
       poly(P, fill, q.ghost ? 'rgba(60,70,80,.3)' : 'rgba(0,0,0,.35)', q.thin ? 0.4 : 0.7);
       if (night < 0.5 && inShade(q)) poly(P, 'rgba(30,42,60,.30)');
       if (night > 0.05) { if (q.open === 'w' && !q.ghost) poly(P, winC); else if (q.fill.indexOf('rgba') !== 0) poly(P, 'rgba(12,18,32,' + 0.55 * night + ')'); } });
+    NBD.filter(o => o.ghost).forEach(o => nbPaint(o, true));
     drawWind(true); drawArcs(true);
     /* the arcs' names at their noon, with the noon height */
     arcs.forEach(a => { if (!a.pts.length) return; const m = a.pts.reduce((b, p) => p.alt > b.alt ? p : b), q = P2(m.w);
@@ -36198,11 +36241,11 @@ function cdBlock(X, D) {
         else { const q2 = P2([x - tw[0] * lean * 1.6, y - tw[1] * lean * 1.6, z + 1.6]); ctx.strokeStyle = 'rgba(70,110,170,.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(q2[0], q2[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); } } }
     /* the readout, on the picture too, so a PNG carries its hour */
     label(ctx, cdDoyLabel(CD.doy) + ' · ' + cdHM(CD.h) + ' ' + SY('solar time', 'hora solar', 'czas słoneczny') + ' · ' + (sp.alt > 0 ? SY('sun', 'sol', 'słońce') + ' ' + fmt(sp.alt, 0) + '° / ' + fmt(sp.azi, 0) + '°' : SY('night', 'noite', 'noc')), 10, 14, ink, '600 11px ' + MONO, 'left', 'middle');
-    if (attr) { ctx.font = F(9); const tt = t(attr), tw = ctx.measureText(tt).width; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillRect(W - tw - 14, H - 16, tw + 10, 13); label(ctx, tt, W - 9, H - 9.5, CH.muted, F(9), 'right', 'middle'); }
+    if (attr) { ctx.font = F(9); const tt = attr, tw = ctx.measureText(tt).width; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillRect(W - tw - 14, H - 16, tw + 10, 13); label(ctx, tt, W - 9, H - 9.5, CH.muted, F(9), 'right', 'middle'); }
     if (PN && ctx.canvas !== PN.canvas && ST.sc) { const sc = ST.sc, L2 = [['Macro', sc.macro], ['Meso', sc.meso], ['Micro', sc.micro]];
       L2.forEach(([n, o], i) => label(ctx, n + '  ' + fmt(o.G, 0) + ' W/m² · ' + fmt(o.T, 1) + ' °C · ' + fmt(o.RH, 0) + ' % · ' + fmt(o.wd, 0) + '° ' + cdCompass(o.wd) + ' ' + fmt(o.ws, 1) + ' m/s', 10, 30 + 13 * i, ink, '10.5px ' + MONO, 'left', 'middle')); }
     if (PN) PN.data.track = track.map(p => { const q = P2(p.w); return { h:p.h, x:q[0], y:q[1], day:p.day }; });
-    if (PN) { PN.data.handle = hq; PN.data.proj = fn => { const a0 = VM_AZ, e0 = VM_EL; VM_AZ = CD.az; VM_EL = CD.el; vmSetView(); try { return fn(P2); } finally { VM_AZ = a0; VM_EL = e0; vmSetView(); } }; }   // the dome's own view, outside the draw too
+    if (PN) { PN.data.handle = hq; PN.data.proj = fn => { camSet(); const a0 = VM_AZ, e0 = VM_EL; VM_AZ = CD.az; VM_EL = CD.el; vmSetView(); try { return fn(P2); } finally { VM_AZ = a0; VM_EL = e0; vmSetView(); } }; }   // the dome's own view, outside the draw too
   };
   /* ---- the page: the readout, the controls, the scene, the four readings ---- */
   const head = root.appendChild(el('div', { style:mono + ';line-height:1.6;padding:6px 10px;border:1px solid var(--line,#e3e6e2);border-radius:6px;background:var(--wash,#fafbf9);margin:0 0 8px' }));
@@ -36220,14 +36263,14 @@ function cdBlock(X, D) {
   const bar2 = root.appendChild(el('div', { style:'display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px' }));
   bar2.appendChild(HS.worked ? segCtl(SY('House', 'Casa', 'Dom'), [{ value:'vern', label:SY('Vernacular', 'Vernacular', 'Wernakularny') }, { value:'work', label:SY('Worked', 'Trabalhada', 'Przepracowany') }], CD.which, v => { CD.which = v; if (CD.play) { clearInterval(CD.play); CD.play = null; } root.replaceWith(cdBlock(X, D)); })
     : el('span', { style:'font-size:11.5px;color:var(--muted,#7b838b)', text:SY('House: vernacular — work it in Draw to set your version beside it', 'Casa: vernacular — trabalhe-a em Desenhar para pôr a sua versão ao lado', 'Dom: wernakularny — przepracuj go w Rysuj, by postawić obok swoją wersję') }));
-  bar2.appendChild(segCtl(SY('Map', 'Mapa', 'Mapa'), [{ value:'sat', label:SY('Satellite', 'Satélite', 'Satelita') }, { value:'map', label:SY('Street', 'Ruas', 'Ulice') }, { value:'none', label:SY('None', 'Nenhum', 'Brak') }], ENV.map, v => { ENV.map = v; refresh(); }));
+  bar2.appendChild(segCtl(SY('Map', 'Mapa', 'Mapa'), [{ value:'light', label:SY('Streets', 'Ruas', 'Ulice') }, { value:'sat', label:SY('Satellite', 'Satélite', 'Satelita') }, { value:'none', label:SY('None', 'Nenhum', 'Brak') }], CD.map, v => { CD.map = v; refresh(); }));
   bar2.appendChild(checkCtl(SY('Humidity', 'Humidade', 'Wilgotność'), CD.hum, v => { CD.hum = v; refresh(); }));
   bar2.appendChild(checkCtl(SY('Wind', 'Vento', 'Wiatr'), CD.wind, v => { CD.wind = v; refresh(); }));
   bar2.appendChild(checkCtl(SY('Rain', 'Chuva', 'Opady'), CD.rain, v => { CD.rain = v; refresh(); }));
   /* the neighbours: the same switch as Analyse › Sun; the meso scale (heat island, shade, wind) needs them */
   bar2.appendChild(checkCtl(SY('Neighbours', 'Vizinhos', 'Sąsiedzi'), !!ENV.nb, v => { ENV.nb = v; if (v && NB.status === 'failed') { NB.at = NB.want = null; NB.tries = 0; } loadNb(); readNb(); flowCache.clear(); refresh(); }));
-  bar2.appendChild(el('button', { class:'btn small', text:'↺', title:SY('Turn the view', 'Rodar a vista', 'Obróć widok'), onclick:() => { CD.az = (CD.az + 315) % 360; panel.draw(); } }));
-  bar2.appendChild(el('button', { class:'btn small', text:'↻', title:SY('Turn the view', 'Rodar a vista', 'Obróć widok'), onclick:() => { CD.az = (CD.az + 45) % 360; panel.draw(); } }));
+  const CD_VIEW = { SW:225, SE:135, NE:45, NW:315, Plan:180 };
+  bar2.appendChild(segCtl(SY('View', 'Vista', 'Widok'), Object.keys(CD_VIEW).map(k => ({ value:k, label:k === 'Plan' ? SY('Plan', 'Planta', 'Plan') : k })), ENV.view || 'SW', v => { ENV.view = v; ENV.az = CD_VIEW[v]; panel.draw(); }));
   const epwIn = el('input', { type:'file', accept:'.epw', style:'display:none', onchange:e => { const f = e.target.files && e.target.files[0]; if (!f) return; const rd = new FileReader();
     rd.onload = () => { try { const r = cdEpwParse(rd.result), d = distM({ lat:r.meta.lat, lon:r.meta.lon }, { lat, lon });
       cdEpwKeep(r); CD.src = 'epw'; if (d > 150000) { toast(SY('This EPW is ', 'Este EPW está a ', 'Ten EPW jest ') + fmt(d / 1000, 0) + SY(' km from the site: it is not used here', ' km do lugar: não é usado aqui', ' km od miejsca: nie jest tu używany')); CD.src = 'era5'; }
@@ -36237,7 +36280,7 @@ function cdBlock(X, D) {
   let srcSeg = srcCtl(); bar2.appendChild(srcSeg); bar2.appendChild(epwIn);
   bar2.appendChild(el('button', { class:'btn small', text:SY('Open an EPW…', 'Abrir um EPW…', 'Otwórz EPW…'), title:SY('A typical-year weather file (climate.onebuilding.org, PVGIS): read in this browser, never sent', 'Um ficheiro de clima de ano típico (climate.onebuilding.org, PVGIS): lido neste navegador, nunca enviado', 'Plik pogodowy roku typowego (climate.onebuilding.org, PVGIS): czytany w tej przeglądarce, nigdy nie wysyłany'), onclick:() => epwIn.click() }));
   const holder = root.appendChild(el('div'));
-  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun across the sky: along its arc for the hour, between the arcs for the day (any day between the solstices); past sunset, the night. Dragging the sky sideways also changes the day.', 'Arraste o sol pelo céu: ao longo do arco muda a hora, entre os arcos muda o dia (qualquer dia entre os solstícios); depois do pôr do sol, a noite. Arrastar o céu na horizontal também muda o dia.', 'Przeciągnij słońce po niebie: wzdłuż łuku zmienia się godzina, między łukami dzień (każdy dzień między przesileniami); po zachodzie — noc. Przeciągnięcie nieba w bok też zmienia dzień.'),
+  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun across the sky: along its arc for the hour, between the arcs for the day; on the moon’s dashed line, the night. Drag off the sun to turn the view, as in Place › Environmental.', 'Arraste o sol pelo céu: ao longo do arco muda a hora, entre os arcos muda o dia; na linha tracejada da lua, a noite. Arraste fora do sol para rodar a vista, como em Lugar › Ambiente.', 'Przeciągnij słońce po niebie: wzdłuż łuku zmienia się godzina, między łukami dzień; na przerywanej linii księżyca — noc. Przeciągnij poza słońcem, by obrócić widok, jak w Położenie › Otoczenie.'),
     heightFn:w => Math.max(300, Math.min(620, w < 600 ? w * 0.72 + 40 : w * 0.62)), render, csv:() => cdCsv() });
   const cards = root.appendChild(el('div', { class:'cdcards', style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:8px 0 4px' }));
   root.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
@@ -36282,7 +36325,7 @@ function cdBlock(X, D) {
   cv.addEventListener('pointerdown', ev => { const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, d = panel.data, hq = d.handle;
     const nearTrack = d.track && d.track.some(p => Math.hypot(p.x - x, p.y - y) < 14);
     const onSun = hq && (Math.hypot(hq[0] - x, hq[1] - y) < 22 || nearTrack);
-    CD.drag = onSun ? { k:'sun', d0:CD.doy, tr0:(d.track || []).filter(p => !p.day) } : { k:'sky', x0:x, d0:CD.doy };
+    CD.drag = onSun ? { k:'sun', d0:CD.doy, tr0:(d.track || []).filter(p => !p.day) } : { k:'orbit', x0:x, az0:isFinite(+ENV.az) ? +ENV.az : 225 };
     if (CD.play) playB.click(); try { cv.setPointerCapture(ev.pointerId); } catch (e) {} cv.style.cursor = 'grabbing'; });
   cv.addEventListener('pointermove', ev => { if (!CD.drag) return; const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
     if (CD.drag.k === 'sun') { const tr = panel.data.track || [], h = cdNearestHour(tr, x, y), tn = tr.reduce((m, p) => { const dd = Math.hypot(p.x - x, p.y - y); return dd < m.d ? { d:dd, day:p.day } : m; }, { d:Infinity }), dT = tn.d;
@@ -36293,7 +36336,7 @@ function cdBlock(X, D) {
       if (n0.d < 14 && (!g || n0.d < g.d + 6)) { const hh = Math.round(n0.h * 4) / 4; if (CD.doy !== CD.drag.d0 || Math.abs(hh - CD.h) > 0.01) { CD.doy = CD.drag.d0; CD.h = hh; refresh(); } }
       else if (g && !(!tn.day && dT < 14)) { const hh = Math.round(g.h * 20) / 20; if (g.doy !== CD.doy || Math.abs(hh - CD.h) > 0.01) { CD.doy = g.doy; CD.h = hh; refresh(); } }
       else if (h != null && Math.abs(h - CD.h) > 0.04) { CD.h = Math.round(h * 4) / 4; refresh(); } }
-    else { const d = cdDragDoy(CD.drag.d0, x - CD.drag.x0, r.width); if (d !== CD.doy) { CD.doy = d; refresh(); } } });
+    else if (ENV.view !== 'Plan') { ENV.az = (((CD.drag.az0 + (x - CD.drag.x0) * 0.4) % 360) + 360) % 360; panel.draw(); } });
   const end = () => { CD.drag = null; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   /* ---- the motion: wind, fog and rain move while the scene is on screen ---- */
   function kick() { if (raf || reduce) return; raf = requestAnimationFrame(loop); }
@@ -38755,7 +38798,7 @@ Object.assign(STATIC_PT, {
   ex2p: 'Para onde o edifício se volta, quão compacto é, o que faz a sua cobertura, quanto vidro leva cada fachada, onde ficam os compartimentos em relação ao sol, e como o ar atravessa a planta. Nenhuma destas se resolve com um coeficiente de transmissão térmica máximo.',
   ex3h: 'Um companheiro, não um substituto',
   ex3p: 'O Construction Advisor responde ao SCE e diz o que uma envolvente não pode exceder. Este traz apenas as zonas climáticas do SCE, como leitura do território, e nenhum dos seus limites. Use-os por essa ordem: dê forma ao edifício aqui, e leve-o depois ali para ser verificado.',
-  privacyNote: 'Nada é carregado; o seu trabalho fica neste navegador. O que sai dele, só para preencher algo: as coordenadas, para dois serviços de elevação quando carrega em Consultar e para o Open-Meteo quando carrega em Buscar na web; a área do mapa, para a Esri e o OpenStreetMap, pelos mosaicos; a posição do lote, para os servidores Overpass do OpenStreetMap, pelos edifícios vizinhos e, quando desloca o lote, para o Open-Meteo, pela altitude do terreno, e para o Nominatim, pelo concelho; uma morada que procure, para o Nominatim do OpenStreetMap; para a cúpula climática da Síntese, as coordenadas para o Open-Meteo, pelo ERA5 horário e pelas altitudes do terreno (Copernicus DEM). Um ficheiro EPW que abra é lido neste navegador e nunca é enviado.',
+  privacyNote: 'Nada é carregado; o seu trabalho fica neste navegador. O que sai dele, só para preencher algo: as coordenadas, para dois serviços de elevação quando carrega em Consultar e para o Open-Meteo quando carrega em Buscar na web; a área do mapa, para a Esri e o OpenStreetMap, pelos mosaicos; a posição do lote, para os servidores Overpass do OpenStreetMap, pelos edifícios vizinhos e, quando desloca o lote, para o Open-Meteo, pela altitude do terreno, e para o Nominatim, pelo concelho; uma morada que procure, para o Nominatim do OpenStreetMap; para a cúpula climática da Síntese, as coordenadas para o Open-Meteo, pelo ERA5 horário e pelas altitudes do terreno (Copernicus DEM), e ao Overpass as ruas à volta do lote, como os seus edifícios. Um ficheiro EPW que abra é lido neste navegador e nunca é enviado.',
   footTag: 'Um conselheiro de desenho bioclimático para estudantes de arquitectura, escrito para as decisões que se tomam antes de um regulamento ter algo a dizer sobre elas.',
   footAuthor: 'Autor',
   footInst: 'Instituição',
@@ -38763,7 +38806,7 @@ Object.assign(STATIC_PT, {
   footClass: 'Classificação',
   footClassBody: 'Köppen–Geiger, na formalização de Peel, Finlayson e McMahon (2007), calculada a partir das normais que introduzir; para um local em Portugal, as zonas climáticas de Inverno e de Verão do Manual SCE, a partir da região e da altitude.',
   footPriv: 'Privacidade',
-  footPrivBody: 'Nada é carregado nem guardado fora deste navegador. As coordenadas só vão para os serviços que preenchem algo: elevação (Consultar), Open-Meteo (Buscar na web), os mosaicos do mapa (Esri, OpenStreetMap), os edifícios vizinhos (Overpass), a pesquisa de moradas (Nominatim) e, quando o lote se desloca, a sua altitude (Open-Meteo) e o seu concelho (Nominatim); a cúpula climática pede ao Open-Meteo o ERA5 horário e as altitudes do terreno (Copernicus DEM). Um EPW que abra nunca sai do navegador.',
+  footPrivBody: 'Nada é carregado nem guardado fora deste navegador. As coordenadas só vão para os serviços que preenchem algo: elevação (Consultar), Open-Meteo (Buscar na web), os mosaicos do mapa (Esri, OpenStreetMap), os edifícios vizinhos (Overpass), a pesquisa de moradas (Nominatim) e, quando o lote se desloca, a sua altitude (Open-Meteo) e o seu concelho (Nominatim); a cúpula climática pede ao Open-Meteo o ERA5 horário e as altitudes do terreno (Copernicus DEM), e ao Overpass as ruas à volta do lote, como os seus edifícios. Um EPW que abra nunca sai do navegador.',
   footMethods: 'Métodos e fontes',
   footArch: 'Bibliografia dos arquétipos',
   footLegal: '© 2026 Nuno Dinis Cortiços. Este é um instrumento pedagógico. Reporta o que a literatura de projecto recomenda e nomeia a fonte de cada recomendação, mas uma orientação não é um cálculo e esta aplicação não é um modelo energético. Nada do que reporta constitui declaração de conformidade, e nada disto substitui as verificações exigidas no âmbito do SCE.'
