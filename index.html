@@ -36087,6 +36087,29 @@ function cdBlock(X, D) {
     const poly = (P, fill, stroke, lw) => { ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); } };
     const snowLying = M && M.sd > 1;
     poly(ring(Rg), 'rgb(' + mix(snowLying ? [244, 247, 251] : [236, 238, 232], [52, 58, 66], night * 0.75).join(',') + ')', night > 0.5 ? 'rgba(255,255,255,.15)' : '#d5d9d2', 1);
+    /* the ground as in Place › Environmental: its base map on the disc (satellite, streets or none, the choice shared with it), in the light of the hour */
+    let attr = null;
+    if (ENV.map !== 'none' && typeof TILE_SRC !== 'undefined' && TILE_SRC[ENV.map]) {
+      const src = TILE_SRC[ENV.map], cosl = Math.cos(pos.lat * RAD), z = Math.max(14, Math.min(src.max, Math.floor(Math.log2(40075016.686 * cosl / (0.8 * Rg)))));
+      const o = P2([0, 0, 0]), ex = P2([1, 0, 0]), ey = P2([0, 1, 0]); let shown = 0;   // the screen per metre east and north: the ground is flat, the view parallel
+      const level = (zl, fine) => { const mpp = 40075016.686 * cosl / Math.pow(2, zl) / 256, xy = mercTile(pos.lat, pos.lon, zl), span = Rg / (256 * mpp);
+        for (let tx = Math.floor(xy[0] - span); tx <= Math.floor(xy[0] + span); tx++) for (let ty = Math.floor(xy[1] - span); ty <= Math.floor(xy[1] + span); ty++) {
+          const tile = tileImg(src.url(zl, tx, ty), () => { if (PN && root.isConnected) PN.draw(); });
+          if (!tile.ok || (fine && tile.blank)) continue; shown++;
+          const q0 = P2([(tx - xy[0]) * 256 * mpp, -(ty - xy[1]) * 256 * mpp, 0]);
+          ctx.save(); ctx.transform((ex[0] - o[0]) * mpp, (ex[1] - o[1]) * mpp, -(ey[0] - o[0]) * mpp, -(ey[1] - o[1]) * mpp, q0[0], q0[1]); ctx.drawImage(tile.img, 0, 0, 256.8, 256.8); ctx.restore(); } };
+      ctx.save(); ctx.beginPath(); ring(Rg).forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.clip();
+      if (z - 3 >= 12) level(z - 3, false); level(z, true); ctx.restore();
+      if (shown) { poly(ring(Rg), 'rgba(255,255,255,.14)'); attr = src.attr; }
+      /* the light on the ground: brighter under a clear sky and a high sun, duller under cloud, dark once the sun is down; white under snow lying */
+      const sunF = Math.max(0, Math.min(1, (sp.alt + 2) / 22)), dim = Math.min(0.72, 0.42 * cc * (0.55 + 0.45 * sunF) + 0.55 * (1 - sunF)), lift = 0.3 * (1 - cc) * sunF;
+      if (shown && dim > 0.01) poly(ring(Rg), 'rgba(22,28,38,' + dim.toFixed(3) + ')');
+      if (shown && lift > 0.01) { ctx.save(); ctx.globalCompositeOperation = 'screen'; poly(ring(Rg), 'rgba(255,241,210,' + lift.toFixed(3) + ')'); ctx.restore(); }
+      if (shown && snowLying) poly(ring(Rg), 'rgba(246,248,252,' + (0.55 * (1 - night * 0.5)).toFixed(2) + ')');
+    }
+    poly(ring(Rg), null, night > 0.5 ? 'rgba(255,255,255,.2)' : CH.line, 1.2);
+    for (let a = 0; a < 360; a += 15) { const big = a % 90 === 0, r1 = Rg * (big ? 0.93 : 0.97), p0 = P2([r1 * Math.sin(a * RAD), r1 * Math.cos(a * RAD), 0]), p1 = P2([Rg * Math.sin(a * RAD), Rg * Math.cos(a * RAD), 0]);
+      ctx.strokeStyle = night > 0.5 ? 'rgba(255,255,255,.5)' : big ? CH.ink2 : CH.muted; ctx.lineWidth = big ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke(); }
     poly(ring(Rs), null, night > 0.5 ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.08)', 1);
     /* the dome's two meridians, north–south and east–west over the zenith, so the sun paths read on a sky */
     [0, 90].forEach(a0 => { ctx.save(); ctx.strokeStyle = night > 0.5 ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.07)'; ctx.setLineDash([3, 4]); ctx.lineWidth = 1; ctx.beginPath();
@@ -36115,21 +36138,23 @@ function cdBlock(X, D) {
     const arcs = DAYS.map(d => { const ss = sunriseSunset(d.doy, lat, lon, lon / 15), out = []; if (!ss) return { d, pts:out };
       for (let h = ss.rise; h <= ss.set + 1e-6; h += 0.1) { const p = sunPos(d.doy, h, lat, lon, lon / 15); if (p.alt > -0.3) out.push({ h, w:domePt(p), alt:p.alt }); } return { d, pts:out }; });
     const track = []; for (let h = 0; h <= 24.001; h += 0.1) { const tp = trackPt(h); track.push(Object.assign({ h }, tp)); }
-    const strokePath = (pts, col, lw, dash, front) => { ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash || []); ctx.beginPath(); let on = false;
+    const strokePath = (pts, col, lw, dash, front, halo) => { if (halo) strokePath(pts, 'rgba(255,255,255,' + (front ? halo : halo * 0.6) + ')', lw + 2.6, [], front);
+      ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineCap = halo && !dash ? 'round' : 'butt'; ctx.setLineDash(dash || []); ctx.beginPath(); let on = false;
       pts.forEach(p => { const f = depth(p.w) > 0; if (f !== front) { on = false; return; } const q = P2(p.w); if (!on) { ctx.moveTo(q[0], q[1]); on = true; } else ctx.lineTo(q[0], q[1]); }); ctx.stroke(); ctx.restore(); };
-    const drawArcs = front => { arcs.forEach(a => strokePath(a.pts, a.d.col, 1.6, [], front));
+    const halo = night > 0.5 ? 0 : 0.85;
+    const drawArcs = front => { arcs.forEach(a => strokePath(a.pts, a.d.col, 1.8, [7, 4], front, halo));
       strokePath(track.filter(p => !p.day), night > 0.5 ? 'rgba(203,213,225,.6)' : 'rgba(100,116,139,.45)', 1.4, [4, 4], front);
-      strokePath(track.filter(p => p.day), '#D97706', 3.2, [], front); };
+      strokePath(track.filter(p => p.day), '#D97706', 2.8, null, front, halo); };
     /* the wind, in the Ventilation tab's colours: blue slow wake, green-yellow free stream, orange-red fast shoulders */
     const wsM = ST.sc ? ST.sc.meso.ws : 0;
     const drawWind = front => { if (!CD.wind || !ST.fl || wsM < 0.2) return; const vs = Math.max(0.3, wsM / 5);
-      ST.fl.lines.forEach((L, li) => { for (let j = 1; j < L.pts.length; j++) { const a = L.pts[j - 1], b = L.pts[j]; if ((depth(a) > 0) !== front) continue;
+      ST.fl.lines.forEach((L, li) => { for (let j = 1; j < L.pts.length; j++) { const a = L.pts[j - 1], b = L.pts[j]; if ((depth(a) > 0) !== front || Math.hypot(a[0], a[1]) > Rg * 0.98 || Math.hypot(b[0], b[1]) > Rg * 0.98) continue;
         const c = speedRGB(b[3]), pa = P2(a), pb = P2(b); ctx.strokeStyle = 'rgba(' + c.join(',') + ',' + (li % 2 ? 0.55 : 0.8) + ')'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke(); }
         if (!reduce) for (let k = 0; k < 3; k++) { const sv = ((tNow * 0.004 * vs * 10 + k / 3 + li * 0.137) % 1) * L.len; let j = 1; while (j < L.cum.length - 1 && L.cum[j] < sv) j++;
-          const a = L.pts[j - 1], b = L.pts[j], f = (sv - L.cum[j - 1]) / ((L.cum[j] - L.cum[j - 1]) || 1), w = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2]]; if ((depth(w) > 0) !== front) continue;
+          const a = L.pts[j - 1], b = L.pts[j], f = (sv - L.cum[j - 1]) / ((L.cum[j] - L.cum[j - 1]) || 1), w = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2]]; if ((depth(w) > 0) !== front || Math.hypot(w[0], w[1]) > Rg * 0.98) continue;
           const q = P2(w), c = speedRGB(b[3]); ctx.fillStyle = 'rgb(' + c.join(',') + ')'; ctx.beginPath(); ctx.arc(q[0], q[1], 2.3, 0, 6.284); ctx.fill(); }
         /* an arrowhead at the line's end, so a still picture keeps the direction */
-        const e = L.pts[L.pts.length - 1], d0 = L.pts[Math.max(0, L.pts.length - 3)]; if ((depth(e) > 0) === front) { const q1 = P2(e), q0 = P2(d0), an = Math.atan2(q1[1] - q0[1], q1[0] - q0[0]), c = speedRGB(e[3]);
+        let ie = L.pts.length - 1; while (ie > 2 && Math.hypot(L.pts[ie][0], L.pts[ie][1]) > Rg * 0.98) ie--; const e = L.pts[ie], d0 = L.pts[Math.max(0, ie - 2)]; if ((depth(e) > 0) === front && ie > 2) { const q1 = P2(e), q0 = P2(d0), an = Math.atan2(q1[1] - q0[1], q1[0] - q0[0]), c = speedRGB(e[3]);
           ctx.fillStyle = 'rgba(' + c.join(',') + ',.9)'; ctx.beginPath(); ctx.moveTo(q1[0] + 6 * Math.cos(an), q1[1] + 6 * Math.sin(an)); ctx.lineTo(q1[0] + 4 * Math.cos(an + 2.5), q1[1] + 4 * Math.sin(an + 2.5)); ctx.lineTo(q1[0] + 4 * Math.cos(an - 2.5), q1[1] + 4 * Math.sin(an - 2.5)); ctx.fill(); } }); };
     drawArcs(false); drawWind(false);
     /* the model as drawn in Draw: its faces in Draw's own order and colours; at night the walls darken and the windows light */
@@ -36145,7 +36170,14 @@ function cdBlock(X, D) {
     drawWind(true); drawArcs(true);
     /* the arcs' names at their noon, with the noon height */
     arcs.forEach(a => { if (!a.pts.length) return; const m = a.pts.reduce((b, p) => p.alt > b.alt ? p : b), q = P2(m.w);
-      label(ctx, a.d.key + ' · ' + fmt(m.alt, 0) + '°', q[0], q[1] - 7, a.d.col, F(10, '600'), 'center', 'bottom'); });
+      const tx = cdDoyLabel(a.d.doy) + ' · ' + fmt(m.alt, 0) + '°'; ctx.font = F(10, '600'); const tw = ctx.measureText(tx).width;
+      ctx.fillStyle = night > 0.5 ? 'rgba(15,23,42,.7)' : 'rgba(255,255,255,.85)'; ctx.fillRect(q[0] - tw / 2 - 4, q[1] - 21, tw + 8, 14); label(ctx, tx, q[0], q[1] - 14, a.d.col, F(10, '600'), 'center', 'middle'); });
+    /* the day chosen: its even hours marked, and its name at noon when it is not one of the three */
+    { const up = track.filter(p => p.day); for (let h = 2; h <= 22; h += 2) { const p = up.find(t => Math.abs(t.h - h) < 0.051); if (!p) continue; const q = P2(p.w);
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(q[0], q[1], 3.6, 0, 6.284); ctx.fill(); ctx.fillStyle = '#D97706'; ctx.beginPath(); ctx.arc(q[0], q[1], 2.4, 0, 6.284); ctx.fill();
+        label(ctx, String(h), q[0], q[1] - 6, '#B45309', F(9, '600'), 'center', 'bottom'); }
+      if (up.length && !DAYS.some(d => d.doy === CD.doy)) { const m = up.reduce((b, p) => p.sp.alt > b.sp.alt ? p : b), q = P2(m.w), t = cdDoyLabel(CD.doy) + ' · ' + fmt(m.sp.alt, 0) + '°';
+        ctx.font = F(10, '600'); const tw = ctx.measureText(t).width; ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(q[0] + 8, q[1] - 16, tw + 8, 14); label(ctx, t, q[0] + 12, q[1] - 9, '#B45309', F(10, '600'), 'left', 'middle'); } }
     /* the sun, or the moon: the handle to drag */
     const tp = trackPt(CD.h), hq = P2(tp.w);
     if (tp.day) { const rG = 12 + 30 * Gn * (1 - cc * 0.6), g = ctx.createRadialGradient(hq[0], hq[1], 2, hq[0], hq[1], rG);
@@ -36166,6 +36198,7 @@ function cdBlock(X, D) {
         else { const q2 = P2([x - tw[0] * lean * 1.6, y - tw[1] * lean * 1.6, z + 1.6]); ctx.strokeStyle = 'rgba(70,110,170,.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(q2[0], q2[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); } } }
     /* the readout, on the picture too, so a PNG carries its hour */
     label(ctx, cdDoyLabel(CD.doy) + ' · ' + cdHM(CD.h) + ' ' + SY('solar time', 'hora solar', 'czas słoneczny') + ' · ' + (sp.alt > 0 ? SY('sun', 'sol', 'słońce') + ' ' + fmt(sp.alt, 0) + '° / ' + fmt(sp.azi, 0) + '°' : SY('night', 'noite', 'noc')), 10, 14, ink, '600 11px ' + MONO, 'left', 'middle');
+    if (attr) { ctx.font = F(9); const tt = t(attr), tw = ctx.measureText(tt).width; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillRect(W - tw - 14, H - 16, tw + 10, 13); label(ctx, tt, W - 9, H - 9.5, CH.muted, F(9), 'right', 'middle'); }
     if (PN && ctx.canvas !== PN.canvas && ST.sc) { const sc = ST.sc, L2 = [['Macro', sc.macro], ['Meso', sc.meso], ['Micro', sc.micro]];
       L2.forEach(([n, o], i) => label(ctx, n + '  ' + fmt(o.G, 0) + ' W/m² · ' + fmt(o.T, 1) + ' °C · ' + fmt(o.RH, 0) + ' % · ' + fmt(o.wd, 0) + '° ' + cdCompass(o.wd) + ' ' + fmt(o.ws, 1) + ' m/s', 10, 30 + 13 * i, ink, '10.5px ' + MONO, 'left', 'middle')); }
     if (PN) PN.data.track = track.map(p => { const q = P2(p.w); return { h:p.h, x:q[0], y:q[1], day:p.day }; });
@@ -36187,6 +36220,7 @@ function cdBlock(X, D) {
   const bar2 = root.appendChild(el('div', { style:'display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px' }));
   bar2.appendChild(HS.worked ? segCtl(SY('House', 'Casa', 'Dom'), [{ value:'vern', label:SY('Vernacular', 'Vernacular', 'Wernakularny') }, { value:'work', label:SY('Worked', 'Trabalhada', 'Przepracowany') }], CD.which, v => { CD.which = v; if (CD.play) { clearInterval(CD.play); CD.play = null; } root.replaceWith(cdBlock(X, D)); })
     : el('span', { style:'font-size:11.5px;color:var(--muted,#7b838b)', text:SY('House: vernacular — work it in Draw to set your version beside it', 'Casa: vernacular — trabalhe-a em Desenhar para pôr a sua versão ao lado', 'Dom: wernakularny — przepracuj go w Rysuj, by postawić obok swoją wersję') }));
+  bar2.appendChild(segCtl(SY('Map', 'Mapa', 'Mapa'), [{ value:'sat', label:SY('Satellite', 'Satélite', 'Satelita') }, { value:'map', label:SY('Street', 'Ruas', 'Ulice') }, { value:'none', label:SY('None', 'Nenhum', 'Brak') }], ENV.map, v => { ENV.map = v; refresh(); }));
   bar2.appendChild(checkCtl(SY('Humidity', 'Humidade', 'Wilgotność'), CD.hum, v => { CD.hum = v; refresh(); }));
   bar2.appendChild(checkCtl(SY('Wind', 'Vento', 'Wiatr'), CD.wind, v => { CD.wind = v; refresh(); }));
   bar2.appendChild(checkCtl(SY('Rain', 'Chuva', 'Opady'), CD.rain, v => { CD.rain = v; refresh(); }));
