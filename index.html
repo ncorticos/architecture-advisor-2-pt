@@ -9512,7 +9512,7 @@ function buildEnvironment(host) {
     if (d.kind === 'loc') { locTo(d.L, x, y); return; }
     if (d.kind === 'rot') { const r = Math.round((((bearing(x, y) - d.off) % 360) + 360) % 360); if (r !== G.rot) { G.rot = r; refreshEnv(); } return; }
     if (d.kind === 'sun') { const FR = envFrame(envPanel.W, envPanel.H); nearestSun(sp => P3(FR, ...domePt(FR, sp)))(x, y); return; }
-    if (d.kind === 'orbit') { ENV.az = (((d.az0 + (x - d.x0) * 0.4) % 360) + 360) % 360; if (ENV.view !== 'Plan') ENV.el = Math.round(clamp(d.el0 + (y - d.y0) * 0.3, 8, 89) * 10) / 10; refreshEnv(); return; }
+    if (d.kind === 'orbit') { ENV.az = (((d.az0 + (x - d.x0) * 0.4) % 360) + 360) % 360; if (ENV.view !== 'Plan') ENV.el = Math.round(clamp(d.el0 - (y - d.y0) * 0.3, 8, 89) * 10) / 10; refreshEnv(); return; }
     /* the ground slides under the building: the building keeps the centre,
        its plot moves the other way */
     const FR = envFrame(envPanel.W, envPanel.H), xp = (x - d.x) / FR.s, yp = -(y - d.y) / (FR.s * FR.se);
@@ -36452,7 +36452,7 @@ function cdBlock(X, D) {
        the night is the hour's slider or Play the day — and there the moon drags along its own dashed track */
     if (CD.drag.k === 'sun' && CD.drag.night) { const h = cdNearestHour(panel.data.track || [], x, y); if (h != null && Math.abs(h - CD.h) > 0.04) { CD.h = Math.round(h * 4) / 4; refresh(); } }
     else if (CD.drag.k === 'sun') { const g = nearSky(x, y); if (g) { const hh = Math.round(g.h * 20) / 20; if (g.doy !== CD.doy || Math.abs(hh - CD.h) > 0.01) { CD.doy = g.doy; CD.h = hh; refresh(); } } }
-    else if (ENV.view !== 'Plan') { ENV.az = (((CD.drag.az0 + (x - CD.drag.x0) * 0.4) % 360) + 360) % 360; ENV.el = Math.round(Math.max(8, Math.min(89, CD.drag.el0 + (y - CD.drag.y0) * 0.3)) * 10) / 10; panel.draw(); } });
+    else if (ENV.view !== 'Plan') { ENV.az = (((CD.drag.az0 + (x - CD.drag.x0) * 0.4) % 360) + 360) % 360; ENV.el = Math.round(Math.max(8, Math.min(89, CD.drag.el0 - (y - CD.drag.y0) * 0.3)) * 10) / 10; panel.draw(); } });
   const end = () => { CD.drag = null; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   /* ---- the motion: wind, fog and rain move while the scene is on screen ---- */
   function kick() { if (raf || reduce) return; raf = requestAnimationFrame(loop); }
