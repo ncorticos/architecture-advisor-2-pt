@@ -2,7 +2,7 @@
 // and the day drag. Offline: no network. Then, with the network, the dome on a study: night at 0 W/m² with every reading,
 // and a turned model changing the wind and the sun on the glass.
 const L = require('./lib');
-(async () => { const [file, study] = process.argv.slice(2), b = await L.launch(), p = await L.page(b, file); let bad = 0;
+(async () => { const [file, study, epw] = process.argv.slice(2), b = await L.launch(), p = await L.page(b, file); let bad = 0;
   const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; };
   const r = await p.evaluate(() => {
     /* a synthetic EPW: Lisbon, UTC+0; dry bulb 10 + hour/2, RH 70, DNI 800, DHI 100, rain 1 mm in the first 24 rows at −1 °C */
@@ -46,6 +46,7 @@ const L = require('./lib');
   if (study) {
     await L.net(p, require("path").join(require("os").tmpdir(), "aa2-netcache")); await p.evaluate(() => setLanguage('pt')); await p.setInputFiles('#inpStudyFile', study); await p.waitForTimeout(2500);
     await p.evaluate(() => { const t = document.querySelector('.subtabs .tab[data-syn="l02"]'); if (t) t.click(); });
+    if (epw) { await p.waitForTimeout(800); await p.setInputFiles('.cdome input[type=file]', epw); }   // an EPW instead of the ERA5, when Open-Meteo's allowance is spent
     const t0 = Date.now(); while (Date.now() - t0 < 240000 && !(await p.evaluate(() => { const d = document.querySelector('.cdome'); return !!(d && d.cdState && d.cdState().sc); }))) await p.waitForTimeout(2000);
     const box = await (await p.$('.cdome canvas')).boundingBox();
     const drag = async h => { const q = await p.evaluate(h => { const d = document.querySelector('.cdome'), T = d.cdPanel.data.track, hq = d.cdPanel.data.handle; const best = T.reduce((a, b) => Math.abs(b.h - h) < Math.abs(a.h - h) ? b : a); return { from:hq, to:[best.x, best.y] }; }, h);
@@ -56,9 +57,19 @@ const L = require('./lib');
     ok(n.h > 20 && n.alt < 0, 'dragging the sun past sunset reaches the night: ' + n.h + ' h, sun at ' + n.alt.toFixed(1) + '°');
     ok(n.G.every(g => g === 0), 'at night the radiation is 0 W/m² at the three scales');
     ok(n.full && n.cards.length === 4, 'at night the four readings still show the three scales');
+    const wasV = await p.evaluate(() => /casa vernacular|vernacular house|domu wernakularnym/i.test(document.querySelector('.cdome').innerText));
     const before = await p.evaluate(() => { const r = document.querySelectorAll('.cdome input[type=range]'); r[1].value = 15; r[1].dispatchEvent(new Event('input')); const s = document.querySelector('.cdome').cdState(); return { wd:s.sc.micro.wd, ws:s.sc.micro.ws, glass:s.sc.micro.glass, lines:JSON.stringify(s.fl.lines[0].pts.slice(0, 5)) }; });
     const after = await p.evaluate(() => { const r0 = modelRot(); MASS.rot = (MASS.rot + 90) % 360; if (modelRot() === r0) { try { const V = vernRead().V; V.bodyStudy[0].MASS.rot = (V.bodyStudy[0].MASS.rot + 90) % 360; } catch (e) {} }
       const host = document.querySelector('#page-synthesis'); host.innerHTML = ''; buildSynthesis(host); synShow(); const s = document.querySelector('.cdome').cdState(); return { r0, r1:modelRot(), wd:s.sc.micro.wd, ws:s.sc.micro.ws, glass:s.sc.micro.glass, lines:JSON.stringify(s.fl.lines[0].pts.slice(0, 5)) }; });
     ok(after.r1 !== after.r0 && (after.lines !== before.lines || Math.abs(after.ws - before.ws) > 1e-3) && Math.abs(after.glass - before.glass) > 1e-3, 'turning the model ' + after.r0 + '° → ' + after.r1 + '° changes the streamlines and the sun on the glass (' + before.glass.toFixed(2) + ' → ' + after.glass.toFixed(2) + ' kW)');
+    const vw = await p.evaluate(async () => { const d0 = document.querySelector('.cdome'), t0 = d0.querySelector('.panel-title, h3, b') ; const titleW = d0.innerText.split('\n').find(l => /casa trabalhada|worked house|przepracowanym domu/i.test(l)) || '';
+      const btn = [...d0.querySelectorAll('button')].find(x => /^(Vernacular|Wernakularny)$/.test(x.textContent.trim())); if (!btn) return { titleW, seg:false };
+      btn.click(); await new Promise(r => setTimeout(r, 400)); const d = document.querySelector('.cdome'), s = d.cdState();
+      return { titleW, seg:true, titleV:d.innerText.split('\n').find(l => /casa vernacular|vernacular house|domu wernakularnym/i.test(l)) || '', glass:s.sc.micro.glass }; });
+    ok(vw.seg && vw.titleW && vw.titleV, 'once worked, the dome stands the worked house and offers the vernacular beside it');
+    if (wasV) ok(vw.seg && Math.abs(vw.glass - before.glass) < 0.05, 'the vernacular keeps its own orientation and glass (' + (vw.glass || 0).toFixed(2) + ' kW, as before the turn ' + before.glass.toFixed(2) + ')');
+    const v0 = await p.evaluate(() => { vernApply('all'); const host = document.querySelector('#page-synthesis'); host.innerHTML = ''; buildSynthesis(host); synShow(); const d = document.querySelector('.cdome');
+      return { title:/casa vernacular|vernacular house|domu wernakularnym/i.test(d.innerText), seg:!![...d.querySelectorAll('button')].find(x => /^(Vernacular|Wernakularny)$/.test(x.textContent.trim())) }; });
+    ok(v0.title && !v0.seg, 'a house not yet worked on stands as the vernacular, with nothing to switch to');
   }
   console.log(bad ? bad + ' failed' : 'all ok', '· errors', p.errs.slice(0, 3)); await b.close(); process.exit(bad ? 1 : 0); })();
