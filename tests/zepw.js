@@ -5,6 +5,9 @@ const L = require('./lib');
   await p.setInputFiles('#inpStudyFile', study); await p.waitForTimeout(2500);
   await p.evaluate(() => { const t = document.querySelector('.subtabs .tab[data-syn="l02"]'); if (t) t.click(); }); await p.waitForTimeout(800);
   await p.setInputFiles('.cdome input[type=file]', epw); await p.waitForTimeout(2500);
+  /* nbOn */ await p.evaluate(() => { const c = [...document.querySelectorAll('.cdome label')].find(l => /Vizinhos|Neighbours|Sąsiedzi/.test(l.textContent)); const i = c && c.querySelector('input'); if (i && !i.checked) i.click(); });
+  { const t0 = Date.now(); while (Date.now() - t0 < 120000 && await p.evaluate(() => NB.status === 'loading' || !NB.list || !NB.list.length)) await p.waitForTimeout(2000); await p.evaluate(() => { const r = document.querySelectorAll('.cdome input[type=range]'); r[1].dispatchEvent(new Event('input')); }); await p.waitForTimeout(800); }
+  if (process.env.VERN) { await p.evaluate(() => { const b = [...document.querySelectorAll('.cdome button')].find(x => /^(Vernacular|Wernakularny)$/.test(x.textContent.trim())); if (b) b.click(); }); await p.waitForTimeout(1500); }
   for (const [n, d, h] of [['epw-winter', 20, 9.5], ['epw-summer', 196, 15]]) {
     await p.evaluate(([d, h]) => { const r = document.querySelectorAll('.cdome input[type=range]'); r[0].value = d; r[0].dispatchEvent(new Event('input')); r[1].value = h; r[1].dispatchEvent(new Event('input')); }, [d, h]); await p.waitForTimeout(800);
     console.log(n, await p.evaluate(() => document.querySelector('.cdome > div').innerText.replace(/\n/g, ' / ')));
