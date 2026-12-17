@@ -1618,7 +1618,7 @@ let MASS = null, ROOF = null, OPEN = null, SUNSP = null, RWIN = null, TURB = nul
    (null: on the site's own coordinates). */
 /** The openings that run into each other in the Openings view, as their names in pairs. */
 let OPEN_CLASH = [];
-const ENV = { doy:172, h:12, map:'light', view:'SW', az:225, plot:null, wide:false, nb:true };
+const ENV = { doy:172, h:12, map:'light', view:'SW', az:225, el:30, plot:null, wide:false, nb:true };
 /* --- base-map tiles, drawn straight onto the canvas ------------------------
    Two public tile services in the Web Mercator grid, no key needed:
    satellite imagery from Esri World Imagery and the street map from
@@ -8794,13 +8794,15 @@ function buildEnvironment(host) {
     const all = F.flatMap(q => q.P), bb = [Math.min(...all.map(p => p[0])), Math.min(...all.map(p => p[1])), Math.max(...all.map(p => p[0])), Math.max(...all.map(p => p[1]))];
     return PVC = { key, vm:vc, F, vols, bb, top:Math.max(3, ...vols.map(v => v.h)), front:-w.D / 2 };
   };
+  /* the eye's height over the ground, as dragged up and down (Site's plate does the same): 30° unless moved */
+  const envEl = () => isFinite(+ENV.el) ? clamp(+ENV.el, 8, 89) : 30;
   const envFrame = (W, H) => {
     const M = roofModel(G, RF), PVf = placeVm(), bb = PVf ? PVf.bb : M.pl.bbox;
     const half = Math.max(Math.hypot(bb[0], bb[1]), Math.hypot(bb[2], bb[1]), Math.hypot(bb[0], bb[3]), Math.hypot(bb[2], bb[3]));
     /* the plot: map just round the dome; the neighbourhood: 90 m of map, the
        dome raised over most of it, so the sun paths read at that scale */
     const Rs0 = Math.max(18, 2.4 * half), Rg = ENV.wide ? Math.max(90, Rs0 * 1.28) : Rs0 * 1.28, Rs = ENV.wide ? Math.max(Rs0, 0.66 * Rg) : Rs0;
-    const plan = ENV.view === 'Plan', e = (plan ? 90 : 30) * RAD, al = (envAz() + 180) * RAD;
+    const plan = ENV.view === 'Plan', e = (plan ? 90 : envEl()) * RAD, al = (envAz() + 180) * RAD;
     const se = Math.sin(e), ce = Math.cos(e);
     const top = 10, bottom = H - 10, left = 10, right = W - 10;
     const vUp = plan ? Rg : Math.max(Rs, Rg * se), vDown = Rg * se;
@@ -9504,13 +9506,13 @@ function buildEnvironment(host) {
     const q = sunOnDome();
     if (q && Math.hypot(x - q[0], y - q[1]) <= 16) return { kind:'sun' };
     const FR = envFrame(envPanel.W, envPanel.H), xp = (x - FR.cx) / FR.s, yp = (FR.cy - y) / (FR.s * FR.se);
-    if (Math.hypot(xp, yp) > FR.Rg) return { kind:'orbit', x0:x, az0:envAz() };
+    if (Math.hypot(xp, yp) > FR.Rg) return { kind:'orbit', x0:x, y0:y, az0:envAz(), el0:envEl() };
     return { kind:'pan', x, y, plot:Object.assign({}, plotPos()) };
   }, (d, x, y) => {
     if (d.kind === 'loc') { locTo(d.L, x, y); return; }
     if (d.kind === 'rot') { const r = Math.round((((bearing(x, y) - d.off) % 360) + 360) % 360); if (r !== G.rot) { G.rot = r; refreshEnv(); } return; }
     if (d.kind === 'sun') { const FR = envFrame(envPanel.W, envPanel.H); nearestSun(sp => P3(FR, ...domePt(FR, sp)))(x, y); return; }
-    if (d.kind === 'orbit') { ENV.az = (((d.az0 + (x - d.x0) * 0.4) % 360) + 360) % 360; refreshEnv(); return; }
+    if (d.kind === 'orbit') { ENV.az = (((d.az0 + (x - d.x0) * 0.4) % 360) + 360) % 360; if (ENV.view !== 'Plan') ENV.el = Math.round(clamp(d.el0 + (y - d.y0) * 0.3, 8, 89) * 10) / 10; refreshEnv(); return; }
     /* the ground slides under the building: the building keeps the centre,
        its plot moves the other way */
     const FR = envFrame(envPanel.W, envPanel.H), xp = (x - d.x) / FR.s, yp = -(y - d.y) / (FR.s * FR.se);
@@ -34700,7 +34702,7 @@ function studyJSON() {
       (k => WG_SAVED[k] ? { wg:{ k, o:WG_SAVED[k] } } : {})(wgKey(S.lat, S.lon))),
     clim:{ t:C.t.slice(), p:C.p.slice(), source:C.source || '', mode:C.mode || '' },
     env:{ plot:ENV.plot ? { lat:ENV.plot.lat, lon:ENV.plot.lon } : null, doy:ENV.doy, h:ENV.h,
-      map:ENV.map, view:ENV.view, az:isFinite(+ENV.az) ? +(+ENV.az).toFixed(1) : 225, wide:!!ENV.wide, nb:ENV.nb !== false },
+      map:ENV.map, view:ENV.view, az:isFinite(+ENV.az) ? +(+ENV.az).toFixed(1) : 225, el:isFinite(+ENV.el) ? +(+ENV.el).toFixed(1) : 30, wide:!!ENV.wide, nb:ENV.nb !== false },
     mass:MASS, roof:ROOF, open:OPEN, sunsp:SUNSP, rwin:RWIN, turb:TURB, airx:AIRX, veg:SCENE.veg, walls:SCENE.walls, water:SCENE.water, waterAir:SCENE.waterAir || null, stackDT:SCENE.stackDT,
     render:{ prompt:RENDER_PROMPT },
     surf:{ sel:SF.sel, noise:SF.noise },
@@ -36190,8 +36192,8 @@ function cdBlock(X, D) {
   const eyeAz = az => { const a0 = VM_AZ, e0 = VM_EL; VM_AZ = az; VM_EL = 30; vmSetView();
     try { const R = vmTurn(vm), V = VM_VIEW, d = w => { const q = R(W2M(w)); return q[0] * V[0] + q[1] * V[1] + q[2] * V[2]; }, o = d([0, 0, 0]); return Math.atan2(d([1, 0, 0]) - o, d([0, 1, 0]) - o) * DEG; }
     finally { VM_AZ = a0; VM_EL = e0; vmSetView(); } };
-  const camSet = () => { const A = ENV.view === 'Plan' ? 180 : isFinite(+ENV.az) ? +ENV.az : 225, k = A + '|' + ENV.view + '|' + ROT; if (k === camKey) return; camKey = k;
-    const e0 = eyeAz(0), s = ((((eyeAz(90) - e0) % 360) + 540) % 360 - 180) > 0 ? 1 : -1; CD.az = ((((A - e0) * s) % 360) + 360) % 360; CD.el = ENV.view === 'Plan' ? 89.9 : 30; };
+  const camSet = () => { const A = ENV.view === 'Plan' ? 180 : isFinite(+ENV.az) ? +ENV.az : 225, k = A + '|' + ENV.view + '|' + ROT + '|' + ENV.el; if (k === camKey) return; camKey = k;
+    const e0 = eyeAz(0), s = ((((eyeAz(90) - e0) % 360) + 540) % 360 - 180) > 0 ? 1 : -1; CD.az = ((((A - e0) * s) % 360) + 360) % 360; CD.el = ENV.view === 'Plan' ? 89.9 : isFinite(+ENV.el) ? Math.max(8, Math.min(89, +ENV.el)) : 30; };   // the eye's height: Place's, dragged up and down
   const render = (ctx, W, H, PN) => {
     if (PN) kick();
     camSet(); const az0 = VM_AZ, el0 = VM_EL; VM_AZ = CD.az; VM_EL = CD.el; vmSetView();
@@ -36398,7 +36400,7 @@ function cdBlock(X, D) {
   let srcSeg = srcCtl(); bar2.appendChild(srcSeg); bar2.appendChild(epwIn);
   bar2.appendChild(el('button', { class:'btn small', text:SY('Open an EPW…', 'Abrir um EPW…', 'Otwórz EPW…'), title:SY('A typical-year weather file (climate.onebuilding.org, PVGIS): read in this browser, never sent', 'Um ficheiro de clima de ano típico (climate.onebuilding.org, PVGIS): lido neste navegador, nunca enviado', 'Plik pogodowy roku typowego (climate.onebuilding.org, PVGIS): czytany w tej przeglądarce, nigdy nie wysyłany'), onclick:() => epwIn.click() }));
   const holder = root.appendChild(el('div'));
-  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun across the sky: along its arc for the hour, between the arcs for the day (by day, as in Place); the night comes with the hour or Play the day. Drag off the sun to turn the view, as in Place › Environmental.', 'Arraste o sol pelo céu: ao longo do arco muda a hora, entre os arcos muda o dia (de dia, como em Lugar); a noite chega pela hora ou por «Reproduzir o dia». Arraste fora do sol para rodar a vista, como em Lugar › Ambiente.', 'Przeciągnij słońce po niebie: wzdłuż łuku zmienia się godzina, między łukami dzień (za dnia, jak w Położeniu); noc przychodzi z godziną lub Odtwórz dzień. Przeciągnij poza słońcem, by obrócić widok, jak w Położenie › Otoczenie.'),
+  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun across the sky: along its arc for the hour, between the arcs for the day (by day, as in Place); the night comes with the hour or Play the day. Drag off the sun to turn the view (sideways) and raise or lower the eye (up and down), as in Place › Environmental.', 'Arraste o sol pelo céu: ao longo do arco muda a hora, entre os arcos muda o dia (de dia, como em Lugar); a noite chega pela hora ou por «Reproduzir o dia». Arraste fora do sol para rodar a vista (para os lados) e subir ou baixar o olhar (para cima e para baixo), como em Lugar › Ambiente.', 'Przeciągnij słońce po niebie: wzdłuż łuku zmienia się godzina, między łukami dzień (za dnia, jak w Położeniu); noc przychodzi z godziną lub Odtwórz dzień. Przeciągnij poza słońcem, by obrócić widok (w bok) i podnieść lub obniżyć oko (w górę i w dół), jak w Położenie › Otoczenie.'),
     heightFn:w => Math.max(300, Math.min(620, w < 600 ? w * 0.72 + 40 : w * 0.62)), render, csv:() => cdCsv() });
   const cards = root.appendChild(el('div', { class:'cdcards', style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:8px 0 4px' }));
   root.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
@@ -36443,14 +36445,14 @@ function cdBlock(X, D) {
   cv.addEventListener('pointerdown', ev => { const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, d = panel.data, hq = d.handle;
     const nearTrack = d.track && d.track.some(p => Math.hypot(p.x - x, p.y - y) < 14);
     const onSun = hq && (Math.hypot(hq[0] - x, hq[1] - y) < 22 || nearTrack);
-    CD.drag = onSun ? { k:'sun', night:sunPos(CD.doy, CD.h, lat, lon, lon / 15).alt <= 0 } : { k:'orbit', x0:x, az0:isFinite(+ENV.az) ? +ENV.az : 225 };
+    CD.drag = onSun ? { k:'sun', night:sunPos(CD.doy, CD.h, lat, lon, lon / 15).alt <= 0 } : { k:'orbit', x0:x, y0:y, az0:isFinite(+ENV.az) ? +ENV.az : 225, el0:isFinite(+ENV.el) ? +ENV.el : 30 };
     if (CD.play) playB.click(); try { cv.setPointerCapture(ev.pointerId); } catch (e) {} cv.style.cursor = 'grabbing'; });
   cv.addEventListener('pointermove', ev => { if (!CD.drag) return; const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
     /* as in Place › Environmental, the sun dragged by day stays in the day: it goes where the pointer is, its day and hour, and never sets;
        the night is the hour's slider or Play the day — and there the moon drags along its own dashed track */
     if (CD.drag.k === 'sun' && CD.drag.night) { const h = cdNearestHour(panel.data.track || [], x, y); if (h != null && Math.abs(h - CD.h) > 0.04) { CD.h = Math.round(h * 4) / 4; refresh(); } }
     else if (CD.drag.k === 'sun') { const g = nearSky(x, y); if (g) { const hh = Math.round(g.h * 20) / 20; if (g.doy !== CD.doy || Math.abs(hh - CD.h) > 0.01) { CD.doy = g.doy; CD.h = hh; refresh(); } } }
-    else if (ENV.view !== 'Plan') { ENV.az = (((CD.drag.az0 + (x - CD.drag.x0) * 0.4) % 360) + 360) % 360; panel.draw(); } });
+    else if (ENV.view !== 'Plan') { ENV.az = (((CD.drag.az0 + (x - CD.drag.x0) * 0.4) % 360) + 360) % 360; ENV.el = Math.round(Math.max(8, Math.min(89, CD.drag.el0 + (y - CD.drag.y0) * 0.3)) * 10) / 10; panel.draw(); } });
   const end = () => { CD.drag = null; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   /* ---- the motion: wind, fog and rain move while the scene is on screen ---- */
   function kick() { if (raf || reduce) return; raf = requestAnimationFrame(loop); }
@@ -36938,7 +36940,7 @@ function undoObj() {
   const S = STATE.site, C = STATE.clim; if (!S || !C || !MASS) return null;
   return { site:{ place:S.place, nuts:S.nuts, lat:S.lat, lon:S.lon, alt:S.alt, use:S.use, operation:S.operation, method:S.method || 'olgyay' },
     clim:{ t:C.t.slice(), p:C.p.slice(), source:C.source || '', mode:C.mode || '' },
-    env:{ plot:ENV.plot ? { lat:ENV.plot.lat, lon:ENV.plot.lon } : null, doy:ENV.doy, h:ENV.h, map:ENV.map, view:ENV.view, az:ENV.az, wide:!!ENV.wide, nb:ENV.nb !== false },
+    env:{ plot:ENV.plot ? { lat:ENV.plot.lat, lon:ENV.plot.lon } : null, doy:ENV.doy, h:ENV.h, map:ENV.map, view:ENV.view, az:ENV.az, el:ENV.el, wide:!!ENV.wide, nb:ENV.nb !== false },
     mass:MASS, roof:ROOF, open:OPEN, sunsp:SUNSP, rwin:RWIN, turb:TURB, airx:AIRX, veg:SCENE.veg, walls:SCENE.walls, water:SCENE.water, waterAir:SCENE.waterAir || null, stackDT:SCENE.stackDT,
     render:{ prompt:RENDER_PROMPT }, surf:{ sel:SF.sel, noise:SF.noise }, vern:STATE.vern || null };
 }
@@ -37157,6 +37159,7 @@ function applyStudy(o) {
   if (isFinite(+E0.h)) ENV.h = clamp(+E0.h, 0, 24);
   if (['light', 'sat', 'map', 'none'].indexOf(E0.map) >= 0) ENV.map = E0.map;
   if (['SW', 'SE', 'NE', 'NW', 'Plan'].indexOf(E0.view) >= 0) ENV.view = E0.view;
+  ENV.el = isFinite(+E0.el) ? clamp(+E0.el, 8, 89) : 30;
   if (isFinite(+E0.az)) ENV.az = ((+E0.az % 360) + 360) % 360;
   else { const vm = { SW:225, SE:135, NE:45, NW:315, Plan:180 }; if (ENV.view && isFinite(vm[ENV.view])) ENV.az = vm[ENV.view]; }
   ENV.wide = !!E0.wide; ENV.nb = E0.nb !== false;
