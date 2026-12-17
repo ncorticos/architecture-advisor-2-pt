@@ -57,6 +57,20 @@ const L = require('./lib');
     ok(n.h > 20 && n.alt < 0, 'dragging the sun past sunset reaches the night: ' + n.h + ' h, sun at ' + n.alt.toFixed(1) + '°');
     ok(n.G.every(g => g === 0), 'at night the radiation is 0 W/m² at the three scales');
     ok(n.full && n.cards.length === 4, 'at night the four readings still show the three scales');
+    /* the sun dragged freely over the sky: between the arcs the day changes, along the arc the hour */
+    const setDH = (d, h) => p.evaluate(([d, h]) => { const r = document.querySelectorAll('.cdome input[type=range]'); r[0].value = d; r[0].dispatchEvent(new Event('input')); r[1].value = h; r[1].dispatchEvent(new Event('input')); }, [d, h]).then(() => p.waitForTimeout(300)).then(() => p.evaluate(() => document.querySelector('.cdome').cdPanel.data.handle));
+    const dragTo = async (from, to) => { await p.mouse.move(box.x + from[0], box.y + from[1]); await p.mouse.down(); await p.mouse.move(box.x + to[0], box.y + to[1], { steps:12 }); await p.mouse.up(); await p.waitForTimeout(400);
+      return p.evaluate(() => { const r = document.querySelectorAll('.cdome input[type=range]'); return { d:+r[0].value, h:+r[1].value }; }); };
+    for (const [d0, d1, h1] of [[160, 120, 10], [200, 300, 15], [150, 355, 12], [100, 60, 9.5]]) {
+      const to = await setDH(d1, h1), from = await setDH(d0, 12), got = await dragTo(from, to);
+      const dv = await p.evaluate(([a, b]) => { const s = document.querySelector('.cdome').cdState(), lat = STATE.site.lat, lon = STATE.site.lon, A = sunPos(a.d, a.h, lat, lon, lon / 15), B = sunPos(b.d, b.h, lat, lon, lon / 15);
+        return [Math.abs(A.alt - B.alt), Math.abs(((A.azi - B.azi) % 360 + 540) % 360 - 180)]; }, [got, { d:d1, h:h1 }]);
+      ok(dv[0] < 1.5 && dv[1] < 3, 'dragging the sun from day ' + d0 + ' to where it stands on day ' + d1 + ' at ' + h1 + ' h puts it there: day ' + got.d + ' at ' + got.h + ' h (Δ ' + dv[0].toFixed(1) + '°, ' + dv[1].toFixed(1) + '°)'); }
+    await setDH(172, 14);
+    /* the motion runs on its own once the dome is on the page, even when it was built off the page */
+    const moving = await p.evaluate(async () => { const d = document.querySelector('.cdome'), host = d.parentNode, nx = d.nextSibling, w = ms => new Promise(r => setTimeout(r, ms));
+      d.remove(); await w(600); host.insertBefore(d, nx); await w(1500); const c = d.querySelector('canvas'), a = c.toDataURL(); await w(700); return a !== c.toDataURL(); });
+    ok(moving, 'the wind, fog and rain move as soon as the dome is shown, without a touch');
     const wasV = await p.evaluate(() => /casa vernacular|vernacular house|domu wernakularnym/i.test(document.querySelector('.cdome').innerText));
     const before = await p.evaluate(() => { const r = document.querySelectorAll('.cdome input[type=range]'); r[1].value = 15; r[1].dispatchEvent(new Event('input')); const s = document.querySelector('.cdome').cdState(); return { wd:s.sc.micro.wd, ws:s.sc.micro.ws, glass:s.sc.micro.glass, lines:JSON.stringify(s.fl.lines[0].pts.slice(0, 5)) }; });
     const after = await p.evaluate(() => { const r0 = modelRot(); MASS.rot = (MASS.rot + 90) % 360; if (modelRot() === r0) { try { const V = vernRead().V; V.bodyStudy[0].MASS.rot = (V.bodyStudy[0].MASS.rot + 90) % 360; } catch (e) {} }

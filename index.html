@@ -36057,9 +36057,10 @@ function cdBlock(X, D) {
   const domePt = sp => { const a = sp.azi * RAD, h = Math.max(0, sp.alt) * RAD; return [Rs * Math.sin(a) * Math.cos(h), Rs * Math.cos(a) * Math.cos(h), Rs * Math.sin(h)]; };
   /* the moon stands where the sun would be twelve hours on, mirrored above the horizon: a sign of the night, not an ephemeris */
   const trackPt = h => { const sp = sunPos(CD.doy, h, lat, lon, lon / 15); return sp.alt >= 0 ? { day:true, w:domePt(sp), sp } : { day:false, w:domePt({ alt:Math.min(55, -sp.alt + 8), azi:(sp.azi + 180) % 360 }), sp }; };
-  let ST = hourState(), tNow = 0;
+  let ST = hourState(), tNow = 0, raf = 0, last = 0;
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const render = (ctx, W, H, PN) => {
+    if (PN) kick();
     const az0 = VM_AZ, el0 = VM_EL; VM_AZ = CD.az; VM_EL = CD.el; vmSetView();
     try { draw(ctx, W, H, PN); } finally { VM_AZ = az0; VM_EL = el0; vmSetView(); } };
   const draw = (ctx, W, H, PN) => {
@@ -36167,8 +36168,8 @@ function cdBlock(X, D) {
     label(ctx, cdDoyLabel(CD.doy) + ' · ' + cdHM(CD.h) + ' ' + SY('solar time', 'hora solar', 'czas słoneczny') + ' · ' + (sp.alt > 0 ? SY('sun', 'sol', 'słońce') + ' ' + fmt(sp.alt, 0) + '° / ' + fmt(sp.azi, 0) + '°' : SY('night', 'noite', 'noc')), 10, 14, ink, '600 11px ' + MONO, 'left', 'middle');
     if (PN && ctx.canvas !== PN.canvas && ST.sc) { const sc = ST.sc, L2 = [['Macro', sc.macro], ['Meso', sc.meso], ['Micro', sc.micro]];
       L2.forEach(([n, o], i) => label(ctx, n + '  ' + fmt(o.G, 0) + ' W/m² · ' + fmt(o.T, 1) + ' °C · ' + fmt(o.RH, 0) + ' % · ' + fmt(o.wd, 0) + '° ' + cdCompass(o.wd) + ' ' + fmt(o.ws, 1) + ' m/s', 10, 30 + 13 * i, ink, '10.5px ' + MONO, 'left', 'middle')); }
-    if (PN) PN.data.track = track.map(p => { const q = P2(p.w); return { h:p.h, x:q[0], y:q[1] }; });
-    if (PN) PN.data.handle = hq;
+    if (PN) PN.data.track = track.map(p => { const q = P2(p.w); return { h:p.h, x:q[0], y:q[1], day:p.day }; });
+    if (PN) { PN.data.handle = hq; PN.data.proj = fn => { const a0 = VM_AZ, e0 = VM_EL; VM_AZ = CD.az; VM_EL = CD.el; vmSetView(); try { return fn(P2); } finally { VM_AZ = a0; VM_EL = e0; vmSetView(); } }; }   // the dome's own view, outside the draw too
   };
   /* ---- the page: the readout, the controls, the scene, the four readings ---- */
   const head = root.appendChild(el('div', { style:mono + ';line-height:1.6;padding:6px 10px;border:1px solid var(--line,#e3e6e2);border-radius:6px;background:var(--wash,#fafbf9);margin:0 0 8px' }));
@@ -36176,7 +36177,8 @@ function cdBlock(X, D) {
   const cDoy = rangeCtl(SY('Day', 'Dia', 'Dzień'), 1, 365, 1, CD.doy, v => { CD.doy = v; refresh(); }, cdDoyLabel);
   const cHr = rangeCtl(SY('Hour', 'Hora', 'Godzina'), 0, 24, 0.25, CD.h, v => { CD.h = v; refresh(); }, cdHM);
   bar.appendChild(cDoy); bar.appendChild(cHr);
-  bar.appendChild(segCtl(null, [{ value:355, label:SY('21 Dec', '21 dez', '21 gru') }, { value:79, label:SY('20 Mar', '20 mar', '20 mar') }, { value:172, label:SY('21 Jun', '21 jun', '21 cze') }, { value:266, label:SY('23 Sep', '23 set', '23 wrz') }], CD.doy, v => { CD.doy = v; refresh(); }));
+  const segDay = bar.appendChild(segCtl(null, [{ value:355, label:SY('21 Dec', '21 dez', '21 gru') }, { value:79, label:SY('20 Mar', '20 mar', '20 mar') }, { value:172, label:SY('21 Jun', '21 jun', '21 cze') }, { value:266, label:SY('23 Sep', '23 set', '23 wrz') }], CD.doy, v => { CD.doy = v; refresh(); }));
+  const syncSeg = () => [...segDay.querySelectorAll('button')].forEach((b, i) => b.setAttribute('aria-pressed', [355, 79, 172, 266][i] === CD.doy ? 'true' : 'false'));
   const playB = el('button', { class:'btn small', text:SY('Play the day', 'Reproduzir o dia', 'Odtwórz dzień'), onclick:() => {
     if (CD.play) { clearInterval(CD.play); CD.play = null; playB.textContent = SY('Play the day', 'Reproduzir o dia', 'Odtwórz dzień'); return; }
     CD.h = 0; playB.textContent = SY('Stop', 'Parar', 'Zatrzymaj');
@@ -36201,7 +36203,7 @@ function cdBlock(X, D) {
   let srcSeg = srcCtl(); bar2.appendChild(srcSeg); bar2.appendChild(epwIn);
   bar2.appendChild(el('button', { class:'btn small', text:SY('Open an EPW…', 'Abrir um EPW…', 'Otwórz EPW…'), title:SY('A typical-year weather file (climate.onebuilding.org, PVGIS): read in this browser, never sent', 'Um ficheiro de clima de ano típico (climate.onebuilding.org, PVGIS): lido neste navegador, nunca enviado', 'Plik pogodowy roku typowego (climate.onebuilding.org, PVGIS): czytany w tej przeglądarce, nigdy nie wysyłany'), onclick:() => epwIn.click() }));
   const holder = root.appendChild(el('div'));
-  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun along its arc for the hour (past sunset into the night); drag the sky sideways for the day.', 'Arraste o sol pelo arco para mudar a hora (depois do pôr do sol, a noite); arraste o céu na horizontal para mudar o dia.', 'Przeciągnij słońce po łuku, by zmienić godzinę (po zachodzie — noc); przeciągnij niebo w bok, by zmienić dzień.'),
+  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun across the sky: along its arc for the hour, between the arcs for the day (any day between the solstices); past sunset, the night. Dragging the sky sideways also changes the day.', 'Arraste o sol pelo céu: ao longo do arco muda a hora, entre os arcos muda o dia (qualquer dia entre os solstícios); depois do pôr do sol, a noite. Arrastar o céu na horizontal também muda o dia.', 'Przeciągnij słońce po niebie: wzdłuż łuku zmienia się godzina, między łukami dzień (każdy dzień między przesileniami); po zachodzie — noc. Przeciągnięcie nieba w bok też zmienia dzień.'),
     heightFn:w => Math.max(300, Math.min(620, w < 600 ? w * 0.72 + 40 : w * 0.62)), render, csv:() => cdCsv() });
   const cards = root.appendChild(el('div', { class:'cdcards', style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:8px 0 4px' }));
   root.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
@@ -36229,22 +36231,41 @@ function cdBlock(X, D) {
     const h0 = CD.h; for (let h = 0; h < 24; h++) { CD.h = h + 0.5; const s2 = hourState(); if (!s2.sc) continue;
       rows.push([h + '–' + (h + 1)].concat(...[s2.sc.macro, s2.sc.meso, s2.sc.micro].map(o => [+o.G.toFixed(0), +o.T.toFixed(1), +o.RH.toFixed(0), +o.wd.toFixed(0), +o.ws.toFixed(2)]))); }
     CD.h = h0; return csvRows([[SY('Day', 'Dia', 'Dzień'), cdDoyLabel(CD.doy)], [SY('Source', 'Fonte', 'Źródło'), yMsg], ['LCZ', LCZ.k]].concat(Y && Y.pick ? [[SY('Months from the years', 'Meses dos anos', 'Miesiące z lat'), Y.pick.join(' ')]] : []).concat([[]], rows)); };
-  function refresh() { ST = hourState(); cDoy.range.value = CD.doy; cDoy.out.textContent = cdDoyLabel(CD.doy); cHr.range.value = CD.h; cHr.out.textContent = cdHM(CD.h); paintCards(); panel.draw(); kick(); }
-  /* ---- dragging: the sun along the day's track, else the sky across the year ---- */
+  function refresh() { ST = hourState(); cDoy.range.value = CD.doy; cDoy.out.textContent = cdDoyLabel(CD.doy); cHr.range.value = CD.h; cHr.out.textContent = cdHM(CD.h); syncSeg(); paintCards(); panel.draw(); kick(); }
+  /* ---- dragging: the sun anywhere between the solstices' arcs (the day and the hour), else the sky across the year ---- */
+  /* the sun follows the pointer as in Place › Environmental (nearestSun there): the day and the hour nearest it on screen,
+     searched round the day and hour it holds, a day further costing a little — so it moves smoothly through the year, past the solstices too */
+  const nearSky = (px, py) => panel.data.proj ? panel.data.proj(P2 => { let best = null;
+    for (let dd = -18; dd <= 18; dd++) { const doy = ((CD.doy - 1 + dd) % 365 + 365) % 365 + 1;
+      for (let h = CD.h - 1.5; h <= CD.h + 1.5; h += 0.05) { const sp = sunPos(doy, h, lat, lon, lon / 15); if (sp.alt < 0) continue;
+        const q = P2(domePt(sp)), d = Math.hypot(q[0] - px, q[1] - py) + Math.abs(dd) * 0.08; if (!best || d < best.d) best = { d, doy, h }; } }
+    /* a quick gesture outruns that search: then the whole year, the nearer days preferred */
+    if (!best || best.d > 10) for (let doy = 1; doy <= 365; doy += 2) { const dd = Math.min(Math.abs(doy - CD.doy), 365 - Math.abs(doy - CD.doy));
+      for (let h = 3; h <= 21.001; h += 0.1) { const sp = sunPos(doy, h, lat, lon, lon / 15); if (sp.alt < 0) continue;
+        const q = P2(domePt(sp)), d = Math.hypot(q[0] - px, q[1] - py) + dd * 0.02; if (!best || d < best.d) best = { d, doy, h }; } }
+    return best; }) : null;
   const cv = panel.canvas; cv.style.touchAction = 'pan-y'; cv.style.cursor = 'grab';
   cv.addEventListener('pointerdown', ev => { const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, d = panel.data, hq = d.handle;
     const nearTrack = d.track && d.track.some(p => Math.hypot(p.x - x, p.y - y) < 14);
-    CD.drag = hq && (Math.hypot(hq[0] - x, hq[1] - y) < 22 || nearTrack) ? { k:'sun' } : { k:'sky', x0:x, d0:CD.doy };
+    const onSun = hq && (Math.hypot(hq[0] - x, hq[1] - y) < 22 || nearTrack);
+    CD.drag = onSun ? { k:'sun', d0:CD.doy, tr0:(d.track || []).filter(p => !p.day) } : { k:'sky', x0:x, d0:CD.doy };
     if (CD.play) playB.click(); try { cv.setPointerCapture(ev.pointerId); } catch (e) {} cv.style.cursor = 'grabbing'; });
   cv.addEventListener('pointermove', ev => { if (!CD.drag) return; const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
-    if (CD.drag.k === 'sun') { const h = cdNearestHour(panel.data.track || [], x, y); if (h != null && Math.abs(h - CD.h) > 0.04) { CD.h = Math.round(h * 4) / 4; refresh(); } }
+    if (CD.drag.k === 'sun') { const tr = panel.data.track || [], h = cdNearestHour(tr, x, y), tn = tr.reduce((m, p) => { const dd = Math.hypot(p.x - x, p.y - y); return dd < m.d ? { d:dd, day:p.day } : m; }, { d:Infinity }), dT = tn.d;
+      const g = nearSky(x, y);
+      /* on the open sky the sun goes where the pointer is (its day and hour); near today's track, past sunset, it keeps to the track (the night, the moon) */
+      /* the night: on the moon's dashed track of the day the drag began from, the hour past sunset on that day */
+      const n0 = CD.drag.tr0.reduce((m, p) => { const dd = Math.hypot(p.x - x, p.y - y); return dd < m.d ? { d:dd, h:p.h } : m; }, { d:Infinity });
+      if (n0.d < 14 && (!g || n0.d < g.d + 6)) { const hh = Math.round(n0.h * 4) / 4; if (CD.doy !== CD.drag.d0 || Math.abs(hh - CD.h) > 0.01) { CD.doy = CD.drag.d0; CD.h = hh; refresh(); } }
+      else if (g && !(!tn.day && dT < 14)) { const hh = Math.round(g.h * 20) / 20; if (g.doy !== CD.doy || Math.abs(hh - CD.h) > 0.01) { CD.doy = g.doy; CD.h = hh; refresh(); } }
+      else if (h != null && Math.abs(h - CD.h) > 0.04) { CD.h = Math.round(h * 4) / 4; refresh(); } }
     else { const d = cdDragDoy(CD.drag.d0, x - CD.drag.x0, r.width); if (d !== CD.doy) { CD.doy = d; refresh(); } } });
   const end = () => { CD.drag = null; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   /* ---- the motion: wind, fog and rain move while the scene is on screen ---- */
-  let raf = 0, last = 0;
   function kick() { if (raf || reduce) return; raf = requestAnimationFrame(loop); }
+  /* every drawing of the scene (shown, resized, put back on the page) restarts the motion, so it never waits on a touch */
   function loop(now) { raf = 0; if (!root.isConnected) return; const on = cv.getClientRects().length && !document.hidden && ((CD.wind && ST.fl) || (CD.rain && ST.M && ST.M.P > 0.05) || CD.hum);
-    if (!on) { setTimeout(kick, 800); return; } if (now - last > 50) { tNow = now; last = now; panel.draw(); } raf = requestAnimationFrame(loop); }
+    if (!on) { setTimeout(kick, 800); return; } if (now - last > 50) { tNow = now; last = now; panel.draw(); } if (!raf) raf = requestAnimationFrame(loop); }
   /* ---- the data as it arrives ---- */
   pickYear();
   function loadNb() { if (!ENV.nb) return; wantNeighbours(pos, () => { if (root.isConnected) { readNb(); flowCache.clear(); refresh(); } }); if (NB.status === 'loading') { const iv = setInterval(() => { if (!root.isConnected || NB.status !== 'loading') { clearInterval(iv); if (root.isConnected) { readNb(); flowCache.clear(); refresh(); } } }, 1500); } }
