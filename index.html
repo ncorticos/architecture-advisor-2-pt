@@ -1618,7 +1618,7 @@ let MASS = null, ROOF = null, OPEN = null, SUNSP = null, RWIN = null, TURB = nul
    (null: on the site's own coordinates). */
 /** The openings that run into each other in the Openings view, as their names in pairs. */
 let OPEN_CLASH = [];
-const ENV = { doy:172, h:12, map:'sat', view:'SW', az:225, plot:null, wide:false, nb:true };
+const ENV = { doy:172, h:12, map:'light', view:'SW', az:225, plot:null, wide:false, nb:true };
 /* --- base-map tiles, drawn straight onto the canvas ------------------------
    Two public tile services in the Web Mercator grid, no key needed:
    satellite imagery from Esri World Imagery and the street map from
@@ -8871,7 +8871,30 @@ function buildEnvironment(host) {
     const discPath = () => { ctx.beginPath(); disc.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); };
     discPath(); ctx.fillStyle = '#eceee8'; ctx.fill();
     let attr = null, failed = 0, shown = 0;
-    if (ENV.map !== 'none') {
+    if (ENV.map === 'light') {
+      /* the street map, as on the climate dome: OpenStreetMap's streets (asked of Overpass, as the buildings) to their width on a light
+         ground reaching past the disc, and the buildings round the disc raised in light grey, far ones first — a neighbourhood plan */
+      const pp = plotPos(), Rm = Math.max(90, FR.Rg * 3), RD = cdRoads(pp, Math.round(Rm + 20), redrawEnv), cl0 = Math.cos(pp.lat * RAD);
+      const ringM = []; for (let a = 0; a <= 360; a += 3) ringM.push(pt(Rm * Math.sin(a * RAD), Rm * Math.cos(a * RAD), 0));
+      ctx.save(); ctx.beginPath(); ringM.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fillStyle = '#e8e8e4'; ctx.fill(); ctx.clip();
+      const kW = FR.s * (0.5 + 0.5 * FR.se), ways = RD.list.map(w => ({ w, Wd:cdRoadW(w.k), P:w.ll.map(q => pt((q[1] - pp.lon) * 111320 * cl0, (q[0] - pp.lat) * 111320, 0)) })).sort((a, b) => a.Wd - b.Wd);
+      const wpath = P => { ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); };
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ways.filter(r => r.w.area).forEach(r => { wpath(r.P); ctx.closePath(); ctx.fillStyle = '#fff'; ctx.fill(); });
+      ways.filter(r => !r.w.area).forEach(r => { wpath(r.P); ctx.strokeStyle = '#c9c9c3'; ctx.lineWidth = (r.Wd + 1.2) * kW; ctx.stroke(); });
+      ways.filter(r => !r.w.area).forEach(r => { wpath(r.P); ctx.strokeStyle = '#fff'; ctx.lineWidth = r.Wd * kW; ctx.stroke(); });
+      ctx.lineCap = 'butt';
+      nbs.filter(b => Math.hypot(b.cx, b.cy) >= FR.Rg * 0.98 && Math.hypot(b.cx, b.cy) < Rm).sort((a, b) => depthOf(FR, b.cx, b.cy, 0) - depthOf(FR, a.cx, a.cy, 0)).forEach(b => {
+        const P = b.pts, sgn = b.ccw ? 1 : -1;
+        P.forEach((a, i) => { const c = P[(i + 1) % P.length], nx = sgn * (c[1] - a[1]), ny = -sgn * (c[0] - a[0]), mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2;
+          if (depthOf(FR, mx + nx * 0.01, my + ny * 0.01, 0) >= depthOf(FR, mx, my, 0)) return;
+          const q = [pt(a[0], a[1], 0), pt(c[0], c[1], 0), pt(c[0], c[1], b.h), pt(a[0], a[1], b.h)]; ctx.beginPath(); q.forEach((v, k) => k ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1])); ctx.closePath();
+          ctx.fillStyle = '#dcddd9'; ctx.fill(); stroke(ctx, 'rgba(150,152,150,.5)', 0.6); ctx.stroke(); });
+        ctx.beginPath(); P.forEach((a, k) => { const v = pt(a[0], a[1], b.h); k ? ctx.lineTo(v[0], v[1]) : ctx.moveTo(v[0], v[1]); }); ctx.closePath(); ctx.fillStyle = '#eeeeeb'; ctx.fill(); stroke(ctx, 'rgba(150,152,150,.5)', 0.6); ctx.stroke(); });
+      ctx.restore();
+      shown = 1; attr = SY('Streets and buildings © OpenStreetMap contributors', 'Ruas e edifícios © contribuidores do OpenStreetMap', 'Ulice i budynki © współtwórcy OpenStreetMap');
+    }
+    else if (ENV.map !== 'none' && TILE_SRC[ENV.map]) {
       const src = TILE_SRC[ENV.map], pp = plotPos(), cosl = Math.cos(pp.lat * RAD);
       const z = clamp(Math.floor(Math.log2(40075016.686 * cosl / (0.8 * FR.Rg))), 14, src.max);
       /* one level, drawn tile by tile; a blank or missing fine tile is
@@ -8901,12 +8924,13 @@ function buildEnvironment(host) {
        duller as the month's cloud thickens, dark once the sun is down */
     {
       const sa0 = sunPos(ENV.doy, ENV.h, lat, lon, tz).alt, sunF = clamp((sa0 + 2) / 22, 0, 1);
-      const dim = clamp(0.42 * wx.cloud * (0.55 + 0.45 * sunF) + 0.5 * (1 - sunF), 0, 0.7), lift = 0.3 * (1 - wx.cloud) * sunF;
+      const dim = clamp((ENV.map === 'light' ? 0.16 : 0.42) * wx.cloud * (0.55 + 0.45 * sunF) + 0.5 * (1 - sunF), 0, 0.7), lift = ENV.map === 'light' ? 0 : 0.3 * (1 - wx.cloud) * sunF;   // the street map is light already: the cloud greys it less
       if (dim > 0.01) { discPath(); ctx.fillStyle = 'rgba(22,28,38,' + dim.toFixed(3) + ')'; ctx.fill(); }
       if (lift > 0.01) { ctx.save(); ctx.globalCompositeOperation = 'screen'; discPath(); ctx.fillStyle = 'rgba(255,241,210,' + lift.toFixed(3) + ')'; ctx.fill(); ctx.restore(); }
       PN.data.groundLight = { dim, lift };
     }
-    discPath(); stroke(ctx, CH.line, 1.2); ctx.stroke();
+    if (ENV.map === 'light') { discPath(); stroke(ctx, 'rgba(37,99,160,.75)', 1.6, [9, 6]); ctx.stroke(); ctx.setLineDash([]); }
+    else { discPath(); stroke(ctx, CH.line, 1.2); ctx.stroke(); }
     /* the compass on the horizon */
     for (let a = 0; a < 360; a += 15) {
       const big = a % 90 === 0, r1 = FR.Rg * (big ? 0.93 : 0.97);
@@ -9170,7 +9194,7 @@ function buildEnvironment(host) {
        drag on it moves the plot */
     PN.data.loc = null;
     if (ENV.map !== 'none' && ENV.wide) {
-      const src = TILE_SRC[ENV.map], pp = plotPos(), cosl = Math.cos(pp.lat * RAD);
+      const src = TILE_SRC[ENV.map] || TILE_SRC.map, pp = plotPos(), cosl = Math.cos(pp.lat * RAD);   // the street map's minimap: OpenStreetMap's own tiles
       const S = narrow ? 88 : 124, across = 900, k = S / across, x0 = 12, y0 = barY - 18 - S;
       const zl = clamp(Math.floor(Math.log2(40075016.686 * cosl * S / (across * 256))) + 1, 10, 17);
       const mppL = 40075016.686 * cosl / Math.pow(2, zl) / 256, [xl, yl] = mercTile(pp.lat, pp.lon, zl), spanL = across / 2 / (256 * mppL), cxL = x0 + S / 2, cyL = y0 + S / 2;
@@ -9238,7 +9262,7 @@ function buildEnvironment(host) {
         ['Snow days a year (days ≥0.5 cm, ERA5 1991–2020)', snowTot], ['Snow source', 'ERA5 1991–2020 via Open-Meteo (provisional reanalysis)'],
         ['Sunrise (solar time)', ss ? hm(ss.rise) : ''], ['Sunset (solar time)', ss ? hm(ss.set) : ''], ['Day length (h)', ss ? +(ss.set - ss.rise).toFixed(2) : ''],
         ['Ridge height (m)', +M.ridge.toFixed(2)], ['Ridge shadow length (m)', sp.alt > 0.5 ? +(M.ridge / Math.tan(sp.alt * RAD)).toFixed(2) : ''],
-        ['Base map', ENV.map === 'none' ? 'none' : TILE_SRC[ENV.map].attr]);
+        ['Base map', ENV.map === 'none' ? 'none' : ENV.map === 'light' ? 'Streets and buildings: OpenStreetMap (Overpass)' : TILE_SRC[ENV.map].attr]);
       const ns = envPanel.data.nbStat;
       if (ENV.nb && ns && ns.n) rows.push(['Neighbouring buildings (OpenStreetMap, within ' + NB_R + ' m)', ns.n], ['  heights from storeys × 3 m', ns.storeys], ['  heights assumed (2 storeys, 1 for sheds)', ns.assumed],
         ['Sunlit walls and roof now (m²)', +ns.sunlit.toFixed(1)], ['  of which in the neighbours\u2019 shade (m²)', +ns.shaded.toFixed(1)]);
@@ -9337,7 +9361,7 @@ function buildEnvironment(host) {
   };
   rail.appendChild(el('form', { class:'findplot', onsubmit:ev => { ev.preventDefault(); findPlot(findInp.value); } }, [findInp, el('button', { class:'btn small', type:'submit', text:'Find' })]));
   rail.appendChild(findMsg);
-  const cMap = segCtl(null, [{ value:'sat', label:'Satellite' }, { value:'map', label:'Street' }, { value:'none', label:'None' }], ENV.map, v => { ENV.map = v; refreshEnv(); });
+  const cMap = segCtl(null, [{ value:'light', label:SY('Streets + buildings', 'Ruas + edifícios', 'Ulice + budynki') }, { value:'sat', label:'Satellite' }, { value:'map', label:SY('OSM map', 'Mapa OSM', 'Mapa OSM') }, { value:'none', label:'None' }], ENV.map, v => { ENV.map = v; refreshEnv(); });
   const cView = segCtl(null, Object.keys(VIEW).map(k => ({ value:k, label:k === 'Plan' ? t('Plan') : k })), ENV.view, v => { ENV.view = v; ENV.az = VIEW[v]; refreshEnv(); });
   const cWide = segCtl(null, [{ value:false, label:'Plot' }, { value:true, label:'Neighbourhood' }], ENV.wide, v => { ENV.wide = v; refreshEnv(); });
   const plotLine = el('div', { class:'hint' });
@@ -36299,10 +36323,13 @@ function cdBlock(X, D) {
   /* ---- the page: the readout, the controls, the scene, the four readings ---- */
   const head = root.appendChild(el('div', { style:mono + ';line-height:1.6;padding:6px 10px;border:1px solid var(--line,#e3e6e2);border-radius:6px;background:var(--wash,#fafbf9);margin:0 0 8px' }));
   const bar = root.appendChild(el('div', { style:'display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 6px' }));
-  const cDoy = rangeCtl(SY('Day', 'Dia', 'Dzień'), 1, 365, 1, CD.doy, v => { CD.doy = v; refresh(); }, cdDoyLabel);
+  /* a new day keeps the hour in its daylight when the sun was up (as Place › Environmental does): 21 December brings less light, not the night */
+  const dayTo = v => { const up = sunPos(CD.doy, CD.h, lat, lon, lon / 15).alt > 0; CD.doy = v;
+    if (up) { const ss = sunriseSunset(v, lat, lon, lon / 15); if (ss) CD.h = Math.max(Math.ceil((ss.rise + 0.15) * 4) / 4, Math.min(Math.floor((ss.set - 0.15) * 4) / 4, CD.h)); } refresh(); };
+  const cDoy = rangeCtl(SY('Day', 'Dia', 'Dzień'), 1, 365, 1, CD.doy, v => dayTo(v), cdDoyLabel);
   const cHr = rangeCtl(SY('Hour', 'Hora', 'Godzina'), 0, 24, 0.25, CD.h, v => { CD.h = v; refresh(); }, cdHM);
   bar.appendChild(cDoy); bar.appendChild(cHr);
-  const segDay = bar.appendChild(segCtl(null, [{ value:355, label:SY('21 Dec', '21 dez', '21 gru') }, { value:79, label:SY('20 Mar', '20 mar', '20 mar') }, { value:172, label:SY('21 Jun', '21 jun', '21 cze') }, { value:266, label:SY('23 Sep', '23 set', '23 wrz') }], CD.doy, v => { CD.doy = v; refresh(); }));
+  const segDay = bar.appendChild(segCtl(null, [{ value:355, label:SY('21 Dec', '21 dez', '21 gru') }, { value:79, label:SY('20 Mar', '20 mar', '20 mar') }, { value:172, label:SY('21 Jun', '21 jun', '21 cze') }, { value:266, label:SY('23 Sep', '23 set', '23 wrz') }], CD.doy, v => dayTo(v)));
   const syncSeg = () => [...segDay.querySelectorAll('button')].forEach((b, i) => b.setAttribute('aria-pressed', [355, 79, 172, 266][i] === CD.doy ? 'true' : 'false'));
   const playB = el('button', { class:'btn small', text:SY('Play the day', 'Reproduzir o dia', 'Odtwórz dzień'), onclick:() => {
     if (CD.play) { clearInterval(CD.play); CD.play = null; playB.textContent = SY('Play the day', 'Reproduzir o dia', 'Odtwórz dzień'); return; }
@@ -36329,7 +36356,7 @@ function cdBlock(X, D) {
   let srcSeg = srcCtl(); bar2.appendChild(srcSeg); bar2.appendChild(epwIn);
   bar2.appendChild(el('button', { class:'btn small', text:SY('Open an EPW…', 'Abrir um EPW…', 'Otwórz EPW…'), title:SY('A typical-year weather file (climate.onebuilding.org, PVGIS): read in this browser, never sent', 'Um ficheiro de clima de ano típico (climate.onebuilding.org, PVGIS): lido neste navegador, nunca enviado', 'Plik pogodowy roku typowego (climate.onebuilding.org, PVGIS): czytany w tej przeglądarce, nigdy nie wysyłany'), onclick:() => epwIn.click() }));
   const holder = root.appendChild(el('div'));
-  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun across the sky: along its arc for the hour, between the arcs for the day; on the moon’s dashed line, the night. Drag off the sun to turn the view, as in Place › Environmental.', 'Arraste o sol pelo céu: ao longo do arco muda a hora, entre os arcos muda o dia; na linha tracejada da lua, a noite. Arraste fora do sol para rodar a vista, como em Lugar › Ambiente.', 'Przeciągnij słońce po niebie: wzdłuż łuku zmienia się godzina, między łukami dzień; na przerywanej linii księżyca — noc. Przeciągnij poza słońcem, by obrócić widok, jak w Położenie › Otoczenie.'),
+  const panel = makePanel(holder, { title:VERN ? SY('The climate on the vernacular house', 'O clima sobre a casa vernacular', 'Klimat na domu wernakularnym') : SY('The climate on your worked house', 'O clima sobre a sua casa trabalhada', 'Klimat na Twoim przepracowanym domu'), note:SY('Drag the sun across the sky: along its arc for the hour, between the arcs for the day (by day, as in Place); the night comes with the hour or Play the day. Drag off the sun to turn the view, as in Place › Environmental.', 'Arraste o sol pelo céu: ao longo do arco muda a hora, entre os arcos muda o dia (de dia, como em Lugar); a noite chega pela hora ou por «Reproduzir o dia». Arraste fora do sol para rodar a vista, como em Lugar › Ambiente.', 'Przeciągnij słońce po niebie: wzdłuż łuku zmienia się godzina, między łukami dzień (za dnia, jak w Położeniu); noc przychodzi z godziną lub Odtwórz dzień. Przeciągnij poza słońcem, by obrócić widok, jak w Położenie › Otoczenie.'),
     heightFn:w => Math.max(300, Math.min(620, w < 600 ? w * 0.72 + 40 : w * 0.62)), render, csv:() => cdCsv() });
   const cards = root.appendChild(el('div', { class:'cdcards', style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:8px 0 4px' }));
   root.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
@@ -36374,17 +36401,13 @@ function cdBlock(X, D) {
   cv.addEventListener('pointerdown', ev => { const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, d = panel.data, hq = d.handle;
     const nearTrack = d.track && d.track.some(p => Math.hypot(p.x - x, p.y - y) < 14);
     const onSun = hq && (Math.hypot(hq[0] - x, hq[1] - y) < 22 || nearTrack);
-    CD.drag = onSun ? { k:'sun', d0:CD.doy, tr0:(d.track || []).filter(p => !p.day) } : { k:'orbit', x0:x, az0:isFinite(+ENV.az) ? +ENV.az : 225 };
+    CD.drag = onSun ? { k:'sun', night:sunPos(CD.doy, CD.h, lat, lon, lon / 15).alt <= 0 } : { k:'orbit', x0:x, az0:isFinite(+ENV.az) ? +ENV.az : 225 };
     if (CD.play) playB.click(); try { cv.setPointerCapture(ev.pointerId); } catch (e) {} cv.style.cursor = 'grabbing'; });
   cv.addEventListener('pointermove', ev => { if (!CD.drag) return; const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
-    if (CD.drag.k === 'sun') { const tr = panel.data.track || [], h = cdNearestHour(tr, x, y), tn = tr.reduce((m, p) => { const dd = Math.hypot(p.x - x, p.y - y); return dd < m.d ? { d:dd, day:p.day } : m; }, { d:Infinity }), dT = tn.d;
-      const g = nearSky(x, y);
-      /* on the open sky the sun goes where the pointer is (its day and hour); near today's track, past sunset, it keeps to the track (the night, the moon) */
-      /* the night: on the moon's dashed track of the day the drag began from, the hour past sunset on that day */
-      const n0 = CD.drag.tr0.reduce((m, p) => { const dd = Math.hypot(p.x - x, p.y - y); return dd < m.d ? { d:dd, h:p.h } : m; }, { d:Infinity });
-      if (n0.d < 14 && (!g || n0.d < g.d + 6)) { const hh = Math.round(n0.h * 4) / 4; if (CD.doy !== CD.drag.d0 || Math.abs(hh - CD.h) > 0.01) { CD.doy = CD.drag.d0; CD.h = hh; refresh(); } }
-      else if (g && !(!tn.day && dT < 14)) { const hh = Math.round(g.h * 20) / 20; if (g.doy !== CD.doy || Math.abs(hh - CD.h) > 0.01) { CD.doy = g.doy; CD.h = hh; refresh(); } }
-      else if (h != null && Math.abs(h - CD.h) > 0.04) { CD.h = Math.round(h * 4) / 4; refresh(); } }
+    /* as in Place › Environmental, the sun dragged by day stays in the day: it goes where the pointer is, its day and hour, and never sets;
+       the night is the hour's slider or Play the day — and there the moon drags along its own dashed track */
+    if (CD.drag.k === 'sun' && CD.drag.night) { const h = cdNearestHour(panel.data.track || [], x, y); if (h != null && Math.abs(h - CD.h) > 0.04) { CD.h = Math.round(h * 4) / 4; refresh(); } }
+    else if (CD.drag.k === 'sun') { const g = nearSky(x, y); if (g) { const hh = Math.round(g.h * 20) / 20; if (g.doy !== CD.doy || Math.abs(hh - CD.h) > 0.01) { CD.doy = g.doy; CD.h = hh; refresh(); } } }
     else if (ENV.view !== 'Plan') { ENV.az = (((CD.drag.az0 + (x - CD.drag.x0) * 0.4) % 360) + 360) % 360; panel.draw(); } });
   const end = () => { CD.drag = null; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   /* ---- the motion: wind, fog and rain move while the scene is on screen ---- */
@@ -37090,7 +37113,7 @@ function applyStudy(o) {
   if (E0.plot && isFinite(+E0.plot.lat) && isFinite(+E0.plot.lon)) ENV.plot = { lat:+E0.plot.lat, lon:+E0.plot.lon };
   if (isFinite(+E0.doy)) ENV.doy = clamp(Math.round(+E0.doy), 1, 365);
   if (isFinite(+E0.h)) ENV.h = clamp(+E0.h, 0, 24);
-  if (['sat', 'map', 'none'].indexOf(E0.map) >= 0) ENV.map = E0.map;
+  if (['light', 'sat', 'map', 'none'].indexOf(E0.map) >= 0) ENV.map = E0.map;
   if (['SW', 'SE', 'NE', 'NW', 'Plan'].indexOf(E0.view) >= 0) ENV.view = E0.view;
   if (isFinite(+E0.az)) ENV.az = ((+E0.az % 360) + 360) % 360;
   else { const vm = { SW:225, SE:135, NE:45, NW:315, Plan:180 }; if (ENV.view && isFinite(vm[ENV.view])) ENV.az = vm[ENV.view]; }
