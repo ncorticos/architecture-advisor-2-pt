@@ -1017,7 +1017,7 @@ details.more[open] > summary{color:var(--ink)}
                  Use them in that order: shape the building here, then take it there to be checked.</p>
             </div>
           </div>
-          <p class="note" data-t="privacyNote">Nothing is uploaded; your work stays in this browser. What leaves it, only to fill something in: the coordinates, to two elevation services when you press Look up and to Open-Meteo when you press Fetch web normals; the map area, to Esri and OpenStreetMap for the tiles; the plot’s position, to OpenStreetMap’s Overpass servers for the neighbouring buildings and, once you move the plot, to Open-Meteo for the ground’s height and to Nominatim for its municipality; an address you search for, to OpenStreetMap’s Nominatim; for the climate dome of the Synthesis, the coordinates to Open-Meteo for the hourly ERA5 and for the ground’s heights (Copernicus DEM), and Overpass for the streets round the plot, as for its buildings. An EPW file you open is read in this browser and never sent.</p>
+          <p class="note" data-t="privacyNote">Nothing is uploaded; your work stays in this browser. What leaves it, only to fill something in: the coordinates, to two elevation services when you press Look up and to Open-Meteo when you press Fetch web normals; the map area, to Esri and OpenStreetMap for the tiles; the plot’s position, to OpenStreetMap’s Overpass servers for the neighbouring buildings and, once you move the plot, to Open-Meteo for the ground’s height and to Nominatim for its municipality; an address you search for, to OpenStreetMap’s Nominatim; for the climate dome of the Synthesis and the wind and humidity on Place › Environmental, the coordinates to Open-Meteo for the hourly ERA5 and for the ground’s heights (Copernicus DEM), and Overpass for the streets round the plot, as for its buildings. An EPW file you open is read in this browser and never sent.</p>
         </div>
         </div>
         <div class="s-go">
@@ -1056,7 +1056,7 @@ details.more[open] > summary{color:var(--ink)}
            computed from the normals you enter; for a site in Portugal, the winter and summer climate zones of the
            Manual SCE, from the region and the altitude.</p>
         <h5 style="margin-top:14px" data-t="footPriv">Privacy</h5>
-        <p style="color:var(--muted)" data-t="footPrivBody">Nothing is uploaded or stored outside this browser. Coordinates go only to the services that fill something in: elevation (Look up), Open-Meteo (Fetch web normals), the map tiles (Esri, OpenStreetMap), the neighbouring buildings (Overpass), the address search (Nominatim) and, when the plot moves, its height (Open-Meteo) and municipality (Nominatim); the climate dome asks Open-Meteo for the hourly ERA5 and the ground’s heights (Copernicus DEM), and Overpass for the streets round the plot, as for its buildings. An EPW you open never leaves the browser.</p>
+        <p style="color:var(--muted)" data-t="footPrivBody">Nothing is uploaded or stored outside this browser. Coordinates go only to the services that fill something in: elevation (Look up), Open-Meteo (Fetch web normals), the map tiles (Esri, OpenStreetMap), the neighbouring buildings (Overpass), the address search (Nominatim) and, when the plot moves, its height (Open-Meteo) and municipality (Nominatim); the climate dome, and the wind and humidity on Place › Environmental, ask Open-Meteo for the hourly ERA5 and the ground’s heights (Copernicus DEM), and Overpass for the streets round the plot, as for its buildings. An EPW you open never leaves the browser.</p>
       </div>
     </div>
 
@@ -8601,7 +8601,7 @@ function buildEnvironment(host) {
   function wxTick(now) {
     WX.raf = 0;
     if (!host.isConnected) return;
-    const wx = weatherOf(ENV.doy), moving = !still && (wx.cloud > 0.04 || wx.rain > 0);
+    const wx = weatherOf(ENV.doy), moving = !still && (wx.cloud > 0.04 || wx.rain > 0 || !!(envPanel && envPanel.data.pw && envPanel.data.pw.M));
     const shown = WX.layers.filter(L => onScreen(L.oc));
     if (!shown.length) return;                      // another tab, or scrolled away: the observers wake it
     if (!moving || now - WX.last >= 33) { WX.last = now; shown.forEach(L => paintLayer(L, wxTime())); }
@@ -8625,6 +8625,19 @@ function buildEnvironment(host) {
   const drawWeatherEnv = (ctx, W, H, tt) => {
     const FR = envPanel && envPanel.data.FR, wx = weatherOf(ENV.doy);
     if (!FR) return;
+    const pw = envPanel.data.pw;
+    if (pw && pw.M) {
+      /* the fog: denser and whiter as the air nears saturation, drifting */
+      if (CD.hum) { const f = clamp((pw.M.RH - 45) / 55, 0, 1), n = Math.round(PW_FOG.length * f);
+        for (let i = 0; i < n; i++) { const [u, v, z, ph] = PW_FOG[i], dr = Math.sin(tt * 0.4 + ph * 6.28) * 0.04, q = P3(FR, (u + dr) * FR.Rg, (v - dr) * FR.Rg, z * FR.Rs * 0.35);
+          const rr = (5 + 9 * f * (0.4 + 0.6 * ph)) * clamp(FR.s / 9, 0.6, 1.6), g = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], rr);
+          g.addColorStop(0, 'rgba(255,255,255,' + (0.08 + 0.3 * f).toFixed(3) + ')'); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.284); ctx.fill(); } }
+      /* the wind: beads running down each line at the hour's speed */
+      if (CD.wind && pw.F) { const vs = Math.max(0.3, pw.M.ws / 5);
+        pw.F.lines.forEach((L2, li) => { for (let k = 0; k < 3; k++) { const sv = ((tt * 0.12 * vs + k / 3 + li * 0.137) % 1) * L2.len; let j = 1; while (j < L2.cum.length - 1 && L2.cum[j] < sv) j++;
+          const a = L2.pts[j - 1], b2 = L2.pts[j], fr = (sv - L2.cum[j - 1]) / ((L2.cum[j] - L2.cum[j - 1]) || 1), q = P3(FR, a[0] + (b2[0] - a[0]) * fr, a[1] + (b2[1] - a[1]) * fr, a[2]), c = speedRGB(b2[3]);
+          ctx.fillStyle = 'rgb(' + c.join(',') + ')'; ctx.beginPath(); ctx.arc(q[0], q[1], 2.3, 0, 6.284); ctx.fill(); } }); }
+    }
     const env = stormEnv(tt);
     const n = Math.round(CLOUDS.length * wx.cloud), nd = Math.round(DROPS.length * wx.rain);
     const ex = FR.Rg * FR.s, ey = ex * FR.se, kS = clamp(W / 700, 0.6, 1.25);
@@ -8796,6 +8809,15 @@ function buildEnvironment(host) {
   };
   let envPanel = null;
   const redrawEnv = () => { if (envPanel) envPanel.draw(); };
+  /* the wind and the air's moisture over the plot, hour by hour — the twin of the Synthesis' climate dome: its typical year
+     (ERA5 2015–2024, or the EPW opened there) and its flow engine, through the building from Site and the neighbours in the disc */
+  const pwFlow = new Map();
+  const PW_FOG = (() => { let sd = 7654321; const r = () => { sd ^= sd << 13; sd ^= sd >>> 17; sd ^= sd << 5; return ((sd >>> 0) % 100000) / 100000; };
+    return Array.from({ length:220 }, () => { const a = r() * 6.2832, q = Math.sqrt(r()) * 0.95; return [q * Math.sin(a), q * Math.cos(a), r(), r()]; }); })();
+  const pwHour = () => { if (typeof CD === 'undefined' || (!CD.wind && !CD.hum)) return null;
+    const epw = CD.src === 'epw' ? cdEpwStored(S) : null;
+    const Y = epw || (() => { const r = cdEra5(S, () => { if (host.isConnected) redrawEnv(); }); return r.pending || r.failed ? null : r; })();
+    const M = Y ? cdAt(Y, ENV.doy, ENV.h) : null; return M && isFinite(M.T) ? Object.assign({ src:epw ? 'EPW' : 'ERA5' }, M) : null; };
   /** The buildings round the plot in metres from its centre (x east, y
       north). The one standing on the plot, and any the design overlaps,
       give way to the design. */
@@ -8946,6 +8968,23 @@ function buildEnvironment(host) {
       });
     };
     drawArcs(true);
+    /* the wind's lines, those behind the building first, in the Ventilation tab's colours */
+    const PWM = pwHour(); let PWF = null;
+    if (PWM && CD.wind && isFinite(PWM.wd) && PWM.ws >= 0.2) {
+      const area = P => { let a = 0; P.forEach((q, i) => { const r = P[(i + 1) % P.length]; a += q[0] * r[1] - r[0] * q[1]; }); return Math.abs(a / 2); };
+      const own = M.pieces.map(pc => ({ poly:pc.poly.map(q => toW(q[0], q[1])), h:M.ridge, own:true })), nbW = inDisc.filter(b => area(b.pts) >= 0.45 * (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]));
+      const kf = Math.round(PWM.wd / 5) * 5 % 360 + '|' + G.rot + '|' + nbW.length + '|' + FR.Rg.toFixed(1) + '|' + JSON.stringify(own.map(o => o.poly.map(q => q.map(v => Math.round(v * 10)))));
+      if (!pwFlow.has(kf)) { if (pwFlow.size > 24) pwFlow.clear(); pwFlow.set(kf, cdFlow(own.concat(nbW.map(b => ({ poly:b.pts, h:b.h, nb:true }))), FR.Rg, PWM.wd, M.ridge, FR.half)); }
+      PWF = pwFlow.get(kf);
+    }
+    PN.data.pw = PWM ? { M:PWM, F:PWF } : null;
+    const drawPW = behind => { if (!PWF) return;
+      PWF.lines.forEach((L2, li) => { for (let j = 1; j < L2.pts.length; j++) { const a = L2.pts[j - 1], b2 = L2.pts[j]; if ((depthOf(FR, a[0], a[1], a[2]) > 0) !== behind) continue;
+        const c = speedRGB(b2[3]), pa = pt(a[0], a[1], a[2]), pb = pt(b2[0], b2[1], b2[2]); ctx.strokeStyle = 'rgba(' + c.join(',') + ',' + (li % 2 ? 0.5 : 0.78) + ')'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke(); }
+        const e = L2.pts[L2.pts.length - 1], d0 = L2.pts[Math.max(0, L2.pts.length - 3)]; if ((depthOf(FR, e[0], e[1], e[2]) > 0) !== behind) return;
+        const q1 = pt(e[0], e[1], e[2]), q0 = pt(d0[0], d0[1], d0[2]), an = Math.atan2(q1[1] - q0[1], q1[0] - q0[0]), c = speedRGB(e[3]);
+        ctx.fillStyle = 'rgba(' + c.join(',') + ',.9)'; ctx.beginPath(); ctx.moveTo(q1[0] + 6 * Math.cos(an), q1[1] + 6 * Math.sin(an)); ctx.lineTo(q1[0] + 4 * Math.cos(an + 2.5), q1[1] + 4 * Math.sin(an + 2.5)); ctx.lineTo(q1[0] + 4 * Math.cos(an - 2.5), q1[1] + 4 * Math.sin(an - 2.5)); ctx.fill(); }); };
+    drawPW(true);
 
     /* the building from Site under the roof from Roof, back to front */
     const faces = [], c3 = [FR.camH[0] * FR.ce, FR.camH[1] * FR.ce, FR.se];
@@ -9069,6 +9108,7 @@ function buildEnvironment(host) {
       if (f2.sg) balcHoles(ctx, BSe.holes.get(f2.sg), P3e, dep3e, sees3e);
     });
 
+    drawPW(false);
     drawArcs(false);
     /* the day labels, at each path's noon */
     const tags = [];
@@ -9109,7 +9149,8 @@ function buildEnvironment(host) {
     const line2 = sun.alt > 0 ? t('sun') + ' ' + fmt(sun.alt, 0) + '° · ' + t('azimuth') + ' ' + fmt(sun.azi, 0) + '° · ' + t('ridge shadow') + ' ' + fmt(ridgeSh, 1) + ' m' : t('the sun is below the horizon');
     const nl = normalsLine(wx.m), line3 = nl[0] + ': ' + nl[1];
     const lines = [[line1, 14, FM(narrow ? 10 : 11.5, '600'), CH.ink], [line2, 30, FM(narrow ? 9.5 : 10.5), CH.ink], [line3, 46, FM(narrow ? 9.5 : 10.5), CH.ink]];
-    if (!ENV.plot && seeded) lines.push([t('Map at the site’s reference coordinates — find the plot under Map and view'), 62, F(narrow ? 9.5 : 10.5, '600'), '#B45309']);
+    if (PWM) lines.push([SY('the hour', 'a hora', 'godzina') + ' (' + PWM.src + '): ' + fmt(PWM.T, 1) + ' °C · ' + fmt(cdRH(cdES(PWM.T) * (isFinite(PWM.RH) ? PWM.RH : 50) / 100, PWM.T), 0) + ' % · ' + SY('wind', 'vento', 'wiatr') + ' ' + fmt(PWM.wd, 0) + '° ' + cdCompass(PWM.wd) + ' ' + fmt(PWM.ws, 1) + ' m/s', 62, FM(narrow ? 9.5 : 10.5), CH.ink]);
+    if (!ENV.plot && seeded) lines.push([t('Map at the site’s reference coordinates — find the plot under Map and view'), PWM ? 78 : 62, F(narrow ? 9.5 : 10.5, '600'), '#B45309']);
     lines.forEach(([txt, y, f, col]) => {
       ctx.font = f; const w = ctx.measureText(t(txt)).width;
       ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.fillRect(6, y - 9, w + 10, 17);
@@ -9301,11 +9342,13 @@ function buildEnvironment(host) {
   const cWide = segCtl(null, [{ value:false, label:'Plot' }, { value:true, label:'Neighbourhood' }], ENV.wide, v => { ENV.wide = v; refreshEnv(); });
   const plotLine = el('div', { class:'hint' });
   const resetBtn = el('button', { class:'btn small', text:'Back to the coordinates set up', onclick:() => resiteHome() });
+  const cHum = checkCtl(SY('Humidity (fog)', 'Humidade (nevoeiro)', 'Wilgotność (mgła)'), CD.hum, v => { CD.hum = v; refreshEnv(); });
+  const cWind = checkCtl(SY('Wind (streamlines)', 'Vento (linhas de corrente)', 'Wiatr (linie prądu)'), CD.wind, v => { CD.wind = v; refreshEnv(); });
   const cNb = checkCtl('Neighbouring buildings (OpenStreetMap)', ENV.nb, v => { ENV.nb = v; if (v && NB.status === 'failed') { NB.at = NB.want = null; NB.tries = 0; } refreshEnv(); });
   const cRotE = rangeCtl('Main facade faces', 0, 360, 1, G.rot, v => { G.rot = v; refreshEnv(); }, v => fmt(v, 0) + '°');
   rail.appendChild(controls([cRotE]));
   rail.appendChild(el('div', { class:'hint', text:t('Turn the building here, or drag the black dot in front of its main facade: the same turn as on Site.') }));
-  rail.appendChild(controls([cMap, cView, cWide, cNb, perspCtl(() => refreshEnv())]));
+  rail.appendChild(controls([cMap, cView, cWide, cNb, cHum, cWind, perspCtl(() => refreshEnv())]));
   const nbFacts = rail.appendChild(el('div', { class:'facts' }));   // the neighbours, read beside their switch
   rail.appendChild(el('div', { class:'rgroup' }, [plotLine, resetBtn]));
 
@@ -35947,6 +35990,36 @@ function cdScales(M, ctx) {
     micro:{ G:ctx.env.G, T:Tu, RH:cdRH(eU, Tu), wd:wdU, ws:wsU, glass:ctx.env.glass, dVeg:dVeg + dWat }
   };
 }
+/** The wind over the disc, as on the climate dome and on Place › Environmental: streamlines from the disc's upwind edge through the
+    house's own bodies and the neighbours standing in the wind (src: { poly, h, nb, own }), by the Ventilation tab's flow engine. */
+function cdFlow(src, Rg, wd, topH, half) {
+    const toA = (Math.round(wd / 5) * 5 % 360 + 180) % 360, tx = Math.sin(toA * RAD), ty = Math.cos(toA * RAD), R = 1.45, midH = Math.min(2.6, Math.max(1.0, topH * 0.3));
+    const box = (poly, h, nb) => { const B = [Math.min(...poly.map(p => p[0])), Math.min(...poly.map(p => p[1])), Math.max(...poly.map(p => p[0])), Math.max(...poly.map(p => p[1]))], cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2, cs = poly.map(q => [q[0] - cx, q[1] - cy]);
+      return { r:B, cx, cy, h, nb, au:Math.max(...cs.map(q => Math.abs(q[0] * tx + q[1] * ty)), 0.5), bw:Math.max(...cs.map(q => Math.abs(-q[0] * ty + q[1] * tx)), 0.5) }; };
+    const boxes = src.map(b => Object.assign(box(b.poly, b.h, !!b.nb), { own:!!b.own }));
+    const gOf = (z, h) => Math.max(0, Math.min(1, 1 - (z / Math.max(0.3, h) - 0.35) / 0.65));
+    const { field, clampBox } = airFlowField(boxes, () => false, tx, ty, R, gOf, () => [], (x, y, z, ux, uy, sfs) => ({ ux, uy, sf:sfs }), midH);
+    let au = 0.5, bw = 0.5; boxes.filter(b => b.own).forEach(b => [[b.r[0], b.r[1]], [b.r[2], b.r[3]], [b.r[0], b.r[3]], [b.r[2], b.r[1]]].forEach(q => { au = Math.max(au, Math.abs(q[0] * tx + q[1] * ty)); bw = Math.max(bw, Math.abs(-q[0] * ty + q[1] * tx)); }));
+    /* seeded upwind at the disc's edge, across most of it: the row's other houses and the neighbours stand in the wind like the house */
+    const lead = Math.max(2, Rg * 0.93 - au), trail = Math.max(2, Rg * 0.95 - au), across = Math.min(Rg * 0.85, Math.max(bw + 6, Rg * 0.6)), NL = Math.max(11, Math.min(26, Math.ceil(2 * (across + 6) / 2.8)));
+    const lines = [];
+    [[1.5, 0], [topH + 1.2, 1]].forEach(([z0, hi]) => { for (let i = 0; i < NL; i++) { if (hi && (i % 2)) continue;
+      const w0 = -across + 2 * across * i / (NL - 1); let s0 = au + lead;
+      /* a seed inside a building starts on its lee side instead, in its wake */
+      const inB = (x, y) => boxes.some(b => z0 < b.h && x > b.r[0] - 0.3 && x < b.r[2] + 0.3 && y > b.r[1] - 0.3 && y < b.r[3] + 0.3);
+      while (s0 > -(au + trail) && inB(-tx * s0 - ty * w0, -ty * s0 + tx * w0)) s0 -= 0.5;
+      if (s0 <= -(au + trail)) continue;
+      let px = -tx * s0 - ty * w0, py = -ty * s0 + tx * w0; [px, py] = clampBox(px, py, z0);
+      const pts = []; for (let k2 = 0; k2 < 420; k2++) { const f = field(px, py, z0); pts.push([px, py, z0, f.sf]); const fm = Math.hypot(f.ux, f.uy) || 1; px += f.ux / fm * 0.4; py += f.uy / fm * 0.4;   // a constant step: the line crosses the slow air of a wake (its colour says how slow) instead of stalling there [px, py] = clampBox(px, py, z0);
+        if (px * tx + py * ty > au + trail || Math.hypot(px, py) > Rg * 0.98) break; }
+      /* only the part over the disc */
+      { let a = pts.findIndex(q => Math.hypot(q[0], q[1]) < Rg * 0.97), b = pts.length; if (a < 0) a = pts.length; for (let j = a; j < pts.length; j++) if (Math.hypot(pts[j][0], pts[j][1]) >= Rg * 0.97) { b = j; break; } pts.splice(b); pts.splice(0, a); }
+      if (pts.length > 8) { const th = pts.filter((q, j) => j % 3 === 0 || j === pts.length - 1), cum = [0]; for (let j = 1; j < th.length; j++) cum.push(cum[j - 1] + Math.hypot(th[j][0] - th[j - 1][0], th[j][1] - th[j - 1][1])); lines.push({ pts:th, cum, len:cum[cum.length - 1] }); } } });
+    /* the wind at the plot, 1.5 m up on a ring round the model: its own wake and shoulders */
+    let sx = 0, sy = 0, sf = 0; const rr = half + 3;
+    for (let a = 0; a < 360; a += 22.5) { const x = rr * Math.sin(a * RAD), y = rr * Math.cos(a * RAD), f = field(x, y, 1.5); sf += f.sf; sx += f.ux * f.sf; sy += f.uy * f.sf; }
+    const o = { lines, field, boxes, t:[tx, ty], sf:sf / 16, wd:(Math.atan2(-sx, -sy) * DEG + 360) % 360 }; return o;
+}
 
 /** The dome itself: the model as drawn in Draw, on its disc of ground among the neighbours, under the sun paths of
     Analyse › Sun, with the hour's fog, wind (the Ventilation tab's own field and colours), sun or night, rain or snow. */
@@ -36017,34 +36090,10 @@ function cdBlock(X, D) {
   const sunVec = sp => [Math.sin(sp.azi * RAD) * Math.cos(sp.alt * RAD), Math.cos(sp.azi * RAD) * Math.cos(sp.alt * RAD), Math.sin(sp.alt * RAD)];
   const flowCache = new Map();
   const flowFor = (wd) => { const k = Math.round(wd / 5) * 5 % 360 + '|' + NBS.length; if (flowCache.has(k)) return flowCache.get(k);
-    const toA = (k.split('|')[0] * 1 + 180) % 360, tx = Math.sin(toA * RAD), ty = Math.cos(toA * RAD), R = 1.45, midH = Math.min(2.6, Math.max(1.0, topH * 0.3));
-    const box = (poly, h, nb) => { const B = [Math.min(...poly.map(p => p[0])), Math.min(...poly.map(p => p[1])), Math.max(...poly.map(p => p[0])), Math.max(...poly.map(p => p[1]))], cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2, cs = poly.map(q => [q[0] - cx, q[1] - cy]);
-      return { r:B, cx, cy, h, nb, au:Math.max(...cs.map(q => Math.abs(q[0] * tx + q[1] * ty)), 0.5), bw:Math.max(...cs.map(q => Math.abs(-q[0] * ty + q[1] * tx)), 0.5) }; };
-    const boxes = VOLS.map(v => Object.assign(box(v.poly, v.h, false), { own:v.own })).concat(NBS.filter(b => b.cut
+    const o = cdFlow(VOLS.map(v => ({ poly:v.poly, h:v.h, own:v.own })).concat(NBS.filter(b => b.cut
       /* the flow engine stands each body as its box: a block wrapped round a courtyard (an L, a U, a ring) would stand as a wall it is not, so it shades but does not block here */
-      && Math.abs(b.area) >= 0.45 * (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1])).map(b => box(b.cut.pts, b.h, true)));
-    const gOf = (z, h) => Math.max(0, Math.min(1, 1 - (z / Math.max(0.3, h) - 0.35) / 0.65));
-    const { field, clampBox } = airFlowField(boxes, () => false, tx, ty, R, gOf, () => [], (x, y, z, ux, uy, sfs) => ({ ux, uy, sf:sfs }), midH);
-    let au = 0.5, bw = 0.5; boxes.filter(b => b.own).forEach(b => [[b.r[0], b.r[1]], [b.r[2], b.r[3]], [b.r[0], b.r[3]], [b.r[2], b.r[1]]].forEach(q => { au = Math.max(au, Math.abs(q[0] * tx + q[1] * ty)); bw = Math.max(bw, Math.abs(-q[0] * ty + q[1] * tx)); }));
-    /* seeded upwind at the disc's edge, across most of it: the row's other houses and the neighbours stand in the wind like the house */
-    const lead = Math.max(2, Rg * 0.93 - au), trail = Math.max(2, Rg * 0.95 - au), across = Math.min(Rg * 0.85, Math.max(bw + 6, Rg * 0.6)), NL = Math.max(11, Math.min(26, Math.ceil(2 * (across + 6) / 2.8)));
-    const lines = [];
-    [[1.5, 0], [topH + 1.2, 1]].forEach(([z0, hi]) => { for (let i = 0; i < NL; i++) { if (hi && (i % 2)) continue;
-      const w0 = -across + 2 * across * i / (NL - 1); let s0 = au + lead;
-      /* a seed inside a building starts on its lee side instead, in its wake */
-      const inB = (x, y) => boxes.some(b => z0 < b.h && x > b.r[0] - 0.3 && x < b.r[2] + 0.3 && y > b.r[1] - 0.3 && y < b.r[3] + 0.3);
-      while (s0 > -(au + trail) && inB(-tx * s0 - ty * w0, -ty * s0 + tx * w0)) s0 -= 0.5;
-      if (s0 <= -(au + trail)) continue;
-      let px = -tx * s0 - ty * w0, py = -ty * s0 + tx * w0; [px, py] = clampBox(px, py, z0);
-      const pts = []; for (let k2 = 0; k2 < 420; k2++) { const f = field(px, py, z0); pts.push([px, py, z0, f.sf]); const fm = Math.hypot(f.ux, f.uy) || 1; px += f.ux / fm * 0.4; py += f.uy / fm * 0.4;   // a constant step: the line crosses the slow air of a wake (its colour says how slow) instead of stalling there [px, py] = clampBox(px, py, z0);
-        if (px * tx + py * ty > au + trail || Math.hypot(px, py) > Rg * 0.98) break; }
-      /* only the part over the disc */
-      { let a = pts.findIndex(q => Math.hypot(q[0], q[1]) < Rg * 0.97), b = pts.length; if (a < 0) a = pts.length; for (let j = a; j < pts.length; j++) if (Math.hypot(pts[j][0], pts[j][1]) >= Rg * 0.97) { b = j; break; } pts.splice(b); pts.splice(0, a); }
-      if (pts.length > 8) { const th = pts.filter((q, j) => j % 3 === 0 || j === pts.length - 1), cum = [0]; for (let j = 1; j < th.length; j++) cum.push(cum[j - 1] + Math.hypot(th[j][0] - th[j - 1][0], th[j][1] - th[j - 1][1])); lines.push({ pts:th, cum, len:cum[cum.length - 1] }); } } });
-    /* the wind at the plot, 1.5 m up on a ring round the model: its own wake and shoulders */
-    let sx = 0, sy = 0, sf = 0; const rr = half + 3;
-    for (let a = 0; a < 360; a += 22.5) { const x = rr * Math.sin(a * RAD), y = rr * Math.cos(a * RAD), f = field(x, y, 1.5); sf += f.sf; sx += f.ux * f.sf; sy += f.uy * f.sf; }
-    const o = { lines, field, boxes, t:[tx, ty], sf:sf / 16, wd:(Math.atan2(-sx, -sy) * DEG + 360) % 360 }; flowCache.set(k, o); return o; };
+      && Math.abs(b.area) >= 0.45 * (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1])).map(b => ({ poly:b.cut.pts, h:b.h, nb:true }))), Rg, wd, topH, half);
+    flowCache.set(k, o); return o; };
   const hourState = () => {
     const sp = sunPos(CD.doy, CD.h, lat, lon, lon / 15), M = Y ? cdAt(Y, CD.doy, CD.h) : null;
     if (!M || !isFinite(M.T)) return { sp, M:null };
@@ -36192,7 +36241,7 @@ function cdBlock(X, D) {
     const drawWind = front => { if (!CD.wind || !ST.fl || wsM < 0.2) return; const vs = Math.max(0.3, wsM / 5);
       ST.fl.lines.forEach((L, li) => { for (let j = 1; j < L.pts.length; j++) { const a = L.pts[j - 1], b = L.pts[j]; if ((depth(a) > 0) !== front || Math.hypot(a[0], a[1]) > Rg * 0.98 || Math.hypot(b[0], b[1]) > Rg * 0.98) continue;
         const c = speedRGB(b[3]), pa = P2(a), pb = P2(b); ctx.strokeStyle = 'rgba(' + c.join(',') + ',' + (li % 2 ? 0.55 : 0.8) + ')'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke(); }
-        if (!reduce) for (let k = 0; k < 3; k++) { const sv = ((tNow * 0.004 * vs * 10 + k / 3 + li * 0.137) % 1) * L.len; let j = 1; while (j < L.cum.length - 1 && L.cum[j] < sv) j++;
+        if (!reduce) for (let k = 0; k < 3; k++) { const sv = ((tNow * 0.00012 * vs + k / 3 + li * 0.137) % 1) * L.len; let j = 1; while (j < L.cum.length - 1 && L.cum[j] < sv) j++;
           const a = L.pts[j - 1], b = L.pts[j], f = (sv - L.cum[j - 1]) / ((L.cum[j] - L.cum[j - 1]) || 1), w = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2]]; if ((depth(w) > 0) !== front || Math.hypot(w[0], w[1]) > Rg * 0.98) continue;
           const q = P2(w), c = speedRGB(b[3]); ctx.fillStyle = 'rgb(' + c.join(',') + ')'; ctx.beginPath(); ctx.arc(q[0], q[1], 2.3, 0, 6.284); ctx.fill(); }
         /* an arrowhead at the line's end, so a still picture keeps the direction */
@@ -38798,7 +38847,7 @@ Object.assign(STATIC_PT, {
   ex2p: 'Para onde o edifício se volta, quão compacto é, o que faz a sua cobertura, quanto vidro leva cada fachada, onde ficam os compartimentos em relação ao sol, e como o ar atravessa a planta. Nenhuma destas se resolve com um coeficiente de transmissão térmica máximo.',
   ex3h: 'Um companheiro, não um substituto',
   ex3p: 'O Construction Advisor responde ao SCE e diz o que uma envolvente não pode exceder. Este traz apenas as zonas climáticas do SCE, como leitura do território, e nenhum dos seus limites. Use-os por essa ordem: dê forma ao edifício aqui, e leve-o depois ali para ser verificado.',
-  privacyNote: 'Nada é carregado; o seu trabalho fica neste navegador. O que sai dele, só para preencher algo: as coordenadas, para dois serviços de elevação quando carrega em Consultar e para o Open-Meteo quando carrega em Buscar na web; a área do mapa, para a Esri e o OpenStreetMap, pelos mosaicos; a posição do lote, para os servidores Overpass do OpenStreetMap, pelos edifícios vizinhos e, quando desloca o lote, para o Open-Meteo, pela altitude do terreno, e para o Nominatim, pelo concelho; uma morada que procure, para o Nominatim do OpenStreetMap; para a cúpula climática da Síntese, as coordenadas para o Open-Meteo, pelo ERA5 horário e pelas altitudes do terreno (Copernicus DEM), e ao Overpass as ruas à volta do lote, como os seus edifícios. Um ficheiro EPW que abra é lido neste navegador e nunca é enviado.',
+  privacyNote: 'Nada é carregado; o seu trabalho fica neste navegador. O que sai dele, só para preencher algo: as coordenadas, para dois serviços de elevação quando carrega em Consultar e para o Open-Meteo quando carrega em Buscar na web; a área do mapa, para a Esri e o OpenStreetMap, pelos mosaicos; a posição do lote, para os servidores Overpass do OpenStreetMap, pelos edifícios vizinhos e, quando desloca o lote, para o Open-Meteo, pela altitude do terreno, e para o Nominatim, pelo concelho; uma morada que procure, para o Nominatim do OpenStreetMap; para a cúpula climática da Síntese e o vento e a humidade de Lugar › Ambiente, as coordenadas para o Open-Meteo, pelo ERA5 horário e pelas altitudes do terreno (Copernicus DEM), e ao Overpass as ruas à volta do lote, como os seus edifícios. Um ficheiro EPW que abra é lido neste navegador e nunca é enviado.',
   footTag: 'Um conselheiro de desenho bioclimático para estudantes de arquitectura, escrito para as decisões que se tomam antes de um regulamento ter algo a dizer sobre elas.',
   footAuthor: 'Autor',
   footInst: 'Instituição',
@@ -38806,7 +38855,7 @@ Object.assign(STATIC_PT, {
   footClass: 'Classificação',
   footClassBody: 'Köppen–Geiger, na formalização de Peel, Finlayson e McMahon (2007), calculada a partir das normais que introduzir; para um local em Portugal, as zonas climáticas de Inverno e de Verão do Manual SCE, a partir da região e da altitude.',
   footPriv: 'Privacidade',
-  footPrivBody: 'Nada é carregado nem guardado fora deste navegador. As coordenadas só vão para os serviços que preenchem algo: elevação (Consultar), Open-Meteo (Buscar na web), os mosaicos do mapa (Esri, OpenStreetMap), os edifícios vizinhos (Overpass), a pesquisa de moradas (Nominatim) e, quando o lote se desloca, a sua altitude (Open-Meteo) e o seu concelho (Nominatim); a cúpula climática pede ao Open-Meteo o ERA5 horário e as altitudes do terreno (Copernicus DEM), e ao Overpass as ruas à volta do lote, como os seus edifícios. Um EPW que abra nunca sai do navegador.',
+  footPrivBody: 'Nada é carregado nem guardado fora deste navegador. As coordenadas só vão para os serviços que preenchem algo: elevação (Consultar), Open-Meteo (Buscar na web), os mosaicos do mapa (Esri, OpenStreetMap), os edifícios vizinhos (Overpass), a pesquisa de moradas (Nominatim) e, quando o lote se desloca, a sua altitude (Open-Meteo) e o seu concelho (Nominatim); a cúpula climática, e o vento e a humidade de Lugar › Ambiente, pedem ao Open-Meteo o ERA5 horário e as altitudes do terreno (Copernicus DEM), e ao Overpass as ruas à volta do lote, como os seus edifícios. Um EPW que abra nunca sai do navegador.',
   footMethods: 'Métodos e fontes',
   footArch: 'Bibliografia dos arquétipos',
   footLegal: '© 2026 Nuno Dinis Cortiços. Este é um instrumento pedagógico. Reporta o que a literatura de projecto recomenda e nomeia a fonte de cada recomendação, mas uma orientação não é um cálculo e esta aplicação não é um modelo energético. Nada do que reporta constitui declaração de conformidade, e nada disto substitui as verificações exigidas no âmbito do SCE.'
