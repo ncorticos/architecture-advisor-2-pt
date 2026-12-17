@@ -63,9 +63,8 @@ const L = require('./lib');
       return p.evaluate(() => { const r = document.querySelectorAll('.cdome input[type=range]'); return { d:+r[0].value, h:+r[1].value }; }); };
     for (const [d0, d1, h1] of [[160, 120, 10], [200, 300, 15], [150, 355, 12], [100, 60, 9.5]]) {
       const to = await setDH(d1, h1), from = await setDH(d0, 12), got = await dragTo(from, to);
-      const dv = await p.evaluate(([a, b]) => { const s = document.querySelector('.cdome').cdState(), lat = STATE.site.lat, lon = STATE.site.lon, A = sunPos(a.d, a.h, lat, lon, lon / 15), B = sunPos(b.d, b.h, lat, lon, lon / 15);
-        return [Math.abs(A.alt - B.alt), Math.abs(((A.azi - B.azi) % 360 + 540) % 360 - 180)]; }, [got, { d:d1, h:h1 }]);
-      ok(dv[0] < 1.5 && dv[1] < 3, 'dragging the sun from day ' + d0 + ' to where it stands on day ' + d1 + ' at ' + h1 + ' h puts it there: day ' + got.d + ' at ' + got.h + ' h (Δ ' + dv[0].toFixed(1) + '°, ' + dv[1].toFixed(1) + '°)'); }
+      const hq = await p.evaluate(() => document.querySelector('.cdome').cdPanel.data.handle), dpx = Math.hypot(hq[0] - to[0], hq[1] - to[1]);
+      ok(dpx < 6, 'dragging the sun from day ' + d0 + ' to where it stands on day ' + d1 + ' at ' + h1 + ' h leaves it under the pointer (' + dpx.toFixed(1) + ' px): day ' + got.d + ' at ' + got.h + ' h'); }
     await setDH(172, 14);
     /* the motion runs on its own once the dome is on the page, even when it was built off the page */
     const moving = await p.evaluate(async () => { const d = document.querySelector('.cdome'), host = d.parentNode, nx = d.nextSibling, w = ms => new Promise(r => setTimeout(r, ms));
