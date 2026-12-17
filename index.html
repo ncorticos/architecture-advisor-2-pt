@@ -8835,7 +8835,7 @@ function buildEnvironment(host) {
   const pwFlow = new Map();
   const PW_FOG = (() => { let sd = 7654321; const r = () => { sd ^= sd << 13; sd ^= sd >>> 17; sd ^= sd << 5; return ((sd >>> 0) % 100000) / 100000; };
     return Array.from({ length:220 }, () => { const a = r() * 6.2832, q = Math.sqrt(r()) * 0.95; return [q * Math.sin(a), q * Math.cos(a), r(), r()]; }); })();
-  const pwHour = () => { if (typeof CD === 'undefined' || (!CD.wind && !CD.hum)) return null;
+  const pwHour = () => { if (typeof CD === 'undefined' || (!CD.wind && !CD.hum && (!CD.paint || CD.paint === 'none'))) return null;
     const epw = CD.src === 'epw' ? cdEpwStored(S) : null;
     const Y = epw || (() => { const r = cdEra5(S, () => { if (host.isConnected) redrawEnv(); }); return r.pending || r.failed ? null : r; })();
     const M = Y ? cdAt(Y, ENV.doy, ENV.h) : null; return M && isFinite(M.T) ? Object.assign({ src:epw ? 'EPW' : 'ERA5' }, M) : null; };
@@ -9115,6 +9115,19 @@ function buildEnvironment(host) {
       const bw = [[PV.bb[0], PV.bb[1]], [PV.bb[2], PV.bb[1]], [PV.bb[2], PV.bb[3]], [PV.bb[0], PV.bb[3]]].map(q => toW(q[0], q[1]));
       faces.push({ vmb:list, d:depthOf(FR, 0, 0, PV.top / 2), pts:bw.map(q => [q[0], q[1], 0]).concat(bw.map(q => [q[0], q[1], PV.top])) });
     }
+    /* the model painted with what the hour does to it, as on the climate dome: the solar radiation each face receives, or its
+       surface temperature (sol-air), from the same typical year */
+    const PNT = PWM && CD.paint && CD.paint !== 'none' ? CD.paint : null;
+    if (PNT) {
+      const sunV = sun.alt > 0.5 ? su : null, wsP = PWM.ws * 0.7;
+      const val = (W3, n, kind) => { const c = W3.reduce((a, p) => [a[0] + p[0] / W3.length, a[1] + p[1] / W3.length, a[2] + p[2] / W3.length], [0, 0, 0]);
+        const sh = !!(sunV && blocked && blocked(c[0] + n[0] * 0.05, c[1] + n[1] * 0.05, c[2] + n[2] * 0.05)); return cdPaintCol(PNT, cdFaceVal(PNT, n, sunV, sh, PWM, 1, kind, PWM.T, wsP)); };
+      const newell = W3 => { let x = 0, y = 0, z = 0; for (let i = 0; i < W3.length; i++) { const a = W3[i], b = W3[(i + 1) % W3.length]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); }
+        const l = Math.hypot(x, y, z) || 1, n = [x / l, y / l, z / l]; return n[0] * c3[0] + n[1] * c3[1] + n[2] * c3[2] < 0 ? n.map(v => -v) : n; };
+      faces.forEach(f2 => { if (f2.vmb) { f2.vmb.forEach(q => { if (q.ghost || q.thin || q.el || !(q.wall || q.roof || q.top || q.open)) return; const nw = toW(q.n[0], q.n[1]);
+          q.pfill = val(q.W, [nw[0], nw[1], q.n[2]], q.open === 'w' ? 'glass' : q.roof || q.top ? 'roof' : 'wall'); }); return; }
+        if (!(f2.sg || f2.pc) || f2.balc || f2.nb || f2.chim || f2.par) return; f2.fill = val(f2.pts, newell(f2.pts), f2.pc ? 'roof' : 'wall'); f2.cells = null; });
+    }
     /* the neighbours: flat-topped prisms, their sunlit walls lighter; any
        standing between the eye and the design is drawn see-through */
     const dBox = [Infinity, Infinity, -Infinity, -Infinity];
@@ -9142,8 +9155,8 @@ function buildEnvironment(host) {
     const dE = f2 => f2.d !== undefined ? f2.d : dep(f2);
     chimOpeningsAfter(faces, dE);
     SORT_AX = { d:[-FR.camH[0], -FR.camH[1]], ce:FR.ce, se:FR.se }; chimSettle(faces.sort((p1, q1) => roofWallOrder(p1, q1) || dE(q1) - dE(p1)), SORT_AX).forEach(f2 => {
-      if (f2.vmb) { f2.vmb.forEach(q => { path3(q.W); const fill = q.fill.indexOf('rgba') === 0 ? q.fill : (q.thin || q.el ? q.fill : vmLit(q.fill, q.n));
-          ctx.fillStyle = fill; ctx.fill(); if (q.dark || q.shade) { ctx.fillStyle = 'rgba(30,42,60,' + (q.shade ? shadeA * 0.9 : 0.16).toFixed(3) + ')'; ctx.fill(); }
+      if (f2.vmb) { f2.vmb.forEach(q => { path3(q.W); const fill = q.pfill || (q.fill.indexOf('rgba') === 0 ? q.fill : (q.thin || q.el ? q.fill : vmLit(q.fill, q.n)));
+          ctx.fillStyle = fill; ctx.fill(); if (!q.pfill && (q.dark || q.shade)) { ctx.fillStyle = 'rgba(30,42,60,' + (q.shade ? shadeA * 0.9 : 0.16).toFixed(3) + ')'; ctx.fill(); }
           ctx.strokeStyle = q.ghost ? 'rgba(60,70,80,.3)' : 'rgba(0,0,0,.4)'; ctx.lineWidth = q.thin ? 0.4 : 0.75; ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter'; }); return; }
       if (f2.balc) { balcFace(ctx, f2.balc, P3e); return; }
       if (f2.chim || f2.par) { path3(f2.pts); ctx.fillStyle = f2.fill; ctx.fill(); stroke(ctx, CH.ink, 1.1); ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter'; return; }
@@ -9176,6 +9189,7 @@ function buildEnvironment(host) {
     });
 
     drawPW(false);
+    if (PNT) cdPaintLegend(ctx, PNT, W - 172, 40);
     drawArcs(false);
     /* the day labels, at each path's noon */
     const tags = [];
@@ -9409,13 +9423,14 @@ function buildEnvironment(host) {
   const cWide = segCtl(null, [{ value:false, label:'Plot' }, { value:true, label:'Neighbourhood' }], ENV.wide, v => { ENV.wide = v; refreshEnv(); });
   const plotLine = el('div', { class:'hint' });
   const resetBtn = el('button', { class:'btn small', text:'Back to the coordinates set up', onclick:() => resiteHome() });
+  const cPaint = segCtl(SY('On the model', 'No modelo', 'Na modelu'), [{ value:'rad', label:SY('Solar radiation', 'Radiação solar', 'Promieniowanie') }, { value:'ts', label:SY('Surface temp.', 'Temp. superfície', 'Temp. powierzchni') }, { value:'none', label:SY('Its colours', 'As suas cores', 'Jego kolory') }], CD.paint || 'rad', v => { CD.paint = v; refreshEnv(); });
   const cHum = checkCtl(SY('Humidity (fog)', 'Humidade (nevoeiro)', 'Wilgotność (mgła)'), CD.hum, v => { CD.hum = v; refreshEnv(); });
   const cWind = checkCtl(SY('Wind (streamlines)', 'Vento (linhas de corrente)', 'Wiatr (linie prądu)'), CD.wind, v => { CD.wind = v; refreshEnv(); });
   const cNb = checkCtl('Neighbouring buildings (OpenStreetMap)', ENV.nb, v => { ENV.nb = v; if (v && NB.status === 'failed') { NB.at = NB.want = null; NB.tries = 0; } refreshEnv(); });
   const cRotE = rangeCtl('Main facade faces', 0, 360, 1, G.rot, v => { G.rot = v; refreshEnv(); }, v => fmt(v, 0) + '°');
   rail.appendChild(controls([cRotE]));
   rail.appendChild(el('div', { class:'hint', text:t('Turn the building here, or drag the black dot in front of its main facade: the same turn as on Site.') }));
-  rail.appendChild(controls([cMap, cView, cWide, cNb, cHum, cWind, perspCtl(() => refreshEnv())]));
+  rail.appendChild(controls([cMap, cView, cWide, cNb, cPaint, cHum, cWind, perspCtl(() => refreshEnv())]));
   const nbFacts = rail.appendChild(el('div', { class:'facts' }));   // the neighbours, read beside their switch
   rail.appendChild(el('div', { class:'rgroup' }, [plotLine, resetBtn]));
 
@@ -36090,6 +36105,25 @@ function cdFlow(src, Rg, wd, topH, half) {
     for (let a = 0; a < 360; a += 22.5) { const x = rr * Math.sin(a * RAD), y = rr * Math.cos(a * RAD), f = field(x, y, 1.5); sf += f.sf; sx += f.ux * f.sf; sy += f.uy * f.sf; }
     const o = { lines, field, boxes, t:[tx, ty], sf:sf / 16, wd:(Math.atan2(-sx, -sy) * DEG + 360) % 360 }; return o;
 }
+/** What paints a model in the hour (the climate dome and Place › Environmental): the solar radiation a face receives, W/m²
+    (0 pale to 1000 deep red), or its surface temperature, °C (−10 blue to 60 dark red, white near 20). */
+const CD_PAINT_ST = { rad:[[255, 247, 214], [254, 217, 118], [253, 141, 60], [227, 74, 51], [153, 27, 30]], ts:[[49, 54, 149], [116, 173, 209], [248, 248, 240], [244, 165, 130], [215, 48, 39], [103, 0, 13]] };
+function cdPaintCol(paint, v) { const st = CD_PAINT_ST[paint], t = Math.max(0, Math.min(1, paint === 'rad' ? v / 1000 : (v + 10) / 70)), k = Math.min(st.length - 2, Math.floor(t * (st.length - 1))), f = t * (st.length - 1) - k, a = st[k], b = st[k + 1];
+  return 'rgb(' + a.map((c, i) => Math.round(c + (b[i] - c) * f)).join(',') + ')'; }
+/** A face's value in the hour: n its outward normal (x east, y north, z up), sun the sun's vector or null, shaded whether a neighbour
+    hides the sun from it, M the hour (cdAt), svf the sky it sees. Sol-air for the surface: the air, plus the sun absorbed against
+    the wind's convection, less the clear night sky on what faces up. */
+function cdFaceVal(paint, n, sun, shaded, M, svf, kind, Ta, ws) {
+  const ct = sun ? n[0] * sun[0] + n[1] * sun[1] + n[2] * sun[2] : 0, alt = sun ? Math.asin(Math.max(-1, Math.min(1, sun[2]))) : -1, dni = sun && alt > 2 * Math.PI / 180 ? Math.min(1100, Math.max(0, M.B) / Math.sin(alt)) : 0;
+  const I = (ct > 0 && !shaded ? dni * ct : 0) + Math.max(0, M.D) * (svf == null ? 1 : svf) * (1 + n[2]) / 2 + 0.2 * Math.max(0, M.G) * (1 - n[2]) / 2;
+  if (paint === 'rad') return I;
+  const al = kind === 'glass' ? 0.15 : kind === 'roof' ? 0.7 : 0.55, hc = 5.7 + 3.8 * Math.min(10, isFinite(ws) ? ws : 2), cc = isFinite(M.cc) ? M.cc / 100 : 0.3;
+  return (isFinite(Ta) ? Ta : M.T) + al * I / hc - (!sun ? 4 * (1 - cc) * Math.max(0, n[2]) : 0); }
+function cdPaintLegend(ctx, paint, lx, ly) { const lw = 150, st = CD_PAINT_ST[paint]; ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(lx - 6, ly - 16, lw + 12, 36);
+  for (let i = 0; i < lw; i++) { ctx.fillStyle = cdPaintCol(paint, paint === 'rad' ? i / lw * 1000 : -10 + i / lw * 70); ctx.fillRect(lx + i, ly, 1.2, 8); }
+  const f = s => s + 'px ' + SANS;
+  label(ctx, paint === 'rad' ? SY('On the model: solar radiation, W/m²', 'No modelo: radiação solar, W/m²', 'Na modelu: promieniowanie, W/m²') : SY('On the model: surface temperature, °C', 'No modelo: temperatura de superfície, °C', 'Na modelu: temperatura powierzchni, °C'), lx, ly - 7, CH.ink, f(9.5), 'left', 'middle');
+  label(ctx, paint === 'rad' ? '0' : '−10', lx, ly + 14, CH.muted, f(9), 'left', 'middle'); label(ctx, paint === 'rad' ? '500' : '25', lx + lw / 2, ly + 14, CH.muted, f(9), 'center', 'middle'); label(ctx, paint === 'rad' ? '1000' : '60', lx + lw, ly + 14, CH.muted, f(9), 'right', 'middle'); }
 
 /** The dome itself: the model as drawn in Draw, on its disc of ground among the neighbours, under the sun paths of
     Analyse › Sun, with the hour's fog, wind (the Ventilation tab's own field and colours), sun or night, rain or snow. */
