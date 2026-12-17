@@ -8679,8 +8679,8 @@ function buildEnvironment(host) {
       const gnd = () => {
         ctx.beginPath();
         ctx.ellipse(FR.cx, FR.cy, ex, ey, 0, 0, 6.284);
-        M.pl.boxes.forEach(r => {
-          const c = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]].map(q => {
+        (FR.PV ? FR.PV.vols.map(v => v.poly) : M.pl.boxes.map(r => [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]])).forEach(c0 => {
+          const bR = (G.rot - 180) * RAD, c = c0.map(q0 => { const q = [q0[0] * Math.cos(bR) + q0[1] * Math.sin(bR), -q0[0] * Math.sin(bR) + q0[1] * Math.cos(bR)];
             const xp = q[0] * FR.ca - q[1] * FR.sa, yp = q[0] * FR.sa + q[1] * FR.ca;
             return [FR.cx + xp * FR.s, FR.cy - yp * FR.se * FR.s];
           });
@@ -8777,8 +8777,25 @@ function buildEnvironment(host) {
   /** The camera: the building at the centre of a ground disc of map, under
       a sky dome that carries the sun paths; seen obliquely from a corner, or
       straight down as a plan. */
+  /* the model studied, whole, as Synthesis › Climate Analysis draws it: the popular model as worked in Draw (its bodies, its
+     row, its yard, its stairs and chimneys), in the frame of the body worked on — the one the Site massing stands for. With
+     no popular model studied, the massing from Site and Roof. */
+  let PVC = null;
+  const placeVm = () => {
+    let X = null; try { X = vmRead(); } catch (e) { X = null; }   // as Synthesis reads it
+    const vm = X && X.vm; if (!vm || !vm.vols || !vm.vols.length) return null;
+    const wi = Math.min((X.R.V && X.R.V.work) || 0, vm.vols.length - 1), w = vm.vols[wi]; let gz = 0; try { gz = vmGroundAt(vm, w.x, w.y) || 0; } catch (e) {}
+    const key = JSON.stringify([vm.vols, vm.els, vm.court, vm.row, vm.terr]) + '|' + wi + '|' + gz;
+    if (PVC && PVC.key === key) return PVC;
+    const L = p => [p[0] - w.x, p[1] - w.y, (p[2] || 0) - gz];
+    const vc = JSON.parse(JSON.stringify(vm)), F = vmGather(vc).filter(q => q.P && q.P.length >= 3);   // a copy: drawing it here never touches the study F.forEach(q => { q.P = q.P.map(L); });
+    const by = new Map(); F.forEach(q => { const k = q.el === 'chimney' || q.vol === undefined ? null : q.vol + '.' + (q.rr || 0); if (k == null) return; (by.get(k) || by.set(k, []).get(k)).push(...q.P); });
+    const vols = [...by.values()].map(P => ({ poly:convexHull(P.map(p => [p[0], p[1]])), h:Math.max(...P.map(p => p[2])) })).filter(v => v.poly.length >= 3);
+    const all = F.flatMap(q => q.P), bb = [Math.min(...all.map(p => p[0])), Math.min(...all.map(p => p[1])), Math.max(...all.map(p => p[0])), Math.max(...all.map(p => p[1]))];
+    return PVC = { key, vm:vc, F, vols, bb, top:Math.max(3, ...vols.map(v => v.h)), front:-w.D / 2 };
+  };
   const envFrame = (W, H) => {
-    const M = roofModel(G, RF), bb = M.pl.bbox;
+    const M = roofModel(G, RF), PVf = placeVm(), bb = PVf ? PVf.bb : M.pl.bbox;
     const half = Math.max(Math.hypot(bb[0], bb[1]), Math.hypot(bb[2], bb[1]), Math.hypot(bb[0], bb[3]), Math.hypot(bb[2], bb[3]));
     /* the plot: map just round the dome; the neighbourhood: 90 m of map, the
        dome raised over most of it, so the sun paths read at that scale */
@@ -8789,9 +8806,9 @@ function buildEnvironment(host) {
     const vUp = plan ? Rg : Math.max(Rs, Rg * se), vDown = Rg * se;
     const s = Math.min((right - left) / (2 * Rg + 4), (bottom - top) / (vUp + vDown + 3));
     const cx = (left + right) / 2, cy = top + (vUp + 1.5) * s + Math.max(0, (bottom - top) - (vUp + vDown + 3) * s) / 2;
-    const F = { M, Rs, Rg, half, plan, se, ce, ca:Math.cos(al), sa:Math.sin(al), s, cx, cy, camH:[Math.sin(envAz() * RAD), Math.cos(envAz() * RAD)] };
+    const F = { M, PV:PVf, Rs, Rg, half, plan, se, ce, ca:Math.cos(al), sa:Math.sin(al), s, cx, cy, camH:[Math.sin(envAz() * RAD), Math.cos(envAz() * RAD)] };
     /* in perspective (see camPersp) about the building's centre at mid-height, the camera PERSP_K ground radii away */
-    if (VIEW_PERSP && !plan) F.P = { D:PERSP_K * Rg, d0:0, sx:cx, sy:cy - M.ridge / 2 * ce * s };
+    if (VIEW_PERSP && !plan) F.P = { D:PERSP_K * Rg, d0:0, sx:cx, sy:cy - (PVf ? PVf.top : M.ridge) / 2 * ce * s };
     return F;
   };
   /** World metres (x east, y north, z up) to the screen, and depth from the camera. */
@@ -8860,9 +8877,10 @@ function buildEnvironment(host) {
     PN.data.FR = FR;
     const b = (G.rot - 180) * RAD, cb = Math.cos(b), sb = Math.sin(b);
     const toW = (x, y) => [x * cb + y * sb, -x * sb + y * cb];   // the plan as turned on Site
-    const nbs = nbLocal(M.pieces.map(pc => pc.poly.map(q => toW(q[0], q[1])))), inDisc = nbs.filter(b => Math.hypot(b.cx, b.cy) < FR.Rg * 0.98);
+    const PV = FR.PV, ridgeH = PV ? PV.top : M.ridge;
+    const nbs = nbLocal(PV ? PV.vols.map(v => v.poly.map(q => toW(q[0], q[1]))) : M.pieces.map(pc => pc.poly.map(q => toW(q[0], q[1])))), inDisc = nbs.filter(b => Math.hypot(b.cx, b.cy) < FR.Rg * 0.98);
     /* the popular model's other bodies and courtyard wall: drawn as glass with the rest, their shade falls on the design like a neighbour's */
-    const nbAll = nbs.concat(vmCompanionBlocks(toW));
+    const nbAll = PV ? nbs : nbs.concat(vmCompanionBlocks(toW));   // the model drawn whole carries its other bodies itself
     ctx.fillStyle = 'rgb(' + Math.round(251 - 22 * wx.cloud) + ',' + Math.round(251 - 18 * wx.cloud) + ',' + Math.round(249 - 12 * wx.cloud) + ')';
     ctx.fillRect(0, 0, W, H);                  // the sky greys with the month's cloud
     /* the ground: a disc of map under the building */
@@ -8951,7 +8969,9 @@ function buildEnvironment(host) {
       const sub = poly => { ccwPoly(poly).forEach((p2, i) => { const q = pt(p2[0], p2[1], 0); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath(); };
       ctx.save(); discPath(); ctx.clip();
       ctx.beginPath();
-      M.pieces.forEach(pc => {
+      if (PV) PV.F.forEach(q => { if (q.thin && !q.roof) return; const pts = []; q.P.forEach(p => { const w = toW(p[0], p[1]); pts.push([w[0] + sx * p[2], w[1] + sy * p[2]]); if (p[2] < 0.05) pts.push(w); });
+        if (pts.length >= 3) sub(convexHull(pts)); });
+      else M.pieces.forEach(pc => {
         const pts = [];
         pc.poly.forEach(q => { const w = toW(q[0], q[1]), zz = M.zOf(pc.f, q[0], q[1]); pts.push(w, [w[0] + sx * zz, w[1] + sy * zz]); });
         sub(convexHull(pts));
@@ -8996,9 +9016,9 @@ function buildEnvironment(host) {
     const PWM = pwHour(); let PWF = null;
     if (PWM && CD.wind && isFinite(PWM.wd) && PWM.ws >= 0.2) {
       const area = P => { let a = 0; P.forEach((q, i) => { const r = P[(i + 1) % P.length]; a += q[0] * r[1] - r[0] * q[1]; }); return Math.abs(a / 2); };
-      const own = M.pieces.map(pc => ({ poly:pc.poly.map(q => toW(q[0], q[1])), h:M.ridge, own:true })), nbW = inDisc.filter(b => area(b.pts) >= 0.45 * (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]));
+      const own = PV ? PV.vols.map(v => ({ poly:v.poly.map(q => toW(q[0], q[1])), h:v.h, own:true })) : M.pieces.map(pc => ({ poly:pc.poly.map(q => toW(q[0], q[1])), h:M.ridge, own:true })), nbW = inDisc.filter(b => area(b.pts) >= 0.45 * (b.bb[2] - b.bb[0]) * (b.bb[3] - b.bb[1]));
       const kf = Math.round(PWM.wd / 5) * 5 % 360 + '|' + G.rot + '|' + nbW.length + '|' + FR.Rg.toFixed(1) + '|' + JSON.stringify(own.map(o => o.poly.map(q => q.map(v => Math.round(v * 10)))));
-      if (!pwFlow.has(kf)) { if (pwFlow.size > 24) pwFlow.clear(); pwFlow.set(kf, cdFlow(own.concat(nbW.map(b => ({ poly:b.pts, h:b.h, nb:true }))), FR.Rg, PWM.wd, M.ridge, FR.half)); }
+      if (!pwFlow.has(kf)) { if (pwFlow.size > 24) pwFlow.clear(); pwFlow.set(kf, cdFlow(own.concat(nbW.map(b => ({ poly:b.pts, h:b.h, nb:true }))), FR.Rg, PWM.wd, ridgeH, FR.half)); }
       PWF = pwFlow.get(kf);
     }
     PN.data.pw = PWM ? { M:PWM, F:PWF } : null;
@@ -9016,16 +9036,16 @@ function buildEnvironment(host) {
     /* where the neighbours shade the design now: its sunlit walls and roof
        sampled every 0.7 m or so, each sample's ray to the sun followed */
     const su = [Math.sin(sun.azi * RAD) * Math.cos(sun.alt * RAD), Math.cos(sun.azi * RAD) * Math.cos(sun.alt * RAD), Math.sin(sun.alt * RAD)];
-    const nbB = sun.alt > 0.5 && nbAll.length ? nbBlocker(nbAll, sun, FR.half) : null, dsB = sun.alt > 0.5 ? designShade(su, ENV.doy) : null;
+    const nbB = sun.alt > 0.5 && nbAll.length ? nbBlocker(nbAll, sun, FR.half) : null, dsB = sun.alt > 0.5 && !PV ? designShade(su, ENV.doy) : null;
     const blocked = nbB || dsB ? (x, y, z) => (nbB && nbB(x, y, z)) || (dsB && dsB(x, y, z)) : null;
     const stat = { sunlit:0, shaded:0 };
     /* the balconies set on Site: slabs and parapets among the faces, loggias after their wall */
     const BSe = balcScene(G), wQ = q => { const w = toW(q[0], q[1]); return [w[0], w[1], q[2]]; };
     const P3e = q => { const w = wQ(q); return pt(w[0], w[1], w[2]); }, dep3e = q => { const w = wQ(q); return depthOf(FR, w[0], w[1], w[2]); };
     const sees3e = nn => { const w = toW(nn[0], nn[1]); return w[0] * c3[0] + w[1] * c3[1] + nn[2] * c3[2] > 1e-6; };
-    BSe.solids.forEach(sl => { if (sl.kind === 'par' || sees3e(sl.n)) faces.push({ pts:sl.pts.map(wQ), balc:sl }); });
-    raiseFaces(G, M.pl.segs).forEach(rf => { if (rf.back || sees3e(rf.n)) faces.push({ pts:rf.pts.map(wQ), fill:rf.fill }); });
-    M.walls.forEach(wl => {
+    if (!PV) BSe.solids.forEach(sl => { if (sl.kind === 'par' || sees3e(sl.n)) faces.push({ pts:sl.pts.map(wQ), balc:sl }); });
+    if (!PV) raiseFaces(G, M.pl.segs).forEach(rf => { if (rf.back || sees3e(rf.n)) faces.push({ pts:rf.pts.map(wQ), fill:rf.fill }); });
+    (PV ? [] : M.walls).forEach(wl => {
       const sg = wl.sg, n = toW(sg.n[0], sg.n[1]);
       const P = (u, z) => { const w = toW(sg.a[0] + (sg.b[0] - sg.a[0]) * u / sg.len, sg.a[1] + (sg.b[1] - sg.a[1]) * u / sg.len); return [w[0], w[1], z]; };
       let cells = null;
@@ -9047,14 +9067,14 @@ function buildEnvironment(host) {
       faces.push({ pts:[P(0, raiseBottom(G)), P(sg.len, raiseBottom(G))].concat(wl.prof.slice().reverse().map(q => P(q[0], q[1]))), fill:wallCol(sg.n[1] !== 0), cells, sg,
         wins:wn ? unitRects(sg, wn, G, M.H0).map(q => [P(q.a, q.v0), P(q.b, q.v0), P(q.b, q.v1), P(q.a, q.v1)]) : null });
     });
-    M.steps.forEach(st => {
+    (PV ? [] : M.steps).forEach(st => {
       const n = toW(st.n[0], st.n[1]);
       if (n[0] * c3[0] + n[1] * c3[1] <= 1e-6) return;
       const P = (u, z) => { const w = toW(st.ax === 'x' ? st.a[0] : st.a[0] + u, st.ax === 'x' ? st.a[1] + u : st.a[1]); return [w[0], w[1], z]; };
       faces.push({ pts:st.prof.map(q => P(q[0], q[1])).concat(st.prof.slice().reverse().map(q => P(q[0], q[2]))), fill:wallCol(st.n[1] !== 0) });
     });
     const RWS = roofWinsFor(G, RF);   // the roof windows set on Openings
-    M.pieces.forEach(pc => {
+    (PV ? [] : M.pieces).forEach(pc => {
       const f = pc.f, nh = toW(-f.t * f.a, -f.t * f.b), R = (x, y) => { const w = toW(x, y); return [w[0], w[1], M.zOf(f, x, y)]; };
       let cells = null;
       if (blocked && nh[0] * su[0] + nh[1] * su[1] + su[2] > 0.02) {
@@ -9074,11 +9094,28 @@ function buildEnvironment(host) {
       const kk = RF.n === 0 ? 1 : 0.87 + 0.11 * f.b + 0.05 * f.a;
       faces.push({ pts:pc.poly.map(q => R(q[0], q[1])), fill:opaque(roofFillFor(pc.zi, pc.f.grp, 0.2 + 0.3 * (1 - kk), kk)), pc, cells });
     });
+    /* the model studied: its faces in the modeller's own order for this eye (body by body, the farthest first; walls, what
+       stands on them, roof, chimney), as one piece among the neighbours; a face the neighbours shade now darkened */
+    if (PV) {
+      const iv = v => [v[0] * cb - v[1] * sb, v[0] * sb + v[1] * cb, v[2]], c3v = iv(c3), az0 = VM_AZ, vw0 = VM_VIEW;
+      let list = [];
+      try { VM_AZ = 0; VM_VIEW = c3v; list = vmCull(PV.vm, PV.F.map(q => Object.assign({}, q, { P:q.P.slice(), n:vmNorm(q.P) }))); } finally { VM_AZ = az0; VM_VIEW = vw0; }
+      list.forEach(q => { q.W = q.P.map(p => { const w = toW(p[0], p[1]); return [w[0], w[1], p[2]]; });
+        const nw = toW(q.n[0], q.n[1]), ct = nw[0] * su[0] + nw[1] * su[1] + q.n[2] * su[2];
+        if (sun.alt <= 0.5 || q.ghost) return;
+        const A = (() => { let x = 0, y = 0, z = 0; const P = q.W; for (let i = 0; i < P.length; i++) { const a = P[i], b2 = P[(i + 1) % P.length]; x += a[1] * b2[2] - a[2] * b2[1]; y += a[2] * b2[0] - a[0] * b2[2]; z += a[0] * b2[1] - a[1] * b2[0]; } return Math.hypot(x, y, z) / 2; })();
+        if (ct <= 0.02) { q.dark = !q.thin; return; }
+        const c = q.W.reduce((a, p) => [a[0] + p[0] / q.W.length, a[1] + p[1] / q.W.length, a[2] + p[2] / q.W.length], [0, 0, 0]);
+        if (!(q.wall || q.roof) || q.thin) return;
+        stat.sunlit += A; if (blocked && blocked(c[0] + nw[0] * 0.05, c[1] + nw[1] * 0.05, c[2] + q.n[2] * 0.05)) { stat.shaded += A; q.shade = true; } });
+      const bw = [[PV.bb[0], PV.bb[1]], [PV.bb[2], PV.bb[1]], [PV.bb[2], PV.bb[3]], [PV.bb[0], PV.bb[3]]].map(q => toW(q[0], q[1]));
+      faces.push({ vmb:list, d:depthOf(FR, 0, 0, PV.top / 2), pts:bw.map(q => [q[0], q[1], 0]).concat(bw.map(q => [q[0], q[1], PV.top])) });
+    }
     /* the neighbours: flat-topped prisms, their sunlit walls lighter; any
        standing between the eye and the design is drawn see-through */
     const dBox = [Infinity, Infinity, -Infinity, -Infinity];
     faces.forEach(f2 => f2.pts.forEach(q => { const p2 = pt(q[0], q[1], q[2]); dBox[0] = Math.min(dBox[0], p2[0]); dBox[1] = Math.min(dBox[1], p2[1]); dBox[2] = Math.max(dBox[2], p2[0]); dBox[3] = Math.max(dBox[3], p2[1]); }));
-    const dDepth = depthOf(FR, 0, 0, M.H0 / 2);
+    const dDepth = depthOf(FR, 0, 0, (PV ? PV.top : M.H0) / 2);
     inDisc.forEach(b => {
       const sb2 = [Infinity, Infinity, -Infinity, -Infinity];
       b.pts.forEach(q => [0, b.h].forEach(z => { const p2 = pt(q[0], q[1], z); sb2[0] = Math.min(sb2[0], p2[0]); sb2[1] = Math.min(sb2[1], p2[1]); sb2[2] = Math.max(sb2[2], p2[0]); sb2[3] = Math.max(sb2[3], p2[1]); }));
@@ -9097,11 +9134,13 @@ function buildEnvironment(host) {
       sunUp:sun.alt > 0.5, sunlit:stat.sunlit, shaded:stat.shaded };
     const dep = f2 => f2.pts.reduce((a, q) => a + depthOf(FR, q[0], q[1], q[2]), 0) / f2.pts.length;
     const path3 = pts3 => { ctx.beginPath(); pts3.forEach((q, i) => { const p2 = pt(q[0], q[1], q[2]); i ? ctx.lineTo(p2[0], p2[1]) : ctx.moveTo(p2[0], p2[1]); }); ctx.closePath(); };
-    pushImportFaces(faces, wQ);
-    pushChimPar(faces, M, wQ);
+    if (!PV) { pushImportFaces(faces, wQ); pushChimPar(faces, M, wQ); } else pushChimPar([], M, wQ);   // still run: it settles the chimney the Site massing carries, as before
     const dE = f2 => f2.d !== undefined ? f2.d : dep(f2);
     chimOpeningsAfter(faces, dE);
     SORT_AX = { d:[-FR.camH[0], -FR.camH[1]], ce:FR.ce, se:FR.se }; chimSettle(faces.sort((p1, q1) => roofWallOrder(p1, q1) || dE(q1) - dE(p1)), SORT_AX).forEach(f2 => {
+      if (f2.vmb) { f2.vmb.forEach(q => { path3(q.W); const fill = q.fill.indexOf('rgba') === 0 ? q.fill : (q.thin || q.el ? q.fill : vmLit(q.fill, q.n));
+          ctx.fillStyle = fill; ctx.fill(); if (q.dark || q.shade) { ctx.fillStyle = 'rgba(30,42,60,' + (q.shade ? shadeA * 0.9 : 0.16).toFixed(3) + ')'; ctx.fill(); }
+          ctx.strokeStyle = q.ghost ? 'rgba(60,70,80,.3)' : 'rgba(0,0,0,.4)'; ctx.lineWidth = q.thin ? 0.4 : 0.75; ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter'; }); return; }
       if (f2.balc) { balcFace(ctx, f2.balc, P3e); return; }
       if (f2.chim || f2.par) { path3(f2.pts); ctx.fillStyle = f2.fill; ctx.fill(); stroke(ctx, CH.ink, 1.1); ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter'; return; }
       if (f2.import) { path3(f2.pts); ctx.fillStyle = f2.fill; ctx.fill(); if (f2.ghost) { ctx.strokeStyle = 'rgba(60,70,80,.45)'; ctx.lineWidth = 0.8; ctx.stroke(); } return; }
@@ -9168,7 +9207,7 @@ function buildEnvironment(host) {
     }
     /* the readout, the scale and the credits */
     const narrow = phoneW(W);
-    const ridgeSh = sun.alt > 0.5 ? M.ridge / Math.tan(sun.alt * RAD) : null;
+    const ridgeSh = sun.alt > 0.5 ? ridgeH / Math.tan(sun.alt * RAD) : null;
     const line1 = doyLabel(ENV.doy) + ' · ' + hm(ENV.h) + ' ' + t('solar time');
     const line2 = sun.alt > 0 ? t('sun') + ' ' + fmt(sun.alt, 0) + '° · ' + t('azimuth') + ' ' + fmt(sun.azi, 0) + '° · ' + t('ridge shadow') + ' ' + fmt(ridgeSh, 1) + ' m' : t('the sun is below the horizon');
     const nl = normalsLine(wx.m), line3 = nl[0] + ': ' + nl[1];
@@ -9233,8 +9272,8 @@ function buildEnvironment(host) {
        building turns on its plot, under the sun and among the neighbours */
     PN.data.knob = null;
     if (ctx.canvas === PN.canvas) {
-      const pl = planModel(G), bs = pl.boxes.filter(r => r[0] <= 1e-6 && r[2] >= -1e-6), fy = bs.length ? Math.min.apply(null, bs.map(r => r[1])) : -G.D / 2;
-      const reach = Math.max(2.5, 0.3 * Math.min(G.L, G.D)) + Math.max(0, fy - pl.bbox[1]);
+      const pl = planModel(G), bs = pl.boxes.filter(r => r[0] <= 1e-6 && r[2] >= -1e-6), fy = FR.PV ? FR.PV.front : bs.length ? Math.min.apply(null, bs.map(r => r[1])) : -G.D / 2;
+      const reach = Math.max(2.5, 0.3 * Math.min(G.L, G.D)) + Math.max(0, fy - (FR.PV ? FR.PV.bb[1] : pl.bbox[1]));
       const qa = toW(0, fy), qk = toW(0, fy - reach), a = pt(qa[0], qa[1], 0), k = pt(qk[0], qk[1], 0);
       ctx.lineCap = 'round'; stroke(ctx, 'rgba(255,255,255,.9)', 4.2); seg(ctx, a[0], a[1], k[0], k[1]); stroke(ctx, CH.ink, 1.8); seg(ctx, a[0], a[1], k[0], k[1]); ctx.lineCap = 'butt';
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(k[0], k[1], 9, 0, 6.284); ctx.fill();
@@ -9261,7 +9300,7 @@ function buildEnvironment(host) {
         ['Sun altitude (°)', +sp.alt.toFixed(1)], ['Sun azimuth (°)', +sp.azi.toFixed(1)],
         ['Snow days a year (days ≥0.5 cm, ERA5 1991–2020)', snowTot], ['Snow source', 'ERA5 1991–2020 via Open-Meteo (provisional reanalysis)'],
         ['Sunrise (solar time)', ss ? hm(ss.rise) : ''], ['Sunset (solar time)', ss ? hm(ss.set) : ''], ['Day length (h)', ss ? +(ss.set - ss.rise).toFixed(2) : ''],
-        ['Ridge height (m)', +M.ridge.toFixed(2)], ['Ridge shadow length (m)', sp.alt > 0.5 ? +(M.ridge / Math.tan(sp.alt * RAD)).toFixed(2) : ''],
+        ['Ridge height (m)', +(placeVm() ? placeVm().top : M.ridge).toFixed(2)], ['Ridge shadow length (m)', sp.alt > 0.5 ? +((placeVm() ? placeVm().top : M.ridge) / Math.tan(sp.alt * RAD)).toFixed(2) : ''],
         ['Base map', ENV.map === 'none' ? 'none' : ENV.map === 'light' ? 'Streets and buildings: OpenStreetMap (Overpass)' : TILE_SRC[ENV.map].attr]);
       const ns = envPanel.data.nbStat;
       if (ENV.nb && ns && ns.n) rows.push(['Neighbouring buildings (OpenStreetMap, within ' + NB_R + ' m)', ns.n], ['  heights from storeys × 3 m', ns.storeys], ['  heights assumed (2 storeys, 1 for sheds)', ns.assumed],
@@ -9405,7 +9444,7 @@ function buildEnvironment(host) {
     const factRows = (box, rows) => { box.innerHTML = ''; rows.forEach(([k, v]) => box.appendChild(el('div', { class:'fact' }, [el('span', { text:k }), el('b', { text:v })]))); };
     factRows(readings, [[t('Sun altitude'), sp.alt > 0 ? fmt(sp.alt, 1) + '°' : t('below the horizon')], [t('Sun azimuth'), fmt(sp.azi, 0) + '° · ' + COMPASS8[Math.round(sp.azi / 45) % 8]],
      [t('Sunrise – sunset'), ss ? hm(ss.rise) + ' – ' + hm(ss.set) : '–'], [t('Day length'), ss ? fmt(ss.set - ss.rise, 1) + ' h' : '–'],
-     [t('Noon altitude'), fmt(noonAlt, 1) + '°'], [t('Ridge shadow'), sp.alt > 0.5 ? fmt(M.ridge / Math.tan(sp.alt * RAD), 1) + ' m' : '–'], normalsLine(monthOf(ENV.doy))]);
+     [t('Noon altitude'), fmt(noonAlt, 1) + '°'], [t('Ridge shadow'), sp.alt > 0.5 ? fmt((placeVm() ? placeVm().top : M.ridge) / Math.tan(sp.alt * RAD), 1) + ' m' : '–'], normalsLine(monthOf(ENV.doy))]);
     factRows(nbFacts, nbRows);
     const pp = plotPos(), H0s = STATE.home && STATE.home.site;
     plotLine.textContent = t('Plot') + ' ' + fmt(Math.abs(pp.lat), 5) + '° ' + (pp.lat < 0 ? 'S' : 'N') + ' · ' + fmt(Math.abs(pp.lon), 5) + '° ' + (pp.lon < 0 ? 'W' : 'E')
@@ -36162,9 +36201,12 @@ function cdBlock(X, D) {
     const isoW = w => vmIso(R(W2M(w))), depth = w => { const p = R(W2M(w)); return (p[0] - cT[0]) * V[0] + (p[1] - cT[1]) * V[1] + (p[2] - cT[2]) * V[2]; };
     /* fit: the disc, the dome's top, the model */
     const fitPts = []; const Rf = CD.map === 'light' ? Rg * 1.3 : Rg; for (let a = 0; a < 360; a += 15) fitPts.push(isoW([Rf * Math.sin(a * RAD), Rf * Math.cos(a * RAD), 0]), isoW([Rs * Math.sin(a * RAD), Rs * Math.cos(a * RAD), 0]));
-    fitPts.push(isoW([0, 0, Rs])); FC.forEach(q => q.P.forEach(p => fitPts.push(vmIso(p))));
+    /* the whole dome, not its top alone: seen from 30° up, its outline rises above the zenith, and the sun's arcs and their
+       labels run along it */
+    for (let a = 0; a < 360; a += 15) for (let e = 15; e <= 90; e += 15) fitPts.push(isoW([Rs * 1.06 * Math.cos(e * RAD) * Math.sin(a * RAD), Rs * 1.06 * Math.cos(e * RAD) * Math.cos(a * RAD), Rs * 1.06 * Math.sin(e * RAD)]));
+    FC.forEach(q => q.P.forEach(p => fitPts.push(vmIso(p))));
     const x0 = Math.min(...fitPts.map(p => p[0])), x1 = Math.max(...fitPts.map(p => p[0])), y0 = Math.min(...fitPts.map(p => p[1])), y1 = Math.max(...fitPts.map(p => p[1]));
-    const mg = 18, top = 22, s = Math.min((W - 2 * mg) / (x1 - x0), (H - top - mg - 8) / (y1 - y0)), ox = (W - (x1 - x0) * s) / 2 - x0 * s, oy = top + (H - top - mg - (y1 - y0) * s) / 2 - y0 * s;
+    const mg = 18, top = 34, s = Math.min((W - 2 * mg) / (x1 - x0), (H - top - mg - 8) / (y1 - y0)), ox = (W - (x1 - x0) * s) / 2 - x0 * s, oy = top + (H - top - mg - (y1 - y0) * s) / 2 - y0 * s;
     const SP = q => [ox + q[0] * s, oy + q[1] * s], P2 = w => SP(isoW(w));
     const sp = ST.sp, M = ST.M, night = Math.max(0, Math.min(1, (3 - sp.alt) / 9)), cc = M && isFinite(M.cc) ? M.cc / 100 : 0.3, Gn = M ? Math.max(0, M.G) / 1000 : 0;
     const wet = M && M.P > 0.05, snowy = wet && ST.sc && ST.sc.micro.T < 2.5;
