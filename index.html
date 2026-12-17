@@ -1098,9 +1098,14 @@ details.more[open] > summary{color:var(--ink)}
     const keep = stable(u);
     if (!live.has(u)) live.set(u, (async () => {
       if (keep) { const c = await op('readonly', s => s.get(u)); if (typeof c === 'string') return c; }
+      /* a refusal is asked again: the minute's limit after a minute; a busy server, an hour's limit or a dropped
+         connection after 20 s, a minute and two minutes */
       for (let k = 0; ; k++) {
-        const txt = await (await raw(u, k ? {} : init)).text();
+        let txt, st = 200;
+        try { const r = await raw(u, k ? {} : init); st = r.status; txt = await r.text(); }
+        catch (e) { if (k < 3) { await wait([20000, 60000, 120000][k]); continue; } throw e; }
         if (k < 2 && /Minutely API request limit/i.test(txt)) { await wait(61000); continue; }
+        if (k < 3 && (st >= 500 || st === 429 || /request limit|too many|timeout|temporarily/i.test(txt.slice(0, 300)) || !/^\s*[\[{]/.test(txt))) { await wait([20000, 60000, 120000][k]); continue; }
         if (keep && !/"error"\s*:\s*true/.test(txt.slice(0, 200))) op('readwrite', s => s.put(txt, u));
         return txt;
       }
@@ -19589,9 +19594,9 @@ function buildVentilation(host) {
         aim:t('mean wind at the hub') + ': ' + m.aim + ' · ' + t('0 past one home’s use with the sun'), why:[pillTurb] }); }
     else out.push({ k:'turbine', name:'Turbine', info:true, score:null, value:'–', why:[pillTurb] });
     /* the Roof tab's collectors beside it, their year's output — scored on Roof, read here */
-    if (ROOF && ROOF.sol && solIds(ROOF).some(k => solTechOf(ROOF, k) === 'pv' && solSpec(ROOF, k).on)) { const b = pvAnnualKwh();
+    if (ROOF && ROOF.sol && solIds(ROOF).some(k => solTechOf(ROOF, k) === 'pv' && (solSpec(ROOF, k) || {}).on)) { const b = pvAnnualKwh();
       out.push({ k:'pv', name:'PV, set on Roof', info:true, score:null, value:b ? Math.round(b.kwh).toLocaleString(loc) + ' kWh/' + t('year') + ' · ' + fmt(b.kwp, 1) + ' kWp' : '–', why:t('Scored on Roof; read here beside the wind.') }); }
-    if (ROOF && ROOF.sol && solIds(ROOF).some(k => solTechOf(ROOF, k) === 'thermal' && solSpec(ROOF, k).on)) { const b = thAnnualKwh();
+    if (ROOF && ROOF.sol && solIds(ROOF).some(k => solTechOf(ROOF, k) === 'thermal' && (solSpec(ROOF, k) || {}).on)) { const b = thAnnualKwh();
       out.push({ k:'th', name:'Solar heat, set on Roof', info:true, score:null, value:b ? Math.round(b.kwh).toLocaleString(loc) + ' kWh/' + t('year') : '–', why:t('Scored on Roof; read here beside the wind.') }); }
     return out;
   };
