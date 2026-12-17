@@ -1017,7 +1017,7 @@ details.more[open] > summary{color:var(--ink)}
                  Use them in that order: shape the building here, then take it there to be checked.</p>
             </div>
           </div>
-          <p class="note" data-t="privacyNote">Nothing is uploaded; your work stays in this browser. What leaves it, only to fill something in: the coordinates, to two elevation services when you press Look up and to Open-Meteo when you press Fetch web normals; the map area, to Esri and OpenStreetMap for the tiles; the plot’s position, to OpenStreetMap’s Overpass servers for the neighbouring buildings and, once you move the plot, to Open-Meteo for the ground’s height and to Nominatim for its municipality; an address you search for, to OpenStreetMap’s Nominatim.</p>
+          <p class="note" data-t="privacyNote">Nothing is uploaded; your work stays in this browser. What leaves it, only to fill something in: the coordinates, to two elevation services when you press Look up and to Open-Meteo when you press Fetch web normals; the map area, to Esri and OpenStreetMap for the tiles; the plot’s position, to OpenStreetMap’s Overpass servers for the neighbouring buildings and, once you move the plot, to Open-Meteo for the ground’s height and to Nominatim for its municipality; an address you search for, to OpenStreetMap’s Nominatim; for the climate dome of the Synthesis, the coordinates to Open-Meteo for the hourly ERA5 and for the ground’s heights (Copernicus DEM). An EPW file you open is read in this browser and never sent.</p>
         </div>
         </div>
         <div class="s-go">
@@ -1056,7 +1056,7 @@ details.more[open] > summary{color:var(--ink)}
            computed from the normals you enter; for a site in Portugal, the winter and summer climate zones of the
            Manual SCE, from the region and the altitude.</p>
         <h5 style="margin-top:14px" data-t="footPriv">Privacy</h5>
-        <p style="color:var(--muted)" data-t="footPrivBody">Nothing is uploaded or stored outside this browser. Coordinates go only to the services that fill something in: elevation (Look up), Open-Meteo (Fetch web normals), the map tiles (Esri, OpenStreetMap), the neighbouring buildings (Overpass), the address search (Nominatim) and, when the plot moves, its height (Open-Meteo) and municipality (Nominatim).</p>
+        <p style="color:var(--muted)" data-t="footPrivBody">Nothing is uploaded or stored outside this browser. Coordinates go only to the services that fill something in: elevation (Look up), Open-Meteo (Fetch web normals), the map tiles (Esri, OpenStreetMap), the neighbouring buildings (Overpass), the address search (Nominatim) and, when the plot moves, its height (Open-Meteo) and municipality (Nominatim); the climate dome asks Open-Meteo for the hourly ERA5 and the ground’s heights (Copernicus DEM). An EPW you open never leaves the browser.</p>
       </div>
     </div>
 
@@ -5556,6 +5556,96 @@ function formFactor(G, RF) {
 /** CFD-style speed ramp for the ventilation streamlines: slow wake blue,
    freestream yellow-green, fast shoulders orange-red. sf is the layer's
    normalised speed (freestream 1, wakes ~0.3, shoulders to 1.5). */
+/** The airflow of the Ventilation tab, as a field: uniform wind deflected round every solid (potential-flow-like, each box
+    in its own frame), faster at the shoulders, a slow wake behind; plants bleed it. Shared by the Ventilation tab and the
+    climate dome of the Synthesis, so both draw the same air. Teaching deflection, not CFD. */
+function airFlowField(boxes, inNeg, tx, ty, R, gOf, puffsAt, chanBoost, midH) {
+    const field = (x, y, z) => {
+      if (z == null) z = midH;
+      if (inNeg(x, y)) return { ux: tx, uy: ty, sf: 1 };
+      let bi = -1, bd = 1e18, bu = 0, bw2 = 0;
+      boxes.forEach((b, i) => {
+        if (gOf(z, b.h) <= 0) return;   // this layer passes over it
+        const dx = x - (b.cx || 0), dy = y - (b.cy || 0);
+        const u = (dx * tx + dy * ty) / b.au, w = (-dx * ty + dy * tx) / b.bw;
+        const d = Math.max(0, Math.hypot(u, w) - R);
+        if (d < bd) { bd = d; bi = i; bu = u; bw2 = w; }
+      });
+      if (bi < 0) {   // above every solid: only the plants at this height steer it
+        let sfs = 1, pw = 0;
+        for (const pf of puffsAt(z)) {
+          const ddx = x - pf.x, ddy = y - pf.y, u = ddx * tx + ddy * ty, w = -ddx * ty + ddy * tx;
+          const wu = u > 0 ? u / pf.wake : u, q2 = (wu * wu + w * w) / (pf.r * pf.r);
+          if (q2 > 9) continue;
+          const def = pf.k * Math.exp(-q2);
+          sfs *= (1 - def); pw += (w >= 0 ? 1 : -1) * def * 0.35;
+        }
+        const qx = tx + pw * -ty, qy = ty + pw * tx, ql = Math.hypot(qx, qy) || 1;
+        const cb0 = chanBoost(x, y, z, qx / ql, qy / ql, Math.max(0.05, sfs));
+        return { ux:cb0.ux, uy:cb0.uy, sf:cb0.sf };
+      }
+      const b = boxes[bi];
+      const wgt = Math.exp(-((bd / 1.5) ** 2)) * gOf(z, b.h);
+      let uu = bu, ww = bw2, r = Math.hypot(uu, ww);
+      if (r < R) { uu = uu / r * R; ww = ww / r * R; r = R; }
+      const c = uu / r, e = ww / r, q = R * R / (r * r);
+      const vr = (1 - q) * c, vt = -(1 + q) * e;
+      const dx = vr * c - vt * e, dy = vr * e + vt * c;
+      let sf = Math.hypot(dx, dy);
+      const qu = b.au * dx, qw = b.bw * dy;
+      const il = 1 / (Math.hypot(qu * tx - qw * ty, qu * ty + qw * tx) || 1);
+      const wvx = (qu * tx - qw * ty) * il, wvy = (qu * ty + qw * tx) * il;
+      const fx = wgt * wvx + (1 - wgt) * tx, fy = wgt * wvy + (1 - wgt) * ty;
+      const fl = 1 / (Math.hypot(fx, fy) || 1);
+      let ux = fx * fl, uy = fy * fl, sfs = Math.min(1.5, wgt * sf + (1 - wgt));
+      /* Wakes superpose from every solid: a nearest-body-only rule lets a
+         big ellipse mask a thin wall's wake wherever their normalized
+         distances disagree. Each wake starts at its downstream face (ou=1)
+         and decays over its cross-flow scale. */
+      for (const o of boxes) {
+        const go = gOf(z, o.h);
+        if (go <= 0) continue;
+        const ox = x - (o.cx || 0), oy = y - (o.cy || 0);
+        const ou = (ox * tx + oy * ty) / o.au, ow = (-ox * ty + oy * tx) / o.bw;
+        if (ou > 1) {
+          const oW = Math.max(o.au, 1.5 * o.bw);
+          sfs *= 1 - 0.7 * go * Math.exp(-((((ou - 1) * o.au / oW) / 1.3) ** 2)) * Math.exp(-((ow / 1.2) ** 2));
+        }
+      }
+      let pw = 0;
+      for (const pf of puffsAt(z)) {
+        const ddx = x - pf.x, ddy = y - pf.y;
+        const u = ddx * tx + ddy * ty, w = -ddx * ty + ddy * tx;
+        const wu = u > 0 ? u / pf.wake : u;
+        const q2 = (wu * wu + w * w) / (pf.r * pf.r);
+        if (q2 > 9) continue;
+        const def = pf.k * Math.exp(-q2);
+        sfs *= (1 - def);
+        pw += (w >= 0 ? 1 : -1) * def * 0.35;
+      }
+      const pxx = ux + pw * -ty, pyy = uy + pw * tx;
+      const pl = Math.hypot(pxx, pyy) || 1;
+      const cb1 = chanBoost(x, y, z, pxx / pl, pyy / pl, Math.max(0.05, sfs));
+      return { ux:cb1.ux, uy:cb1.uy, sf:cb1.sf };
+    };
+    /* only a solid the layer mostly goes round keeps the line out of it;
+       the rest the line may cross, to be lifted over by the relief pass */
+    const clampBox = (x, y, z) => {
+      for (let pass = 0; pass < 2; pass++) boxes.forEach(b => {
+        if (inNeg(x, y) || gOf(z == null ? midH : z, b.h) < 0.5) return;
+        const cx = b.cx || 0, cy = b.cy || 0;
+        let uu = ((x - cx) * tx + (y - cy) * ty) / b.au, ww = (-(x - cx) * ty + (y - cy) * tx) / b.bw;
+        const r = Math.hypot(uu, ww);
+        if (r < R && r > 1e-9) {
+          uu *= R / r; ww *= R / r;
+          x = cx + uu * b.au * tx - ww * b.bw * ty;
+          y = cy + uu * b.au * ty + ww * b.bw * tx;
+        }
+      });
+      return [x, y];
+    };
+  return { field, clampBox };
+}
 function speedRGB(sf) {
   const stops = [[43, 55, 180], [28, 150, 215], [30, 185, 120], [225, 200, 50], [228, 110, 40], [210, 55, 45]];
   const t = clamp((sf == null || !isFinite(sf) ? 1 : sf) / 1.5, 0, 1) * (stops.length - 1);
@@ -18311,90 +18401,7 @@ function buildVentilation(host) {
        them aside long before they reach the house */
     boxes.forEach(b => { if (!b.nb) [[b.r[0], b.r[1]], [b.r[2], b.r[3]]].forEach(q => reach(q[0], q[1], 0)); });
     VEGETATION.forEach(v => { const sp = specOf(v.type); if (sp) reach(v.x, v.y, 3 * Math.max(0.4, canopyOf(v) * (sp.spr != null ? sp.spr : 0.5)) + 4); });
-    const field = (x, y, z) => {
-      if (z == null) z = midH;
-      if (inNeg(x, y)) return { ux: tx, uy: ty, sf: 1 };
-      let bi = -1, bd = 1e18, bu = 0, bw2 = 0;
-      boxes.forEach((b, i) => {
-        if (gOf(z, b.h) <= 0) return;   // this layer passes over it
-        const dx = x - (b.cx || 0), dy = y - (b.cy || 0);
-        const u = (dx * tx + dy * ty) / b.au, w = (-dx * ty + dy * tx) / b.bw;
-        const d = Math.max(0, Math.hypot(u, w) - R);
-        if (d < bd) { bd = d; bi = i; bu = u; bw2 = w; }
-      });
-      if (bi < 0) {   // above every solid: only the plants at this height steer it
-        let sfs = 1, pw = 0;
-        for (const pf of puffsAt(z)) {
-          const ddx = x - pf.x, ddy = y - pf.y, u = ddx * tx + ddy * ty, w = -ddx * ty + ddy * tx;
-          const wu = u > 0 ? u / pf.wake : u, q2 = (wu * wu + w * w) / (pf.r * pf.r);
-          if (q2 > 9) continue;
-          const def = pf.k * Math.exp(-q2);
-          sfs *= (1 - def); pw += (w >= 0 ? 1 : -1) * def * 0.35;
-        }
-        const qx = tx + pw * -ty, qy = ty + pw * tx, ql = Math.hypot(qx, qy) || 1;
-        const cb0 = chanBoost(x, y, z, qx / ql, qy / ql, Math.max(0.05, sfs));
-        return { ux:cb0.ux, uy:cb0.uy, sf:cb0.sf };
-      }
-      const b = boxes[bi];
-      const wgt = Math.exp(-((bd / 1.5) ** 2)) * gOf(z, b.h);
-      let uu = bu, ww = bw2, r = Math.hypot(uu, ww);
-      if (r < R) { uu = uu / r * R; ww = ww / r * R; r = R; }
-      const c = uu / r, e = ww / r, q = R * R / (r * r);
-      const vr = (1 - q) * c, vt = -(1 + q) * e;
-      const dx = vr * c - vt * e, dy = vr * e + vt * c;
-      let sf = Math.hypot(dx, dy);
-      const qu = b.au * dx, qw = b.bw * dy;
-      const il = 1 / (Math.hypot(qu * tx - qw * ty, qu * ty + qw * tx) || 1);
-      const wvx = (qu * tx - qw * ty) * il, wvy = (qu * ty + qw * tx) * il;
-      const fx = wgt * wvx + (1 - wgt) * tx, fy = wgt * wvy + (1 - wgt) * ty;
-      const fl = 1 / (Math.hypot(fx, fy) || 1);
-      let ux = fx * fl, uy = fy * fl, sfs = Math.min(1.5, wgt * sf + (1 - wgt));
-      /* Wakes superpose from every solid: a nearest-body-only rule lets a
-         big ellipse mask a thin wall's wake wherever their normalized
-         distances disagree. Each wake starts at its downstream face (ou=1)
-         and decays over its cross-flow scale. */
-      for (const o of boxes) {
-        const go = gOf(z, o.h);
-        if (go <= 0) continue;
-        const ox = x - (o.cx || 0), oy = y - (o.cy || 0);
-        const ou = (ox * tx + oy * ty) / o.au, ow = (-ox * ty + oy * tx) / o.bw;
-        if (ou > 1) {
-          const oW = Math.max(o.au, 1.5 * o.bw);
-          sfs *= 1 - 0.7 * go * Math.exp(-((((ou - 1) * o.au / oW) / 1.3) ** 2)) * Math.exp(-((ow / 1.2) ** 2));
-        }
-      }
-      let pw = 0;
-      for (const pf of puffsAt(z)) {
-        const ddx = x - pf.x, ddy = y - pf.y;
-        const u = ddx * tx + ddy * ty, w = -ddx * ty + ddy * tx;
-        const wu = u > 0 ? u / pf.wake : u;
-        const q2 = (wu * wu + w * w) / (pf.r * pf.r);
-        if (q2 > 9) continue;
-        const def = pf.k * Math.exp(-q2);
-        sfs *= (1 - def);
-        pw += (w >= 0 ? 1 : -1) * def * 0.35;
-      }
-      const pxx = ux + pw * -ty, pyy = uy + pw * tx;
-      const pl = Math.hypot(pxx, pyy) || 1;
-      const cb1 = chanBoost(x, y, z, pxx / pl, pyy / pl, Math.max(0.05, sfs));
-      return { ux:cb1.ux, uy:cb1.uy, sf:cb1.sf };
-    };
-    /* only a solid the layer mostly goes round keeps the line out of it;
-       the rest the line may cross, to be lifted over by the relief pass */
-    const clampBox = (x, y, z) => {
-      for (let pass = 0; pass < 2; pass++) boxes.forEach(b => {
-        if (inNeg(x, y) || gOf(z == null ? midH : z, b.h) < 0.5) return;
-        const cx = b.cx || 0, cy = b.cy || 0;
-        let uu = ((x - cx) * tx + (y - cy) * ty) / b.au, ww = (-(x - cx) * ty + (y - cy) * tx) / b.bw;
-        const r = Math.hypot(uu, ww);
-        if (r < R && r > 1e-9) {
-          uu *= R / r; ww *= R / r;
-          x = cx + uu * b.au * tx - ww * b.bw * ty;
-          y = cy + uu * b.au * ty + ww * b.bw * tx;
-        }
-      });
-      return [x, y];
-    };
+    const { field, clampBox } = airFlowField(boxes, inNeg, tx, ty, R, gOf, puffsAt, chanBoost, midH);
     /* Tracers gather round the model for studying, not across the whole
        mapped city: the house, the garden planting and the garden walls set
        the span. The neighbours still steer every line through their boxes,
@@ -35115,12 +35122,12 @@ function synHours(S) {
       .then(r => r.json()).then(j => {
         const h = j && j.hourly, tt = h && h.time, P = GV_P(S.alt), off = (j.utc_offset_seconds || 0) * 1000;
         if (!Array.isArray(tt) || tt.length < 40000) throw new Error((j && j.reason) || 'hours');
-        const n = tt.length, T = new Float32Array(n), Wv = new Float32Array(n), M = new Uint8Array(n), Hh = new Uint8Array(n), Dy = new Uint16Array(n), Ws = new Float32Array(n), Wd = new Float32Array(n), hs = h.wind_speed_10m || [], hd = h.wind_direction_10m || []; let k = 0;
+        const n = tt.length, T = new Float32Array(n), Wv = new Float32Array(n), M = new Uint8Array(n), Hh = new Uint8Array(n), Dy = new Uint16Array(n), Yr = new Uint16Array(n), Ws = new Float32Array(n), Wd = new Float32Array(n), hs = h.wind_speed_10m || [], hd = h.wind_direction_10m || []; let k = 0;
         for (let i = 0; i < n; i++) { const a = h.temperature_2m[i], d = h.dew_point_2m[i]; if (a === null || d === null || !isFinite(a) || !isFinite(d)) continue;
           const pv = GV_ps(Math.min(a, d)), dt = new Date(tt[i] * 1000 + off); T[k] = a; Wv[k] = 622 * pv / (P - pv); M[k] = dt.getUTCMonth(); Hh[k] = dt.getUTCHours();
           { const y = dt.getUTCFullYear(), lp = y % 4 === 0, d0 = Math.floor((Date.UTC(y, dt.getUTCMonth(), dt.getUTCDate()) - Date.UTC(y, 0, 1)) / 864e5); Dy[k] = lp && d0 === 59 ? 65535 : lp && d0 > 59 ? d0 - 1 : d0; }
-          Ws[k] = hs[i] == null ? NaN : hs[i]; Wd[k] = hd[i] == null ? NaN : hd[i]; k++; }
-        const o = { t:T.slice(0, k), w:Wv.slice(0, k), m:M.slice(0, k), h:Hh.slice(0, k), d:Dy.slice(0, k), ws:Ws.slice(0, k), wd:Wd.slice(0, k), n:k, years:k / 8766, src:'ERA5 2015–2024 (Open-Meteo)' };
+          Ws[k] = hs[i] == null ? NaN : hs[i]; Wd[k] = hd[i] == null ? NaN : hd[i]; Yr[k] = dt.getUTCFullYear(); k++; }
+        const o = { t:T.slice(0, k), w:Wv.slice(0, k), m:M.slice(0, k), h:Hh.slice(0, k), d:Dy.slice(0, k), ws:Ws.slice(0, k), wd:Wd.slice(0, k), y:Yr.slice(0, k), n:k, years:k / 8766, src:'ERA5 2015–2024 (Open-Meteo)' };
         Object.assign(rec, o); rec.pending = false;
       }).catch(e => { rec.err = String(e); rec.failed = true; rec.pending = false; });
   };
@@ -35720,6 +35727,496 @@ function synShow() {
   document.querySelectorAll('#page-synthesis [data-syg]').forEach(n => n.classList.toggle('syg-off', n.dataset.syg.split(' ').indexOf(g) < 0));
   document.querySelectorAll('.subtabs .tab[data-syn]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.syn === g)));
 }
+/* ============================================================================
+   THE CLIMATE DOME (Synthesis › Climate Analysis) — the climate acting on the student's own model, hour by hour, at three
+   scales: the region (macro: a typical year, EPW or built from ERA5), the neighbourhood and the ground (meso: terrain,
+   the buildings round the plot, the heat island of its Local Climate Zone) and the plot and the model (micro: its
+   planting and water, its own wake, the sun on its envelope). A didactic parametric model, not ENVI-met or CFD.
+   ========================================================================== */
+const CD = { doy:172, h:14, hum:true, wind:true, rain:true, src:'era5', az:null, el:null, play:null, drag:null };
+const CD_MON = () => SY('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', 'jan fev mar abr mai jun jul ago set out nov dez', 'sty lut mar kwi maj cze lip sie wrz paź lis gru').split(' ');
+const cdDoyLabel = doy => { let d = doy, m = 0; while (m < 11 && d > MDAYS[m]) { d -= MDAYS[m]; m++; } return d + ' ' + CD_MON()[m]; };
+const cdHM = h => { const m = Math.round(((h % 24) + 24) % 24 * 60); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+/** The day a horizontal drag of the sky reaches: the width of the scene is a year, and the year wraps. */
+const cdDragDoy = (doy0, dx, W) => (((Math.round(doy0 + dx / Math.max(1, W) * 365) - 1) % 365) + 365) % 365 + 1;
+/** The hour of the nearest point of the day's track to (x, y) on screen: the sun's arc by day, the moon's by night. */
+function cdNearestHour(pts, x, y) { let best = null, bd = Infinity; pts.forEach(p => { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p; } }); return best ? best.h : null; }
+const cdES = T => 0.6108 * Math.exp(17.27 * T / (T + 237.3));   // kPa, saturation vapour pressure
+const cdRH = (e, T) => Math.max(3, Math.min(100, 100 * e / cdES(T)));
+const CD_VARS = ['T', 'RH', 'ws', 'wd', 'G', 'B', 'D', 'P', 'S', 'sd', 'cc'];
+
+/** An EPW file (EnergyPlus weather, a typical year): its place and its 8760 hours, put on the hours of solar time the sun
+    of this page uses. The file is read here, in the browser; nothing is sent. Hour H of a row is the hour ending at H, local
+    standard time; the direct beam is given at normal incidence and laid on the horizontal with the sun's height. */
+function cdEpwParse(txt) {
+  const L = String(txt).replace(/\r/g, '').split('\n').filter(l => l.trim()), h0 = L[0].split(',');
+  if (!/^LOCATION/i.test(h0[0])) throw new Error('epw');
+  const meta = { place:[h0[1], h0[2], h0[3]].filter(x => x && x !== '-' && !/^unknown$/i.test(x)).join(', ') || (+h0[6]).toFixed(2) + ', ' + (+h0[7]).toFixed(2), lat:+h0[6], lon:+h0[7], tz:+h0[8], elev:+h0[9], src:'EPW' };
+  if (!isFinite(meta.lat) || !isFinite(meta.lon)) throw new Error('epw');
+  const rows = L.slice(8).map(l => l.split(',')).filter(r => r.length >= 22 && isFinite(+r[1]) && isFinite(+r[6]));
+  if (rows.length < 8760) throw new Error('epw-hours');
+  const N = 8760, o = {}; CD_VARS.forEach(k => o[k] = new Float32Array(N).fill(NaN));
+  let noP = 0;
+  const shift = Math.round(meta.lon / 15 - meta.tz);   // local standard time → solar time, to the hour
+  let k = 0;
+  rows.forEach(r => { const mo = +r[1], dy = +r[2]; if (mo === 2 && dy === 29) return; if (k >= N) return;
+    const i = ((k + shift) % N + N) % N, v = j => { const x = +r[j]; return isFinite(x) ? x : NaN; };
+    const doy = (i / 24 | 0) + 1, hs = i % 24 + 0.5, sp = sunPos(doy, hs, meta.lat, meta.lon, meta.lon / 15), sa = Math.max(0, Math.sin(sp.alt * RAD));
+    const T = v(6), RH = v(8), G = v(13), DNI = v(14), DH = v(15), P = v(33), ws = v(21), wd = v(20), cc = v(22), sd = v(30);
+    o.T[i] = T > 90 ? NaN : T; o.RH[i] = RH > 100 ? NaN : RH; o.ws[i] = ws > 40 ? NaN : ws; o.wd[i] = wd > 360 ? NaN : wd;
+    o.G[i] = G >= 9999 ? NaN : G; o.D[i] = DH >= 9999 ? NaN : DH; o.B[i] = DNI >= 9999 ? NaN : Math.min(o.G[i] || 0, DNI * sa);
+    if (isFinite(o.G[i]) && isFinite(o.D[i]) && !isFinite(o.B[i])) o.B[i] = Math.max(0, o.G[i] - o.D[i]);
+    if (P >= 999 || !isFinite(P)) noP++;
+    o.P[i] = P >= 999 || !isFinite(P) ? 0 : P; o.S[i] = o.T[i] < 2.5 ? o.P[i] * 0.7 : 0;   // EPW gives no snowfall: water below 2.5 °C falls as snow, ~0.7 cm a mm
+    o.sd[i] = sd >= 999 || !isFinite(sd) ? 0 : sd; o.cc[i] = cc > 10 ? NaN : cc * 10; k++; });
+  meta.noP = noP > N * 0.9;   // some EPW (PVGIS) carry no precipitation: say so, rather than show a dry year
+  return Object.assign(o, { meta, n:N });
+}
+
+/** The typical year built from ERA5 (Open-Meteo; kept in this browser like every ERA5 request). The ten years 2015–2024 the
+    psychrometric chart already reads choose it: for each month, the year whose temperature, humidity and wind came closest
+    to the ten years' own (a Finkelstein–Schafer reading, simplified, as the TMY method does); then only those twelve
+    months are asked for, hour by hour — sun, rain, snow and cloud with them. Every hour on solar time. Only the
+    coordinates leave the browser. */
+const CD_ERA = {};
+const CD_OM = { T:'temperature_2m', RH:'relative_humidity_2m', ws:'wind_speed_10m', wd:'wind_direction_10m', G:'shortwave_radiation', B:'direct_radiation', D:'diffuse_radiation', P:'precipitation', S:'snowfall', sd:'snow_depth', cc:'cloud_cover' };
+/** The months of a typical year, from ten years of hours ({ t, w, ws, m, y }): per month, the year nearest the mean. */
+function cdPickYears(Hr) {
+  const acc = {};
+  for (let i = 0; i < Hr.n; i++) { const y = Hr.y[i], m = Hr.m[i]; if (!(y >= 2015 && y <= 2024)) continue; const k = y * 12 + m, o = acc[k] || (acc[k] = [0, 0, 0, 0]);
+    o[0] += Hr.t[i]; o[1] += Hr.w[i]; if (isFinite(Hr.ws[i])) o[2] += Hr.ws[i]; o[3]++; }
+  const pick = [];
+  for (let m = 0; m < 12; m++) { const ys = []; for (let y = 2015; y <= 2024; y++) { const o = acc[y * 12 + m]; if (o && o[3] > 600) ys.push({ y, T:o[0] / o[3], W:o[1] / o[3], V:o[2] / o[3] }); }
+    if (!ys.length) return null;
+    const st = k => { const mu = ys.reduce((s, o) => s + o[k], 0) / ys.length; return { mu, sd:Math.sqrt(ys.reduce((s, o) => s + (o[k] - mu) * (o[k] - mu), 0) / ys.length) || 1 }; }, sT = st('T'), sW = st('W'), sV = st('V');
+    let best = ys[0], bs = Infinity; ys.forEach(o => { const sc = 2 * Math.abs(o.T - sT.mu) / sT.sd + Math.abs(o.W - sW.mu) / sW.sd + Math.abs(o.V - sV.mu) / sV.sd; if (sc < bs) { bs = sc; best = o; } });
+    pick.push(best.y); }
+  return pick;
+}
+function cdEra5(S, onReady) {
+  const key = (+S.lat).toFixed(2) + ',' + (+S.lon).toFixed(2);
+  if (CD_ERA[key]) { if (CD_ERA[key].pending && onReady) CD_ERA[key].wait.push(onReady); return CD_ERA[key]; }
+  const rec = CD_ERA[key] = { pending:true, wait:onReady ? [onReady] : [] }, lon = +S.lon;
+  const done = () => { rec.pending = false; const w = rec.wait; rec.wait = []; w.forEach(f => { try { f(); } catch (e) {} }); };
+  const go = pick => {
+    const o = {}; CD_VARS.forEach(k => o[k] = new Float32Array(8760).fill(NaN));
+    const iso = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+    /* consecutive months of one year in one request; one request at a time (Open-Meteo refuses many at once), again after a pause if refused */
+    const runs = []; pick.forEach((y, m) => { const r = runs[runs.length - 1]; if (r && r.y === y && r.m1 === m - 1) r.m1 = m; else runs.push({ y, m0:m, m1:m }); });
+    const one = (r, k) => { const ctrl = {}; try { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ctrl.signal = AbortSignal.timeout(120000); } catch (e) {}
+      return fetch('https://archive-api.open-meteo.com/v1/archive?latitude=' + (+S.lat).toFixed(3) + '&longitude=' + lon.toFixed(3) + '&start_date=' + iso(r.y, r.m0, 0) + '&end_date=' + iso(r.y, r.m1 + 1, 1)
+        + '&hourly=' + Object.values(CD_OM).join(',') + '&wind_speed_unit=ms&timezone=GMT&timeformat=unixtime', ctrl).then(x => x.json()).then(j => {
+        const h = j && j.hourly, tt = h && h.time;
+        if (!Array.isArray(tt) || tt.length < 600) { if (k < 4 && /concurrent|limit/i.test((j && j.reason) || '')) return new Promise(res => setTimeout(res, 3000 * (k + 1))).then(() => one(r, k + 1)); throw new Error((j && j.reason) || 'month'); }
+        for (let i = 0; i < tt.length; i++) {
+          const dt = new Date((tt[i] + lon * 240 - 1800) * 1000), m = dt.getUTCMonth();   // solar time; the hour ending at the stamp, at its middle
+          if (dt.getUTCFullYear() !== r.y || m < r.m0 || m > r.m1 || (m === 1 && dt.getUTCDate() === 29)) continue;
+          let d0 = 0; for (let q = 0; q < m; q++) d0 += MDAYS[q]; d0 += dt.getUTCDate() - 1;
+          const at = d0 * 24 + dt.getUTCHours();
+          CD_VARS.forEach(kk => { const x = h[CD_OM[kk]] && h[CD_OM[kk]][i]; if (x != null && isFinite(x)) o[kk][at] = kk === 'sd' ? x * 100 : x; }); } }); };
+    runs.reduce((pr, r) => pr.then(() => one(r, 0)), Promise.resolve())
+      .then(() => { Object.assign(rec, o, { n:8760, pick, meta:{ src:'ERA5', place:'', lat:+S.lat, lon } }); })
+      .catch(e => { rec.failed = true; rec.err = String(e); }).then(done); };
+  /* the ten years the psychrometric chart reads choose the months */
+  const Hr = synHours(S), wait = () => { if (Hr.pending) return setTimeout(wait, 1000); if (Hr.failed || !Hr.y) { rec.failed = true; rec.err = Hr.err || 'hours'; return done(); }
+    const pick = cdPickYears(Hr); if (!pick) { rec.failed = true; return done(); } go(pick); };
+  wait();
+  return rec;
+}
+/** The EPW the student opened, kept in this browser (one at a time), for the site it was opened on. */
+function cdEpwStored(S) {
+  try { const o = JSON.parse(localStorage.getItem('aa2-cd-epw') || 'null'); if (!o || !o.meta) return null;
+    if (distM({ lat:o.meta.lat, lon:o.meta.lon }, { lat:+S.lat, lon:+S.lon }) > 150000) return null;
+    const r = { meta:o.meta, n:8760 }; CD_VARS.forEach(k => r[k] = Float32Array.from(o[k] || [], x => x == null ? NaN : x)); return r; } catch (e) { return null; }
+}
+function cdEpwKeep(r) { const o = { meta:r.meta }; CD_VARS.forEach(k => o[k] = Array.from(r[k], x => isFinite(x) ? Math.round(x * 10) / 10 : null));
+  try { localStorage.setItem('aa2-cd-epw', JSON.stringify(o)); } catch (e) {} }
+/** The hour asked of a year: interpolated between the hours' middles, the wind's direction on the circle; rain and snow
+    are the hour's own. */
+function cdAt(Y, doy, h) {
+  const x = (doy - 1) * 24 + h - 0.5, i0 = Math.floor(x), f = x - i0, a = ((i0 % 8760) + 8760) % 8760, b = (a + 1) % 8760, c = ((Math.floor((doy - 1) * 24 + h) % 8760) + 8760) % 8760;
+  const lin = k => { const p = Y[k][a], q = Y[k][b]; return isFinite(p) && isFinite(q) ? p + (q - p) * f : isFinite(p) ? p : q; };
+  const o = {}; ['T', 'RH', 'ws', 'G', 'B', 'D', 'sd', 'cc'].forEach(k => o[k] = lin(k));
+  { const p = Y.wd[a] * RAD, q = Y.wd[b] * RAD, sx = (1 - f) * Math.sin(p) + f * Math.sin(q), cx = (1 - f) * Math.cos(p) + f * Math.cos(q); o.wd = (Math.atan2(sx, cx) * DEG + 360) % 360; }
+  o.P = Y.P[c] || 0; o.S = Y.S[c] || 0; return o;
+}
+
+/** The ground round the plot, from the Copernicus DEM (GLO-90, via Open-Meteo's elevation service): the slope and its
+    aspect from a ring 60 m out, and how far the plot sits below or above the ground 500 m round (its topographic position:
+    a hollow gathers the cold air of calm, clear nights; a crest takes more wind). Kept in this browser. */
+const CD_TER = {};
+function cdTerrain(S, onReady) {
+  const key = (+S.lat).toFixed(4) + ',' + (+S.lon).toFixed(4);
+  if (CD_TER[key]) return CD_TER[key];
+  try { const c = JSON.parse(localStorage.getItem('aa2-cd-ter:' + key) || 'null'); if (c) return (CD_TER[key] = c); } catch (e) {}
+  const rec = CD_TER[key] = { pending:true }, la = [], lo = [], cl = Math.cos(S.lat * RAD);
+  const at = (r, a) => { la.push((+S.lat + r * Math.cos(a * RAD) / 111320).toFixed(5)); lo.push((+S.lon + r * Math.sin(a * RAD) / (111320 * cl)).toFixed(5)); };
+  at(0, 0); for (let a = 0; a < 360; a += 45) at(60, a); for (let a = 0; a < 360; a += 45) at(500, a);
+  fetch('https://api.open-meteo.com/v1/elevation?latitude=' + la.join(',') + '&longitude=' + lo.join(','))
+    .then(r => r.json()).then(j => { const z = j && j.elevation; if (!Array.isArray(z) || z.length < 17 || z.some(v => !isFinite(v))) throw new Error('dem');
+      let gx = 0, gy = 0; for (let k = 0; k < 8; k++) { const a = k * 45 * RAD, dz = z[1 + k] - z[0]; gx += dz * Math.sin(a); gy += dz * Math.cos(a); }
+      gx /= 4 * 60; gy /= 4 * 60;   // least squares on the ring: Σ sin² = 4
+      const ring = z.slice(9, 17), tpi = z[0] - ring.reduce((a, b) => a + b, 0) / 8;
+      Object.assign(rec, { z0:z[0], slope:Math.atan(Math.hypot(gx, gy)) * DEG, aspect:(Math.atan2(-gx, -gy) * DEG + 360) % 360, tpi, pending:false });
+      try { localStorage.setItem('aa2-cd-ter:' + key, JSON.stringify(rec)); } catch (e) {}
+    }).catch(() => { rec.failed = true; rec.pending = false; }).then(() => { if (onReady) onReady(); });
+  return rec;
+}
+
+/** The Local Climate Zone of the neighbourhood (Stewart & Oke, 2012), from the buildings of OpenStreetMap within 100 m —
+    their share of the ground and their mean height — and the heat island it typically adds on a calm, clear night. */
+const CD_LCZ = [
+  { k:'1', n:['Compact high-rise', 'Compacta de edifícios altos', 'Zwarta wysoka'], uhi:4.0, a:0.33 },
+  { k:'2', n:['Compact mid-rise', 'Compacta de altura média', 'Zwarta średniowysoka'], uhi:3.0, a:0.30 },
+  { k:'3', n:['Compact low-rise', 'Compacta de edifícios baixos', 'Zwarta niska'], uhi:2.5, a:0.28 },
+  { k:'5', n:['Open mid-rise', 'Aberta de altura média', 'Otwarta średniowysoka'], uhi:1.8, a:0.25 },
+  { k:'6', n:['Open low-rise', 'Aberta de edifícios baixos', 'Otwarta niska'], uhi:1.2, a:0.22 },
+  { k:'9', n:['Sparsely built', 'Edificação dispersa', 'Rozproszona zabudowa'], uhi:0.6, a:0.18 },
+  { k:'D', n:['Low plants (open land)', 'Vegetação baixa (campo aberto)', 'Niska roślinność (teren otwarty)'], uhi:0.0, a:0.15 }];
+function cdLcz(nbs) {
+  const R = 100; let A = 0, AH = 0;
+  nbs.forEach(b => { if (Math.hypot(b.cx, b.cy) > R + b.r) return; const a = Math.abs(b.area) * (Math.hypot(b.cx, b.cy) <= R ? 1 : 0.5); A += a; AH += a * b.h; });
+  const lp = A / (Math.PI * R * R), H = A ? AH / A : 0;
+  const k = lp >= 0.4 ? (H > 25 ? '1' : H > 10 ? '2' : '3') : lp >= 0.2 ? (H > 10 ? '5' : '6') : lp >= 0.07 ? '9' : 'D';
+  return Object.assign({ lp, H }, CD_LCZ.find(z => z.k === k));
+}
+/** Is (x, y, z) in the shade of a neighbour, the sun at (alt, azi)? The ray is followed as far as the tallest can reach. */
+function cdShadedBy(nbs, alt, azi, x, y, z) {
+  if (alt <= 0) return true; const ta = Math.tan(alt * RAD), ux = Math.sin(azi * RAD), uy = Math.cos(azi * RAD);
+  for (const b of nbs) { if (z >= b.h) continue; const l = (b.h - z) / ta, qx = x + ux * l, qy = y + uy * l;
+    if (Math.max(x, qx) < b.bb[0] || Math.min(x, qx) > b.bb[2] || Math.max(y, qy) < b.bb[1] || Math.min(y, qy) > b.bb[3]) continue;
+    const P = b.pts; if (inPoly(x, y, P)) return true;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (segCross(x, y, qx, qy, P[j][0], P[j][1], P[i][0], P[i][1])) {
+      /* the crossing's own height on the ray: below the roof, it shades */
+      const t2 = (() => { const ax = P[j][0], ay = P[j][1], dx = P[i][0] - ax, dy = P[i][1] - ay, rx = qx - x, ry = qy - y, den = rx * dy - ry * dx; return den ? ((ax - x) * dy - (ay - y) * dx) / den : 0; })();
+      if (z + t2 * l * ta <= b.h + 1e-6) return true; } }
+  return false;
+}
+/** The sky the plot sees past the buildings round it (sky view factor), from the highest obstruction in 36 directions. */
+function cdSvf(nbs, x, y) {
+  const top = new Float32Array(36);
+  nbs.forEach(b => { const pts = b.pts.concat([[b.cx, b.cy]]); for (let k = 0; k < pts.length; k++) { const p = pts[k], q = pts[(k + 1) % b.pts.length] || p;
+    for (let s = 0; s <= 4; s++) { const px = p[0] + (q[0] - p[0]) * s / 4 - x, py = p[1] + (q[1] - p[1]) * s / 4 - y, d = Math.hypot(px, py); if (d < 1) continue;
+      const i = Math.floor(((Math.atan2(px, py) * DEG + 360) % 360) / 10) % 36, e = Math.atan(b.h / d); if (e > top[i]) top[i] = e; } } });
+  return top.reduce((a, e) => a + Math.cos(e) * Math.cos(e), 0) / 36;
+}
+
+/** The three scales of one hour. Macro is the year's own hour; meso adds the ground and the neighbourhood; micro the plot
+    and the model. Every correction is a teaching estimate (± 1 K or more for the heat island and the wind): it shows its
+    sign and its order of size, not a measurement. */
+function cdScales(M, ctx) {
+  const sp = ctx.sun, alt = sp.alt, night = Math.max(0, Math.min(1, (6 - alt) / 12)), day = Math.max(0, Math.min(1, alt / 25));
+  const calmClear = (1 - 0.75 * (isFinite(M.cc) ? M.cc : 50) / 100) * Math.max(0.15, Math.min(1, 1 - M.ws / 6));
+  const e0 = (isFinite(M.RH) ? M.RH : 70) / 100 * cdES(M.T);
+  /* meso: the heat island of the zone, the cold air a hollow gathers, the wind at the eaves over this roughness */
+  const Z = ctx.lcz, ter = ctx.ter || {}, tpi = isFinite(ter.tpi) ? ter.tpi : 0;
+  const dUhi = Z.uhi * calmClear * (0.25 + 0.75 * night), dCold = tpi < -3 ? -Math.min(2, -tpi / 15) * calmClear * night : 0;
+  const Tm = M.T + dUhi + dCold, kExp = tpi > 10 ? 1 + Math.min(0.25, tpi / 100) : tpi < -10 ? 1 - Math.min(0.2, -tpi / 150) : 1;
+  const wsM = M.ws * Math.pow(Math.max(2, ctx.zH) / 10, Z.a) * kExp;
+  const sha = ctx.plotShaded, Bm = sha ? 0 : M.B, Dm = M.D * ctx.svf, Gm = Math.max(0, Bm + Dm);
+  /* micro: the plot's planting and water cool the air by day; the model's own wake and shoulders turn and slow the wind */
+  const dVeg = -0.6 * Math.min(1, ctx.trees / 6) * day, dWat = ctx.water ? -0.4 * day * (M.RH < 70 ? 1 : 0.4) : 0;
+  const Tu = Tm + dVeg + dWat, eU = e0 + (ctx.water ? 0.08 * day : 0);
+  const wsU = wsM * ctx.flow.sf, wdU = ctx.flow.wd;
+  return {
+    macro:{ G:Math.max(0, M.G), T:M.T, RH:cdRH(e0, M.T), wd:M.wd, ws:M.ws },
+    meso:{ G:Gm, T:Tm, RH:cdRH(e0, Tm), wd:M.wd, ws:wsM, dUhi, dCold },
+    micro:{ G:ctx.env.G, T:Tu, RH:cdRH(eU, Tu), wd:wdU, ws:wsU, glass:ctx.env.glass, dVeg:dVeg + dWat }
+  };
+}
+/** The dome itself: the model as drawn in Draw, on its disc of ground among the neighbours, under the sun paths of
+    Analyse › Sun, with the hour's fog, wind (the Ventilation tab's own field and colours), sun or night, rain or snow. */
+function cdBlock(X, D) {
+  const S = STATE.site, vm = X && X.vm, lat = +S.lat, lon = +S.lon, root = el('div', { class:'cdome' });
+  if (!vm || !vm.vols || !vm.vols.length) { root.appendChild(el('p', { style:'font-size:12.5px', text:SY('Draw the model in Draw to see the climate act on it.', 'Desenhe o modelo em Desenhar para ver o clima a atuar sobre ele.', 'Narysuj model w kroku Rysuj, aby zobaczyć, jak działa na niego klimat.') })); return root; }
+  /* seen from the south-south-west and low, so the sun paths open as arches over the model: from higher, at these
+     latitudes, the eye lies nearly in their plane and they close into lines */
+  if (CD.az == null) { CD.az = (((245 - modelRot()) % 360) + 360) % 360; CD.el = 22; }
+  const pos = ENV.plot || { lat, lon }, cl = Math.cos(pos.lat * RAD);
+  const mono = 'font-family:' + MONO + ';font-size:11.5px';
+  /* ---- the model in the world: metres east, north and up from the middle of the plot ---- */
+  const bb = vmBBox(vm), mx = (bb[0] + bb[2]) / 2, my = (bb[1] + bb[3]) / 2;
+  let gz = 0; try { gz = vmGroundAt(vm, mx, my) || 0; } catch (e) {}
+  const b0 = (modelRot() - 180) * RAD, cb = Math.cos(b0), sb = Math.sin(b0);
+  const M2W = p => { const x = p[0] - mx, y = p[1] - my; return [x * cb + y * sb, -x * sb + y * cb, (p[2] || 0) - gz]; };
+  const W2M = w => [mx + w[0] * cb - w[1] * sb, my + w[0] * sb + w[1] * cb, (w[2] || 0) + gz];
+  const nrm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const area3 = P => { let x = 0, y = 0, z = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; x += a[1] * b[2] - a[2] * b[1]; y += a[2] * b[0] - a[0] * b[2]; z += a[0] * b[1] - a[1] * b[0]; } return Math.hypot(x, y, z) / 2; };
+  const hull = pts => { const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+    p.forEach(q => { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); });
+    p.slice().reverse().forEach(q => { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); });
+    return lo.slice(0, -1).concat(up.slice(0, -1)); };
+  const GA = vmGather(vm).filter(q => q.P && q.P.length >= 3), GF = GA.filter(q => !(q.rr > 0));
+  const ENVF = GF.filter(q => !q.ghost && (q.open === 'w' || ((q.wall || q.roof) && !q.thin))).map(q => { const P = q.P.map(M2W), n = nrm([q.n[0] * cb + q.n[1] * sb, -q.n[0] * sb + q.n[1] * cb, q.n[2]]);
+    return { P, n, A:area3(P), c:P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length, a[2] + p[2] / P.length], [0, 0, 0]), glass:q.open === 'w' }; });
+  /* the bodies as the wind meets them: each body's footprint (its faces' hull) and its top */
+  /* the row's other houses (drawn as glass) stop the wind and cast their shade like the house itself */
+  const VOLS = (() => { const by = new Map(); GA.forEach(q => { const k = q.el === 'chimney' || q.vol === undefined ? null : q.vol + '.' + (q.rr || 0); if (k == null) return; (by.get(k) || by.set(k, []).get(k)).push(...q.P.map(M2W)); });
+    return [...by.entries()].map(([id, P]) => { const H = hull(P.map(p => [p[0], p[1]])), top = Math.max(...P.map(p => p[2])), xs = H.map(p => p[0]), ys = H.map(p => p[1]);
+      return { poly:H, h:top, bb:[Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], pts3:P, own:/\.0$/.test(id) }; }); })();
+  const OWN = VOLS.filter(v => v.own), half = Math.max(4, ...OWN.flatMap(v => v.poly.map(p => Math.hypot(p[0], p[1])))), topH = Math.max(3, ...OWN.map(v => v.h));
+  const Rs = Math.max(18, 2.4 * half), Rg = Rs * 1.28;
+  /* the neighbours (OpenStreetMap, as Analyse › Sun reads them), in the same metres; the one standing on the plot gives way */
+  let NBS = [], LCZ = cdLcz([]), SVF = 1;
+  const readNb = () => { const out = [];
+    (ENV.nb ? NB.list : []).forEach(b => { const pts = b.ll.map(q => [(q[1] - pos.lon) * 111320 * cl, (q[0] - pos.lat) * 111320]); let a = 0;
+      const B = [Infinity, Infinity, -Infinity, -Infinity]; pts.forEach((q, i) => { const r = pts[(i + 1) % pts.length]; a += q[0] * r[1] - r[0] * q[1]; B[0] = Math.min(B[0], q[0]); B[1] = Math.min(B[1], q[1]); B[2] = Math.max(B[2], q[0]); B[3] = Math.max(B[3], q[1]); });
+      if (inPoly(0, 0, pts) || VOLS.some(v => v.poly.some(q => inPoly(q[0], q[1], pts)) || pts.some(q => inPoly(q[0], q[1], v.poly)))) return;
+      out.push({ pts, h:b.h, bb:B, area:a / 2, cx:(B[0] + B[2]) / 2, cy:(B[1] + B[3]) / 2, r:Math.hypot(B[2] - B[0], B[3] - B[1]) / 2 }); });
+    NBS = out; LCZ = cdLcz(NBS);
+    const ring = [0, 90, 180, 270].map(a => [(half + 4) * Math.sin(a * RAD), (half + 4) * Math.cos(a * RAD)]);
+    SVF = ring.reduce((s, p) => s + cdSvf(NBS.filter(b => Math.hypot(b.cx - p[0], b.cy - p[1]) < 120), p[0], p[1]), 0) / ring.length; };
+  readNb();
+  /* the plot's planting and water: the Outdoors of Draw and of the Ventilation tab */
+  const TREES = (vm.els || []).filter(e => /tree|bush/.test(e.t || '')).length + (typeof VEGETATION !== 'undefined' ? VEGETATION.length : 0);
+  const WATERS = (vm.els || []).some(e => /water|pond|pool/.test(e.t || '')) || (typeof WATER !== 'undefined' && WATER.length > 0);
+  /* ---- the year: the EPW the student opened, else the typical year built from ERA5 ---- */
+  let Y = null, yMsg = '';
+  const pickYear = () => { const epw = cdEpwStored(S);
+    if (CD.src === 'epw' && epw) { Y = epw; yMsg = 'EPW · ' + (epw.meta.place || '') + ' · ' + SY('a typical year, not a forecast', 'um ano típico, não uma previsão', 'rok typowy, nie prognoza') + (epw.meta.noP ? ' · ' + SY('this EPW carries no rain or snow', 'este EPW não traz chuva nem neve', 'ten EPW nie podaje deszczu ani śniegu') : ''); return; }
+    const r = cdEra5(S, () => { if (root.isConnected) { pickYear(); refresh(); } });
+    Y = r.pending || r.failed ? null : r;
+    yMsg = r.pending ? SY('loading the typical year (ERA5)…', 'a carregar o ano típico (ERA5)…', 'wczytywanie roku typowego (ERA5)…') : r.failed ? SY('the hourly ERA5 could not be read — open an EPW instead', 'não foi possível ler o ERA5 horário — abra um EPW', 'nie udało się odczytać godzinowego ERA5 — otwórz plik EPW')
+      : 'ERA5 2015–2024 · ' + SY('typical year (each month from its most typical year)', 'ano típico (cada mês do seu ano mais típico)', 'rok typowy (każdy miesiąc z najbardziej typowego roku)') + ' · ' + SY('not a forecast', 'não é uma previsão', 'nie prognoza'); };
+  const TER = cdTerrain(S, () => { if (root.isConnected) refresh(); });
+  const KOP = (() => { let c = ''; try { c = STATE.clim.k.code; } catch (e) {} const C = loadNormals() || {}, tm = (C.t || []).map(Number).filter(isFinite), P = (C.p || []).reduce((a, b) => a + (+b || 0), 0);
+    return (c ? ' · Köppen ' + c : '') + (tm.length === 12 ? ' · ' + SY('normals', 'normais', 'normy') + ' ' + fmt(tm.reduce((a, b) => a + b, 0) / 12, 1) + ' °C, ' + fmt(P, 0) + ' mm' : ''); })();
+  /* ---- the hour ---- */
+  const sunVec = sp => [Math.sin(sp.azi * RAD) * Math.cos(sp.alt * RAD), Math.cos(sp.azi * RAD) * Math.cos(sp.alt * RAD), Math.sin(sp.alt * RAD)];
+  const flowCache = new Map();
+  const flowFor = (wd) => { const k = Math.round(wd / 5) * 5 % 360 + '|' + NBS.length; if (flowCache.has(k)) return flowCache.get(k);
+    const toA = (k.split('|')[0] * 1 + 180) % 360, tx = Math.sin(toA * RAD), ty = Math.cos(toA * RAD), R = 1.45, midH = Math.min(2.6, Math.max(1.0, topH * 0.3));
+    const box = (poly, h, nb) => { const B = [Math.min(...poly.map(p => p[0])), Math.min(...poly.map(p => p[1])), Math.max(...poly.map(p => p[0])), Math.max(...poly.map(p => p[1]))], cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2, cs = poly.map(q => [q[0] - cx, q[1] - cy]);
+      return { r:B, cx, cy, h, nb, au:Math.max(...cs.map(q => Math.abs(q[0] * tx + q[1] * ty)), 0.5), bw:Math.max(...cs.map(q => Math.abs(-q[0] * ty + q[1] * tx)), 0.5) }; };
+    const boxes = VOLS.map(v => box(v.poly, v.h, false)).concat(NBS.filter(b => Math.hypot(b.cx, b.cy) < Rg * 1.2).map(b => box(b.pts, b.h, true)));
+    const gOf = (z, h) => Math.max(0, Math.min(1, 1 - (z / Math.max(0.3, h) - 0.35) / 0.65));
+    const { field, clampBox } = airFlowField(boxes, () => false, tx, ty, R, gOf, () => [], (x, y, z, ux, uy, sfs) => ({ ux, uy, sf:sfs }), midH);
+    let au = 0.5, bw = 0.5; boxes.filter(b => !b.nb).forEach(b => [[b.r[0], b.r[1]], [b.r[2], b.r[3]], [b.r[0], b.r[3]], [b.r[2], b.r[1]]].forEach(q => { au = Math.max(au, Math.abs(q[0] * tx + q[1] * ty)); bw = Math.max(bw, Math.abs(-q[0] * ty + q[1] * tx)); }));
+    const lead = Math.min(Rg * 0.95 - au, Math.max(7, 1.6 * au)), trail = Math.min(Rg * 0.95 - au, Math.max(9, 2.2 * au)), across = Math.min(Rg * 0.8, bw + Math.max(4, bw)), NL = Math.max(11, Math.min(26, Math.ceil(2 * (across + 6) / 2.8)));
+    const lines = [];
+    [[1.5, 0], [topH + 1.2, 1]].forEach(([z0, hi]) => { for (let i = 0; i < NL; i++) { if (hi && (i % 2)) continue;
+      const w0 = -across + 2 * across * i / (NL - 1); let px = -tx * (au + lead) - ty * w0, py = -ty * (au + lead) + tx * w0; [px, py] = clampBox(px, py, z0);
+      const pts = []; for (let k2 = 0; k2 < 420; k2++) { const f = field(px, py, z0); pts.push([px, py, z0, f.sf]); px += f.ux * 0.4; py += f.uy * 0.4; [px, py] = clampBox(px, py, z0);
+        if (px * tx + py * ty > au + trail || Math.hypot(px, py) > Rg * 0.98) break; }
+      /* only the part over the disc */
+      { let a = pts.findIndex(q => Math.hypot(q[0], q[1]) < Rg * 0.97), b = pts.length; if (a < 0) a = pts.length; for (let j = a; j < pts.length; j++) if (Math.hypot(pts[j][0], pts[j][1]) >= Rg * 0.97) { b = j; break; } pts.splice(b); pts.splice(0, a); }
+      if (pts.length > 8) { const th = pts.filter((q, j) => j % 3 === 0 || j === pts.length - 1), cum = [0]; for (let j = 1; j < th.length; j++) cum.push(cum[j - 1] + Math.hypot(th[j][0] - th[j - 1][0], th[j][1] - th[j - 1][1])); lines.push({ pts:th, cum, len:cum[cum.length - 1] }); } } });
+    /* the wind at the plot, 1.5 m up on a ring round the model: its own wake and shoulders */
+    let sx = 0, sy = 0, sf = 0; const rr = half + 3;
+    for (let a = 0; a < 360; a += 22.5) { const x = rr * Math.sin(a * RAD), y = rr * Math.cos(a * RAD), f = field(x, y, 1.5); sf += f.sf; sx += f.ux * f.sf; sy += f.uy * f.sf; }
+    const o = { lines, field, t:[tx, ty], sf:sf / 16, wd:(Math.atan2(-sx, -sy) * DEG + 360) % 360 }; flowCache.set(k, o); return o; };
+  const hourState = () => {
+    const sp = sunPos(CD.doy, CD.h, lat, lon, lon / 15), M = Y ? cdAt(Y, CD.doy, CD.h) : null;
+    if (!M || !isFinite(M.T)) return { sp, M:null };
+    const s = sunVec(sp), dni = sp.alt > 2 ? Math.min(1100, M.B / Math.sin(sp.alt * RAD)) : 0;
+    /* the plot: the share of a ring round the model in a neighbour's shade */
+    let shd = 0; for (let a = 0; a < 360; a += 30) if (sp.alt <= 0 || cdShadedBy(NBS, sp.alt, sp.azi, (half + 4) * Math.sin(a * RAD), (half + 4) * Math.cos(a * RAD), 0.5)) shd++;
+    /* the envelope: the beam on each face the sun reaches past the neighbours, the sky it sees, the ground's light (albedo 0.2) — the isotropic sky of the Radiation tab */
+    let sA = 0, sI = 0, gl = 0; const lit = new Set();
+    ENVF.forEach((f, i) => { const ct = f.n[0] * s[0] + f.n[1] * s[1] + f.n[2] * s[2], beam = ct > 0 && sp.alt > 0 && !cdShadedBy(NBS, sp.alt, sp.azi, f.c[0], f.c[1], f.c[2]);
+      if (beam) lit.add(i); const I = (beam ? dni * ct : 0) + M.D * SVF * (1 + f.n[2]) / 2 + 0.2 * Math.max(0, M.G) * (1 - f.n[2]) / 2;
+      sA += f.A; sI += I * f.A; if (f.glass) gl += I * f.A; });
+    const fl = flowFor(isFinite(M.wd) ? M.wd : 270);
+    const sc = cdScales(M, { sun:sp, lcz:LCZ, ter:TER.pending || TER.failed ? null : TER, zH:topH * 0.75, plotShaded:false, svf:SVF, trees:TREES, water:WATERS, flow:fl, env:{ G:sA ? sI / sA : 0, glass:gl / 1000 } });
+    sc.meso.G = Math.max(0, Math.min(Math.max(0, M.G), M.B * (1 - shd / 12) + M.D * SVF));   // never more than the open horizontal
+    return { sp, M, sc, fl, shd:shd / 12, lit };
+  };
+  /* ---- the scene ---- */
+  const STARS = Array.from({ length:90 }, (_, i) => [((i * 0.6180339) % 1), ((i * 0.41421 + 0.13) % 1) * 0.55, 0.4 + ((i * 0.7321) % 1) * 1.1]);
+  const rnd = (() => { let s = 1234567; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; }; })();
+  const FOG = Array.from({ length:260 }, () => { const a = rnd() * 6.2832, r = Math.sqrt(rnd()) * 0.95; return [r * Math.sin(a), r * Math.cos(a), rnd(), rnd()]; });
+  const DROPS = Array.from({ length:320 }, (_, i) => [((i * 0.7548) % 1) * 2 - 1, ((i * 0.5698) % 1) * 2 - 1, (i * 0.3819) % 1]);
+  const DAYS = [{ doy:172, key:'21 Jun', col:'#DC2626' }, { doy:79, key:'20 Mar', col:'#0D9488' }, { doy:355, key:'21 Dec', col:'#2563EB' }];
+  const domePt = sp => { const a = sp.azi * RAD, h = Math.max(0, sp.alt) * RAD; return [Rs * Math.sin(a) * Math.cos(h), Rs * Math.cos(a) * Math.cos(h), Rs * Math.sin(h)]; };
+  /* the moon stands where the sun would be twelve hours on, mirrored above the horizon: a sign of the night, not an ephemeris */
+  const trackPt = h => { const sp = sunPos(CD.doy, h, lat, lon, lon / 15); return sp.alt >= 0 ? { day:true, w:domePt(sp), sp } : { day:false, w:domePt({ alt:Math.min(55, -sp.alt + 8), azi:(sp.azi + 180) % 360 }), sp }; };
+  let ST = hourState(), tNow = 0;
+  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const render = (ctx, W, H, PN) => {
+    const az0 = VM_AZ, el0 = VM_EL; VM_AZ = CD.az; VM_EL = CD.el; vmSetView();
+    try { draw(ctx, W, H, PN); } finally { VM_AZ = az0; VM_EL = el0; vmSetView(); } };
+  const draw = (ctx, W, H, PN) => {
+    const R = vmTurn(vm), FC = vmFaces(vm), V = VM_VIEW, cT = R([mx, my, gz]);
+    const isoW = w => vmIso(R(W2M(w))), depth = w => { const p = R(W2M(w)); return (p[0] - cT[0]) * V[0] + (p[1] - cT[1]) * V[1] + (p[2] - cT[2]) * V[2]; };
+    /* fit: the disc, the dome's top, the model */
+    const fitPts = []; for (let a = 0; a < 360; a += 15) fitPts.push(isoW([Rg * Math.sin(a * RAD), Rg * Math.cos(a * RAD), 0]), isoW([Rs * Math.sin(a * RAD), Rs * Math.cos(a * RAD), 0]));
+    fitPts.push(isoW([0, 0, Rs])); FC.forEach(q => q.P.forEach(p => fitPts.push(vmIso(p))));
+    const x0 = Math.min(...fitPts.map(p => p[0])), x1 = Math.max(...fitPts.map(p => p[0])), y0 = Math.min(...fitPts.map(p => p[1])), y1 = Math.max(...fitPts.map(p => p[1]));
+    const mg = 18, top = 22, s = Math.min((W - 2 * mg) / (x1 - x0), (H - top - mg - 8) / (y1 - y0)), ox = (W - (x1 - x0) * s) / 2 - x0 * s, oy = top + (H - top - mg - (y1 - y0) * s) / 2 - y0 * s;
+    const SP = q => [ox + q[0] * s, oy + q[1] * s], P2 = w => SP(isoW(w));
+    const sp = ST.sp, M = ST.M, night = Math.max(0, Math.min(1, (3 - sp.alt) / 9)), cc = M && isFinite(M.cc) ? M.cc / 100 : 0.3, Gn = M ? Math.max(0, M.G) / 1000 : 0;
+    const wet = M && M.P > 0.05, snowy = wet && ST.sc && ST.sc.micro.T < 2.5;
+    /* the sky: bright with the sun, greyed by cloud, dark at night */
+    const mix = (a, b, f) => a.map((v, i) => Math.round(v + (b[i] - v) * f));
+    const dayC = mix([250, 251, 249], [226, 236, 244], Math.min(1, Gn * 1.4) * (1 - cc)), cloudC = mix(dayC, [214, 218, 222], cc * 0.8 + (wet ? 0.2 : 0));
+    const sky = mix(cloudC, [16, 24, 40], night), g0 = ctx.createLinearGradient(0, 0, 0, H);
+    g0.addColorStop(0, 'rgb(' + mix(sky, [8, 12, 24], night * 0.4).join(',') + ')'); g0.addColorStop(1, 'rgb(' + mix(sky, [250, 251, 249], (1 - night) * 0.5).join(',') + ')');
+    ctx.fillStyle = g0; ctx.fillRect(0, 0, W, H);
+    if (night > 0.3) STARS.forEach(([u, v, r]) => { ctx.fillStyle = 'rgba(255,255,255,' + (0.25 + 0.5 * r / 1.5) * (night - 0.3) / 0.7 * (1 - cc) + ')'; ctx.beginPath(); ctx.arc(u * W, v * H, r, 0, 6.284); ctx.fill(); });
+    const ink = night > 0.5 ? '#E5E7EB' : CH.ink, muted = night > 0.5 ? '#9CA3AF' : CH.muted;
+    /* the ground disc — white under snow lying */
+    const ring = (r, z) => { const o = []; for (let a = 0; a <= 360; a += 4) o.push(P2([r * Math.sin(a * RAD), r * Math.cos(a * RAD), z || 0])); return o; };
+    const poly = (P, fill, stroke, lw) => { ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); } };
+    const snowLying = M && M.sd > 1;
+    poly(ring(Rg), 'rgb(' + mix(snowLying ? [244, 247, 251] : [236, 238, 232], [52, 58, 66], night * 0.75).join(',') + ')', night > 0.5 ? 'rgba(255,255,255,.15)' : '#d5d9d2', 1);
+    poly(ring(Rs), null, night > 0.5 ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.08)', 1);
+    /* the dome's two meridians, north–south and east–west over the zenith, so the sun paths read on a sky */
+    [0, 90].forEach(a0 => { ctx.save(); ctx.strokeStyle = night > 0.5 ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.07)'; ctx.setLineDash([3, 4]); ctx.lineWidth = 1; ctx.beginPath();
+      for (let e = 0; e <= 180; e += 5) { const c = Math.cos(e * RAD), q = P2([Rs * c * Math.sin(a0 * RAD), Rs * c * Math.cos(a0 * RAD), Rs * Math.sin(e * RAD)]); e ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); } ctx.stroke(); ctx.restore(); });
+    /* shadows on the ground: the neighbours' and the model's, the sun's ray to the ground */
+    if (sp.alt > 1 && M) { const k = 1 / Math.tan(sp.alt * RAD), ux = Math.sin(sp.azi * RAD), uy = Math.cos(sp.azi * RAD), dn = (1 - cc * 0.8) * Math.min(1, M.B / 150 + 0.15);
+      const shp = (pts3) => hull(pts3.map(p => [p[0] - ux * p[2] * k, p[1] - uy * p[2] * k]).concat(pts3.map(p => [p[0], p[1]])));
+      ctx.save(); ctx.beginPath(); ring(Rg).forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.clip();
+      NBS.filter(b => Math.hypot(b.cx, b.cy) < Rg + 40).forEach(b => poly(shp(b.pts.map(p => [p[0], p[1], b.h])).map(q => P2([q[0], q[1], 0])), 'rgba(30,40,55,' + 0.16 * dn + ')'));
+      VOLS.forEach(v => poly(shp(v.pts3.filter(p => p[2] > 0.05)).map(q => P2([q[0], q[1], 0])), 'rgba(30,40,55,' + 0.2 * dn + ')'));
+      ctx.restore(); }
+    /* the compass and the scale */
+    [[0, SY('N', 'N', 'N')], [90, SY('E', 'E', 'E')], [180, SY('S', 'S', 'S')], [270, SY('W', 'O', 'W')]].forEach(([k, n]) => { const q = P2([(Rg + 2.5) * Math.sin(k * RAD), (Rg + 2.5) * Math.cos(k * RAD), 0]);
+      label(ctx, n, q[0], q[1], k === 0 ? ink : muted, F(k === 0 ? 12 : 11, k === 0 ? '700' : '600'), 'center', 'middle'); });
+    { const a = P2([-Rg * 0.92, -Rg * 0.25, 0]), dx = P2([-Rg * 0.92 + 10, -Rg * 0.25, 0]); ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(dx[0], dx[1]); ctx.stroke();
+      label(ctx, '10 m', (a[0] + dx[0]) / 2, Math.min(a[1], dx[1]) - 6, ink, F(10, '600'), 'center', 'bottom'); }
+    /* the neighbours: flat-topped prisms, far ones first */
+    NBS.filter(b => Math.hypot(b.cx, b.cy) < Rg * 0.98).sort((a, b) => depth([a.cx, a.cy, 0]) - depth([b.cx, b.cy, 0])).forEach(b => {
+      const lift = night > 0.5 ? [90, 96, 104] : [214, 218, 222];
+      b.pts.forEach((p, i) => { const q = b.pts[(i + 1) % b.pts.length], mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, b.h / 2], nx = (q[1] - p[1]), ny = -(q[0] - p[0]);
+        const out = (b.area > 0 ? 1 : -1) * 1, nW = [nx * out, ny * out, 0], nT = R(W2M([mid[0] + nW[0], mid[1] + nW[1], 0])), nT0 = R(W2M([mid[0], mid[1], 0]));
+        if ((nT[0] - nT0[0]) * V[0] + (nT[1] - nT0[1]) * V[1] <= 0) return;
+        poly([P2([p[0], p[1], 0]), P2([q[0], q[1], 0]), P2([q[0], q[1], b.h]), P2([p[0], p[1], b.h])], 'rgb(' + lift.map(c => c - 18).join(',') + ')', 'rgba(0,0,0,.12)', 0.6); });
+      poly(b.pts.map(p => P2([p[0], p[1], b.h])), 'rgb(' + lift.join(',') + ')', 'rgba(0,0,0,.15)', 0.6); });
+    /* the sun paths: each split where it passes behind the middle of the model, so the model hides what it should */
+    const arcs = DAYS.map(d => { const ss = sunriseSunset(d.doy, lat, lon, lon / 15), out = []; if (!ss) return { d, pts:out };
+      for (let h = ss.rise; h <= ss.set + 1e-6; h += 0.1) { const p = sunPos(d.doy, h, lat, lon, lon / 15); if (p.alt > -0.3) out.push({ h, w:domePt(p), alt:p.alt }); } return { d, pts:out }; });
+    const track = []; for (let h = 0; h <= 24.001; h += 0.1) { const tp = trackPt(h); track.push(Object.assign({ h }, tp)); }
+    const strokePath = (pts, col, lw, dash, front) => { ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash || []); ctx.beginPath(); let on = false;
+      pts.forEach(p => { const f = depth(p.w) > 0; if (f !== front) { on = false; return; } const q = P2(p.w); if (!on) { ctx.moveTo(q[0], q[1]); on = true; } else ctx.lineTo(q[0], q[1]); }); ctx.stroke(); ctx.restore(); };
+    const drawArcs = front => { arcs.forEach(a => strokePath(a.pts, a.d.col, 1.6, [], front));
+      strokePath(track.filter(p => !p.day), night > 0.5 ? 'rgba(203,213,225,.6)' : 'rgba(100,116,139,.45)', 1.4, [4, 4], front);
+      strokePath(track.filter(p => p.day), '#D97706', 3.2, [], front); };
+    /* the wind, in the Ventilation tab's colours: blue slow wake, green-yellow free stream, orange-red fast shoulders */
+    const wsM = ST.sc ? ST.sc.meso.ws : 0;
+    const drawWind = front => { if (!CD.wind || !ST.fl || wsM < 0.2) return; const vs = Math.max(0.3, wsM / 5);
+      ST.fl.lines.forEach((L, li) => { for (let j = 1; j < L.pts.length; j++) { const a = L.pts[j - 1], b = L.pts[j]; if ((depth(a) > 0) !== front) continue;
+        const c = speedRGB(b[3]), pa = P2(a), pb = P2(b); ctx.strokeStyle = 'rgba(' + c.join(',') + ',' + (li % 2 ? 0.55 : 0.8) + ')'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke(); }
+        if (!reduce) for (let k = 0; k < 3; k++) { const sv = ((tNow * 0.004 * vs * 10 + k / 3 + li * 0.137) % 1) * L.len; let j = 1; while (j < L.cum.length - 1 && L.cum[j] < sv) j++;
+          const a = L.pts[j - 1], b = L.pts[j], f = (sv - L.cum[j - 1]) / ((L.cum[j] - L.cum[j - 1]) || 1), w = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2]]; if ((depth(w) > 0) !== front) continue;
+          const q = P2(w), c = speedRGB(b[3]); ctx.fillStyle = 'rgb(' + c.join(',') + ')'; ctx.beginPath(); ctx.arc(q[0], q[1], 2.3, 0, 6.284); ctx.fill(); }
+        /* an arrowhead at the line's end, so a still picture keeps the direction */
+        const e = L.pts[L.pts.length - 1], d0 = L.pts[Math.max(0, L.pts.length - 3)]; if ((depth(e) > 0) === front) { const q1 = P2(e), q0 = P2(d0), an = Math.atan2(q1[1] - q0[1], q1[0] - q0[0]), c = speedRGB(e[3]);
+          ctx.fillStyle = 'rgba(' + c.join(',') + ',.9)'; ctx.beginPath(); ctx.moveTo(q1[0] + 6 * Math.cos(an), q1[1] + 6 * Math.sin(an)); ctx.lineTo(q1[0] + 4 * Math.cos(an + 2.5), q1[1] + 4 * Math.sin(an + 2.5)); ctx.lineTo(q1[0] + 4 * Math.cos(an - 2.5), q1[1] + 4 * Math.sin(an - 2.5)); ctx.fill(); } }); };
+    drawArcs(false); drawWind(false);
+    /* the model as drawn in Draw: its faces in Draw's own order and colours; at night the walls darken and the windows light */
+    const winC = 'rgba(255,214,120,' + (0.55 + 0.4 * night) + ')';
+    FC.forEach(q => { const P = q.P.map(p => SP(vmIso(p))), fill = q.fill.indexOf('rgba') === 0 ? q.fill : (q.thin || q.el ? q.fill : vmLit(q.fill, q.n));
+      poly(P, fill, q.ghost ? 'rgba(60,70,80,.3)' : 'rgba(0,0,0,.35)', q.thin ? 0.4 : 0.7);
+      if (night > 0.05) { if (q.open === 'w' && !q.ghost) poly(P, winC); else if (q.fill.indexOf('rgba') !== 0) poly(P, 'rgba(12,18,32,' + 0.55 * night + ')'); } });
+    drawWind(true); drawArcs(true);
+    /* the arcs' names at their noon, with the noon height */
+    arcs.forEach(a => { if (!a.pts.length) return; const m = a.pts.reduce((b, p) => p.alt > b.alt ? p : b), q = P2(m.w);
+      label(ctx, a.d.key + ' · ' + fmt(m.alt, 0) + '°', q[0], q[1] - 7, a.d.col, F(10, '600'), 'center', 'bottom'); });
+    /* the sun, or the moon: the handle to drag */
+    const tp = trackPt(CD.h), hq = P2(tp.w);
+    if (tp.day) { const rG = 12 + 30 * Gn * (1 - cc * 0.6), g = ctx.createRadialGradient(hq[0], hq[1], 2, hq[0], hq[1], rG);
+      g.addColorStop(0, 'rgba(253,224,71,.95)'); g.addColorStop(0.35, 'rgba(251,191,36,' + (0.35 + 0.4 * Gn) + ')'); g.addColorStop(1, 'rgba(251,191,36,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(hq[0], hq[1], rG, 0, 6.284); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hq[0], hq[1], 8.5, 0, 6.284); ctx.fill(); ctx.fillStyle = '#F59E0B'; ctx.beginPath(); ctx.arc(hq[0], hq[1], 6.5, 0, 6.284); ctx.fill(); }
+    else { ctx.fillStyle = 'rgba(226,232,240,.95)'; ctx.beginPath(); ctx.arc(hq[0], hq[1], 7.5, 0, 6.284); ctx.fill(); ctx.fillStyle = 'rgb(' + sky.join(',') + ')'; ctx.beginPath(); ctx.arc(hq[0] + 3.2, hq[1] - 2.2, 6.4, 0, 6.284); ctx.fill(); }
+    /* the fog: denser and whiter as the air nears saturation */
+    if (CD.hum && ST.sc) { const rh = ST.sc.micro.RH, f = Math.max(0, Math.min(1, (rh - 45) / 55)), n = Math.round(FOG.length * f);
+      for (let i = 0; i < n; i++) { const [u, v, z, ph] = FOG[i], dr = reduce ? 0 : Math.sin(tNow * 0.0004 + ph * 6.28) * 0.04, q = P2([(u + dr) * Rg, (v - dr) * Rg, z * Rs * 0.35]);
+        const rr = 5 + 9 * f * (0.4 + 0.6 * ph), g = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], rr), c0 = night > 0.5 ? '205,214,228' : '255,255,255';
+        g.addColorStop(0, 'rgba(' + c0 + ',' + (0.08 + 0.3 * f) + ')'); g.addColorStop(1, 'rgba(' + c0 + ',0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q[0], q[1], rr, 0, 6.284); ctx.fill(); } }
+    /* rain, or snow below 2.5 °C: as much as the hour brings, slanted by the wind */
+    if (CD.rain && wet) { const n = Math.min(DROPS.length, Math.round(40 + M.P * (snowy ? 120 : 70))), tw = [Math.sin(((M.wd || 0) + 180) * RAD), Math.cos(((M.wd || 0) + 180) * RAD)], lean = Math.min(0.6, (wsM || 0) / 12);
+      for (let i = 0; i < n; i++) { const [u, v, ph] = DROPS[i], fall = ((ph + (reduce ? 0 : tNow * (snowy ? 0.00012 : 0.0009))) % 1), z = Rs * 0.7 * (1 - fall), x = u * Rg * 0.9 + tw[0] * lean * z, y = v * Rg * 0.9 + tw[1] * lean * z;
+        if (Math.hypot(x, y) > Rg) continue; const q = P2([x, y, z]);
+        if (snowy) { ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.strokeStyle = 'rgba(120,130,145,.5)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.arc(q[0] + Math.sin(tNow * 0.002 + ph * 9) * 2, q[1], 1.8, 0, 6.284); ctx.fill(); ctx.stroke(); }
+        else { const q2 = P2([x - tw[0] * lean * 1.6, y - tw[1] * lean * 1.6, z + 1.6]); ctx.strokeStyle = 'rgba(70,110,170,.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(q2[0], q2[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); } } }
+    /* the readout, on the picture too, so a PNG carries its hour */
+    label(ctx, cdDoyLabel(CD.doy) + ' · ' + cdHM(CD.h) + ' ' + SY('solar time', 'hora solar', 'czas słoneczny') + ' · ' + (sp.alt > 0 ? SY('sun', 'sol', 'słońce') + ' ' + fmt(sp.alt, 0) + '° / ' + fmt(sp.azi, 0) + '°' : SY('night', 'noite', 'noc')), 10, 14, ink, '600 11px ' + MONO, 'left', 'middle');
+    if (PN && ctx.canvas !== PN.canvas && ST.sc) { const sc = ST.sc, L2 = [['Macro', sc.macro], ['Meso', sc.meso], ['Micro', sc.micro]];
+      L2.forEach(([n, o], i) => label(ctx, n + '  ' + fmt(o.G, 0) + ' W/m² · ' + fmt(o.T, 1) + ' °C · ' + fmt(o.RH, 0) + ' % · ' + fmt(o.wd, 0) + '° ' + cdCompass(o.wd) + ' ' + fmt(o.ws, 1) + ' m/s', 10, 30 + 13 * i, ink, '10.5px ' + MONO, 'left', 'middle')); }
+    if (PN) PN.data.track = track.map(p => { const q = P2(p.w); return { h:p.h, x:q[0], y:q[1] }; });
+    if (PN) PN.data.handle = hq;
+  };
+  /* ---- the page: the readout, the controls, the scene, the four readings ---- */
+  const head = root.appendChild(el('div', { style:mono + ';line-height:1.6;padding:6px 10px;border:1px solid var(--line,#e3e6e2);border-radius:6px;background:var(--wash,#fafbf9);margin:0 0 8px' }));
+  const bar = root.appendChild(el('div', { style:'display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 6px' }));
+  const cDoy = rangeCtl(SY('Day', 'Dia', 'Dzień'), 1, 365, 1, CD.doy, v => { CD.doy = v; refresh(); }, cdDoyLabel);
+  const cHr = rangeCtl(SY('Hour', 'Hora', 'Godzina'), 0, 24, 0.25, CD.h, v => { CD.h = v; refresh(); }, cdHM);
+  bar.appendChild(cDoy); bar.appendChild(cHr);
+  bar.appendChild(segCtl(null, [{ value:355, label:SY('21 Dec', '21 dez', '21 gru') }, { value:79, label:SY('20 Mar', '20 mar', '20 mar') }, { value:172, label:SY('21 Jun', '21 jun', '21 cze') }, { value:266, label:SY('23 Sep', '23 set', '23 wrz') }], CD.doy, v => { CD.doy = v; refresh(); }));
+  const playB = el('button', { class:'btn small', text:SY('Play the day', 'Reproduzir o dia', 'Odtwórz dzień'), onclick:() => {
+    if (CD.play) { clearInterval(CD.play); CD.play = null; playB.textContent = SY('Play the day', 'Reproduzir o dia', 'Odtwórz dzień'); return; }
+    CD.h = 0; playB.textContent = SY('Stop', 'Parar', 'Zatrzymaj');
+    CD.play = setInterval(() => { if (!root.isConnected) { clearInterval(CD.play); CD.play = null; return; } CD.h = Math.round((CD.h + 0.25) * 100) / 100; if (CD.h > 24) { CD.h = 24; clearInterval(CD.play); CD.play = null; playB.textContent = SY('Play the day', 'Reproduzir o dia', 'Odtwórz dzień'); } refresh(); }, 120); } });
+  bar.appendChild(playB);
+  const bar2 = root.appendChild(el('div', { style:'display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 8px' }));
+  bar2.appendChild(checkCtl(SY('Humidity', 'Humidade', 'Wilgotność'), CD.hum, v => { CD.hum = v; refresh(); }));
+  bar2.appendChild(checkCtl(SY('Wind', 'Vento', 'Wiatr'), CD.wind, v => { CD.wind = v; refresh(); }));
+  bar2.appendChild(checkCtl(SY('Rain', 'Chuva', 'Opady'), CD.rain, v => { CD.rain = v; refresh(); }));
+  bar2.appendChild(el('button', { class:'btn small', text:'↺', title:SY('Turn the view', 'Rodar a vista', 'Obróć widok'), onclick:() => { CD.az = (CD.az + 315) % 360; panel.draw(); } }));
+  bar2.appendChild(el('button', { class:'btn small', text:'↻', title:SY('Turn the view', 'Rodar a vista', 'Obróć widok'), onclick:() => { CD.az = (CD.az + 45) % 360; panel.draw(); } }));
+  const epwIn = el('input', { type:'file', accept:'.epw', style:'display:none', onchange:e => { const f = e.target.files && e.target.files[0]; if (!f) return; const rd = new FileReader();
+    rd.onload = () => { try { const r = cdEpwParse(rd.result), d = distM({ lat:r.meta.lat, lon:r.meta.lon }, { lat, lon });
+      cdEpwKeep(r); CD.src = 'epw'; if (d > 150000) { toast(SY('This EPW is ', 'Este EPW está a ', 'Ten EPW jest ') + fmt(d / 1000, 0) + SY(' km from the site: it is not used here', ' km do lugar: não é usado aqui', ' km od miejsca: nie jest tu używany')); CD.src = 'era5'; }
+      else toast(SY('EPW read: ', 'EPW lido: ', 'Odczytano EPW: ') + (r.meta.place || f.name)); pickYear(); srcSeg.replaceWith(srcSeg = srcCtl()); refresh(); }
+      catch (err) { toast(SY('Not an EPW file this page can read', 'Não é um ficheiro EPW que esta página consiga ler', 'To nie jest plik EPW, który ta strona potrafi odczytać')); } }; rd.readAsText(f); } });
+  const srcCtl = () => segCtl(SY('Typical year', 'Ano típico', 'Rok typowy'), [{ value:'era5', label:'ERA5' }].concat(cdEpwStored(S) ? [{ value:'epw', label:'EPW' }] : []), cdEpwStored(S) ? CD.src : 'era5', v => { CD.src = v; pickYear(); refresh(); });
+  let srcSeg = srcCtl(); bar2.appendChild(srcSeg); bar2.appendChild(epwIn);
+  bar2.appendChild(el('button', { class:'btn small', text:SY('Open an EPW…', 'Abrir um EPW…', 'Otwórz EPW…'), title:SY('A typical-year weather file (climate.onebuilding.org, PVGIS): read in this browser, never sent', 'Um ficheiro de clima de ano típico (climate.onebuilding.org, PVGIS): lido neste navegador, nunca enviado', 'Plik pogodowy roku typowego (climate.onebuilding.org, PVGIS): czytany w tej przeglądarce, nigdy nie wysyłany'), onclick:() => epwIn.click() }));
+  const holder = root.appendChild(el('div'));
+  const panel = makePanel(holder, { title:SY('The climate on your model', 'O clima sobre o seu modelo', 'Klimat na Twoim modelu'), note:SY('Drag the sun along its arc for the hour (past sunset into the night); drag the sky sideways for the day.', 'Arraste o sol pelo arco para mudar a hora (depois do pôr do sol, a noite); arraste o céu na horizontal para mudar o dia.', 'Przeciągnij słońce po łuku, by zmienić godzinę (po zachodzie — noc); przeciągnij niebo w bok, by zmienić dzień.'),
+    heightFn:w => Math.max(300, Math.min(620, w < 600 ? w * 0.72 + 40 : w * 0.62)), render, csv:() => cdCsv() });
+  const cards = root.appendChild(el('div', { class:'cdcards', style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:8px 0 4px' }));
+  root.appendChild(el('p', { style:'font-size:12px;line-height:1.5;color:var(--muted);margin:6px 0 14px', html:SY(
+    '<b>Macro</b> is the region’s hour in a typical year: an EPW you open, or one built from ERA5 2015–2024 (each month taken from its most typical year). It is a typical year, not a forecast. <b>Meso</b> adds the ground and the neighbourhood: the slope and the hollow or crest of the Copernicus DEM (GLO-90, 90 m), the buildings of OpenStreetMap (heights from their floors), the heat island of the Local Climate Zone they make (Stewart &amp; Oke, 2012: +1 to +3 °C on calm clear nights in dense fabric), the wind at the eaves over that roughness, and the sun the neighbours leave on the plot. <b>Micro</b> is the plot and your model: the air cooled by its planting and water, the wind at 1.5 m round the model turned and slowed by its own wake and shoulders (the Ventilation tab’s field), and the sun on its walls, roof and glass past the neighbours (the isotropic sky of the Radiation tab). A didactic parametric model, not ENVI-met or CFD: the heat island and the wind corrections carry ±1 °C, ±30 % or more.',
+    '<b>Macro</b> é a hora da região num ano típico: um EPW que abra, ou um construído a partir do ERA5 2015–2024 (cada mês tirado do seu ano mais típico). É um ano típico, não uma previsão. <b>Meso</b> junta o terreno e a vizinhança: o declive e a depressão ou cumeada do Copernicus DEM (GLO-90, 90 m), os edifícios do OpenStreetMap (alturas pelos pisos), a ilha de calor da Zona Climática Local que formam (Stewart &amp; Oke, 2012: +1 a +3 °C em noites calmas e limpas em tecido denso), o vento ao nível do beirado sobre essa rugosidade e o sol que os vizinhos deixam no lote. <b>Micro</b> é o lote e o seu modelo: o ar arrefecido pela vegetação e pela água, o vento a 1,5 m à volta do modelo, desviado e abrandado pela sua esteira e pelos seus ombros (o campo do separador Vento), e o sol nas paredes, cobertura e vidro para lá dos vizinhos (o céu isotrópico do separador Radiação). Um modelo paramétrico didático, não ENVI-met nem CFD: as correções da ilha de calor e do vento têm ±1 °C, ±30 % ou mais.',
+    '<b>Makro</b> to godzina regionu w roku typowym: otwarty plik EPW albo rok zbudowany z ERA5 2015–2024 (każdy miesiąc z najbardziej typowego roku). To rok typowy, nie prognoza. <b>Mezo</b> dodaje teren i sąsiedztwo: spadek oraz zagłębienie lub grzbiet z Copernicus DEM (GLO-90, 90 m), budynki z OpenStreetMap (wysokości z liczby kondygnacji), miejską wyspę ciepła Lokalnej Strefy Klimatycznej (Stewart i Oke, 2012: +1 do +3 °C w spokojne, pogodne noce w gęstej zabudowie), wiatr na wysokości okapu przy tej szorstkości i słońce, które sąsiedzi zostawiają na działce. <b>Mikro</b> to działka i Twój model: powietrze chłodzone zielenią i wodą, wiatr na 1,5 m wokół modelu, odchylony i spowolniony przez jego cień aerodynamiczny i naroża (pole z zakładki Wiatr), oraz słońce na ścianach, dachu i szkle ponad sąsiadami (izotropowe niebo z zakładki Promieniowanie). Dydaktyczny model parametryczny, nie ENVI-met ani CFD: poprawki wyspy ciepła i wiatru mają ±1 °C, ±30 % lub więcej.') }));
+  /* ---- the readings ---- */
+  const card = (title, rows, note) => el('div', { style:'border:1px solid var(--line,#e3e6e2);border-radius:6px;padding:8px 10px;background:#fff' }, [
+    el('div', { style:'font-size:11.5px;font-weight:600;color:var(--ink,#14171a);margin-bottom:4px', text:title }),
+    ...rows.map(([k, v]) => el('div', { style:'display:flex;justify-content:space-between;gap:8px;' + mono }, [el('span', { style:'color:var(--muted,#7b838b)', text:k }), el('b', { style:'font-weight:600', text:v })])),
+    note ? el('div', { style:'font-size:10.5px;color:var(--faint,#a8afb5);margin-top:4px;line-height:1.35', text:note }) : null ]);
+  const paintCards = () => { cards.innerHTML = ''; const sc = ST.sc, dash = '…';
+    const r = (f) => ['Macro', 'Meso', 'Micro'].map((n, i) => [n, sc ? f([sc.macro, sc.meso, sc.micro][i], i) : dash]);
+    cards.appendChild(card(SY('Solar radiation, W/m²', 'Radiação solar, W/m²', 'Promieniowanie słoneczne, W/m²'), r(o => fmt(o.G, 0)), SY('macro and meso on the horizontal; micro on your model’s envelope', 'macro e meso no plano horizontal; micro na envolvente do seu modelo', 'makro i mezo na poziomie; mikro na przegrodach modelu') + (sc ? ' · ' + SY('on the glass', 'no vidro', 'na szkle') + ' ' + fmt(sc.micro.glass, 1) + ' kW' : '')));
+    cards.appendChild(card(SY('Temperature, °C', 'Temperatura, °C', 'Temperatura, °C'), r(o => fmt(o.T, 1)), sc ? SY('heat island', 'ilha de calor', 'wyspa ciepła') + ' ' + (sc.meso.dUhi >= 0 ? '+' : '') + fmt(sc.meso.dUhi, 1) + ' K' + (sc.meso.dCold ? ' · ' + SY('cold air', 'ar frio', 'zimne powietrze') + ' ' + fmt(sc.meso.dCold, 1) + ' K' : '') + (sc.micro.dVeg ? ' · ' + SY('planting and water', 'vegetação e água', 'zieleń i woda') + ' ' + fmt(sc.micro.dVeg, 1) + ' K' : '') : ''));
+    cards.appendChild(card(SY('Relative humidity, %', 'Humidade relativa, %', 'Wilgotność względna, %'), r(o => fmt(o.RH, 0)), SY('the same water in warmer air reads drier', 'a mesma água em ar mais quente lê-se mais seca', 'ta sama woda w cieplejszym powietrzu daje niższą wilgotność')));
+    cards.appendChild(card(SY('Wind', 'Vento', 'Wiatr'), r(o => fmt(o.wd, 0) + '° ' + cdCompass(o.wd) + ' · ' + fmt(o.ws, 1) + ' m/s'), SY('macro at 10 m; meso at the eaves; micro at 1.5 m round the model', 'macro a 10 m; meso ao nível do beirado; micro a 1,5 m à volta do modelo', 'makro na 10 m; mezo na wysokości okapu; mikro na 1,5 m wokół modelu')));
+    const sp = ST.sp, ter = TER.pending ? SY('terrain loading…', 'terreno a carregar…', 'teren wczytuje się…') : TER.failed ? SY('terrain unavailable', 'terreno indisponível', 'teren niedostępny')
+      : SY('slope', 'declive', 'spadek') + ' ' + fmt(TER.slope, 1) + '° ' + SY('to', 'para', 'na') + ' ' + cdCompass(TER.aspect) + ' · ' + (TER.tpi < -3 ? SY('in a hollow', 'numa depressão', 'w zagłębieniu') : TER.tpi > 10 ? SY('on a crest', 'numa cumeada', 'na grzbiecie') : SY('mid-slope or flat', 'a meia encosta ou plano', 'na stoku lub płasko')) + ' (' + (TER.tpi >= 0 ? '+' : '') + fmt(TER.tpi, 0) + ' m)';
+    const nb = NB.status === 'loading' ? SY('neighbours loading…', 'vizinhos a carregar…', 'sąsiedzi wczytują się…') : 'LCZ ' + LCZ.k + ' · ' + VL({ en:LCZ.n[0], pt:LCZ.n[(typeof SY_PL !== 'undefined' && SY_PL) ? 2 : 1] }) + ' · ' + NBS.length + ' ' + SY('buildings', 'edifícios', 'budynków') + ' · SVF ' + fmt(SVF, 2);
+    head.innerHTML = '';
+    [cdDoyLabel(CD.doy) + ' · ' + cdHM(CD.h) + ' ' + SY('solar time', 'hora solar', 'czas słoneczny') + ' · ' + (sp.alt > 0 ? SY('sun at', 'sol a', 'słońce na') + ' ' + fmt(sp.alt, 1) + '° · ' + SY('azimuth', 'azimute', 'azymut') + ' ' + fmt(sp.azi, 0) + '°' : SY('night', 'noite', 'noc') + (ST.M && ST.M.P > 0.05 ? '' : '')) + (ST.M && ST.M.P > 0.05 ? ' · ' + (sc && sc.micro.T < 2.5 ? SY('snow', 'neve', 'śnieg') : SY('rain', 'chuva', 'deszcz')) + ' ' + fmt(ST.M.P, 1) + ' mm/h' : '') + (ST.M && ST.M.sd > 1 ? ' · ' + SY('snow lying', 'neve no chão', 'pokrywa śnieżna') + ' ' + fmt(ST.M.sd, 0) + ' cm' : ''),
+      yMsg + KOP, nb + ' · ' + ter].forEach((txt, i) => head.appendChild(el('div', { style:i ? 'color:var(--muted,#7b838b)' : 'font-weight:600', text:txt }))); };
+  const cdCsv = () => { const rows = [[SY('Hour (solar)', 'Hora (solar)', 'Godzina (słoneczna)')].concat(...['Macro', 'Meso', 'Micro'].map(n => ['W/m²', '°C', 'RH %', SY('wind from °', 'vento de °', 'wiatr z °'), 'm/s'].map(u => n + ' ' + u)))];
+    const h0 = CD.h; for (let h = 0; h < 24; h++) { CD.h = h + 0.5; const s2 = hourState(); if (!s2.sc) continue;
+      rows.push([h + '–' + (h + 1)].concat(...[s2.sc.macro, s2.sc.meso, s2.sc.micro].map(o => [+o.G.toFixed(0), +o.T.toFixed(1), +o.RH.toFixed(0), +o.wd.toFixed(0), +o.ws.toFixed(2)]))); }
+    CD.h = h0; return csvRows([[SY('Day', 'Dia', 'Dzień'), cdDoyLabel(CD.doy)], [SY('Source', 'Fonte', 'Źródło'), yMsg], ['LCZ', LCZ.k]].concat(Y && Y.pick ? [[SY('Months from the years', 'Meses dos anos', 'Miesiące z lat'), Y.pick.join(' ')]] : []).concat([[]], rows)); };
+  function refresh() { ST = hourState(); cDoy.range.value = CD.doy; cDoy.out.textContent = cdDoyLabel(CD.doy); cHr.range.value = CD.h; cHr.out.textContent = cdHM(CD.h); paintCards(); panel.draw(); kick(); }
+  /* ---- dragging: the sun along the day's track, else the sky across the year ---- */
+  const cv = panel.canvas; cv.style.touchAction = 'pan-y'; cv.style.cursor = 'grab';
+  cv.addEventListener('pointerdown', ev => { const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, d = panel.data, hq = d.handle;
+    const nearTrack = d.track && d.track.some(p => Math.hypot(p.x - x, p.y - y) < 14);
+    CD.drag = hq && (Math.hypot(hq[0] - x, hq[1] - y) < 22 || nearTrack) ? { k:'sun' } : { k:'sky', x0:x, d0:CD.doy };
+    if (CD.play) playB.click(); try { cv.setPointerCapture(ev.pointerId); } catch (e) {} cv.style.cursor = 'grabbing'; });
+  cv.addEventListener('pointermove', ev => { if (!CD.drag) return; const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    if (CD.drag.k === 'sun') { const h = cdNearestHour(panel.data.track || [], x, y); if (h != null && Math.abs(h - CD.h) > 0.04) { CD.h = Math.round(h * 4) / 4; refresh(); } }
+    else { const d = cdDragDoy(CD.drag.d0, x - CD.drag.x0, r.width); if (d !== CD.doy) { CD.doy = d; refresh(); } } });
+  const end = () => { CD.drag = null; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  /* ---- the motion: wind, fog and rain move while the scene is on screen ---- */
+  let raf = 0, last = 0;
+  function kick() { if (raf || reduce) return; raf = requestAnimationFrame(loop); }
+  function loop(now) { raf = 0; if (!root.isConnected) return; const on = cv.getClientRects().length && !document.hidden && ((CD.wind && ST.fl) || (CD.rain && ST.M && ST.M.P > 0.05) || CD.hum);
+    if (!on) { setTimeout(kick, 800); return; } if (now - last > 50) { tNow = now; last = now; panel.draw(); } raf = requestAnimationFrame(loop); }
+  /* ---- the data as it arrives ---- */
+  pickYear();
+  if (ENV.nb) { wantNeighbours(pos, () => { if (root.isConnected) { readNb(); flowCache.clear(); refresh(); } }); if (NB.status === 'loading') { const iv = setInterval(() => { if (!root.isConnected || NB.status !== 'loading') { clearInterval(iv); if (root.isConnected) { readNb(); flowCache.clear(); refresh(); } } }, 1500); } }
+  ST = hourState(); paintCards(); setTimeout(() => { if (root.isConnected) refresh(); }, 0);
+  root.cdState = () => ST; root.cdPanel = panel;   // read by the tests
+  return root;
+}
+const cdCompass = a => (typeof COMPASS16 !== 'undefined' ? COMPASS16 : ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'])[Math.round(((a % 360) + 360) % 360 / 22.5) % 16];
 /** The Synthesis drawn on the model: the house as drawn on Site and Roof, on a disc of ground with its north, and the
     notes of the sub-tab beside it, each with a leader to the part it reads — the roof, a facade, its glass, the house,
     the ground. Green where the model meets the rule, red where it misses, grey for a reading. Drawn first, the tables
@@ -35905,7 +36402,10 @@ function buildSynthesis(host) {
   const tag = g => { [...host.children].slice(mark).forEach(n => { n.dataset.syg = g; }); mark = host.children.length; };
   /* each sub-tab opens on the model with its notes; the tables follow */
   const FIG = {}, drawn = new Set();
-  SYN_GROUPS.forEach(([g]) => { try { const f = synFigure(g, D, checks, X); if (f) { host.appendChild(f); tag(g); FIG[g] = 1; (f.synCI || []).forEach(i => drawn.add(i)); } } catch (e) { console.error(e); } });
+  SYN_GROUPS.forEach(([g]) => { try {
+    /* Climate Analysis opens on the climate dome: the region, the neighbourhood and the plot acting on the model, hour by hour */
+    if (g === 'l02') { host.appendChild(section(SY('The climate dome — the region, the neighbourhood and your plot, hour by hour', 'A cúpula climática — a região, a vizinhança e o seu lote, hora a hora', 'Kopuła klimatyczna — region, sąsiedztwo i Twoja działka, godzina po godzinie'), 'L.02')); host.appendChild(cdBlock(X, D)); tag(g); FIG[g] = 1; return; }
+    const f = synFigure(g, D, checks, X); if (f) { host.appendChild(f); tag(g); FIG[g] = 1; (f.synCI || []).forEach(i => drawn.add(i)); } } catch (e) { console.error(e); } });
   /* comfort (L.10) is shown, but does not count: not every student has had that lecture */
   const scored = checks.filter(r => r[0] !== 'L.10');
   /* the lecture checks */
@@ -38162,7 +38662,7 @@ Object.assign(STATIC_PT, {
   ex2p: 'Para onde o edifício se volta, quão compacto é, o que faz a sua cobertura, quanto vidro leva cada fachada, onde ficam os compartimentos em relação ao sol, e como o ar atravessa a planta. Nenhuma destas se resolve com um coeficiente de transmissão térmica máximo.',
   ex3h: 'Um companheiro, não um substituto',
   ex3p: 'O Construction Advisor responde ao SCE e diz o que uma envolvente não pode exceder. Este traz apenas as zonas climáticas do SCE, como leitura do território, e nenhum dos seus limites. Use-os por essa ordem: dê forma ao edifício aqui, e leve-o depois ali para ser verificado.',
-  privacyNote: 'Nada é carregado; o seu trabalho fica neste navegador. O que sai dele, só para preencher algo: as coordenadas, para dois serviços de elevação quando carrega em Consultar e para o Open-Meteo quando carrega em Buscar na web; a área do mapa, para a Esri e o OpenStreetMap, pelos mosaicos; a posição do lote, para os servidores Overpass do OpenStreetMap, pelos edifícios vizinhos e, quando desloca o lote, para o Open-Meteo, pela altitude do terreno, e para o Nominatim, pelo concelho; uma morada que procure, para o Nominatim do OpenStreetMap.',
+  privacyNote: 'Nada é carregado; o seu trabalho fica neste navegador. O que sai dele, só para preencher algo: as coordenadas, para dois serviços de elevação quando carrega em Consultar e para o Open-Meteo quando carrega em Buscar na web; a área do mapa, para a Esri e o OpenStreetMap, pelos mosaicos; a posição do lote, para os servidores Overpass do OpenStreetMap, pelos edifícios vizinhos e, quando desloca o lote, para o Open-Meteo, pela altitude do terreno, e para o Nominatim, pelo concelho; uma morada que procure, para o Nominatim do OpenStreetMap; para a cúpula climática da Síntese, as coordenadas para o Open-Meteo, pelo ERA5 horário e pelas altitudes do terreno (Copernicus DEM). Um ficheiro EPW que abra é lido neste navegador e nunca é enviado.',
   footTag: 'Um conselheiro de desenho bioclimático para estudantes de arquitectura, escrito para as decisões que se tomam antes de um regulamento ter algo a dizer sobre elas.',
   footAuthor: 'Autor',
   footInst: 'Instituição',
@@ -38170,7 +38670,7 @@ Object.assign(STATIC_PT, {
   footClass: 'Classificação',
   footClassBody: 'Köppen–Geiger, na formalização de Peel, Finlayson e McMahon (2007), calculada a partir das normais que introduzir; para um local em Portugal, as zonas climáticas de Inverno e de Verão do Manual SCE, a partir da região e da altitude.',
   footPriv: 'Privacidade',
-  footPrivBody: 'Nada é carregado nem guardado fora deste navegador. As coordenadas só vão para os serviços que preenchem algo: elevação (Consultar), Open-Meteo (Buscar na web), os mosaicos do mapa (Esri, OpenStreetMap), os edifícios vizinhos (Overpass), a pesquisa de moradas (Nominatim) e, quando o lote se desloca, a sua altitude (Open-Meteo) e o seu concelho (Nominatim).',
+  footPrivBody: 'Nada é carregado nem guardado fora deste navegador. As coordenadas só vão para os serviços que preenchem algo: elevação (Consultar), Open-Meteo (Buscar na web), os mosaicos do mapa (Esri, OpenStreetMap), os edifícios vizinhos (Overpass), a pesquisa de moradas (Nominatim) e, quando o lote se desloca, a sua altitude (Open-Meteo) e o seu concelho (Nominatim); a cúpula climática pede ao Open-Meteo o ERA5 horário e as altitudes do terreno (Copernicus DEM). Um EPW que abra nunca sai do navegador.',
   footMethods: 'Métodos e fontes',
   footArch: 'Bibliografia dos arquétipos',
   footLegal: '© 2026 Nuno Dinis Cortiços. Este é um instrumento pedagógico. Reporta o que a literatura de projecto recomenda e nomeia a fonte de cada recomendação, mas uma orientação não é um cálculo e esta aplicação não é um modelo energético. Nada do que reporta constitui declaração de conformidade, e nada disto substitui as verificações exigidas no âmbito do SCE.'

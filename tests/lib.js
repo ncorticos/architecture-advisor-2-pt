@@ -18,3 +18,14 @@ exports.dump = async p => {
       walls[f+i]={len:+sg.len.toFixed(3),r:unitRects(sg,w,MASS,Infinity).map(q=>[q.k,+q.a.toFixed(3),+q.b.toFixed(3),+q.v0.toFixed(3),+q.v1.toFixed(3),q.door?'d':q.rail?'v':'w'])}});
     return {sc,walls,wwr:['S','N','E','W','C'].map(f=>OPEN[f]&&+(+OPEN[f].wwr||0).toFixed(4))}})()`));
 };
+/* the network for the tests that need it, answered from a cache on disk once it has been asked (Open-Meteo, Overpass):
+   the free allowance is not spent again, and the tests run offline after the first time */
+exports.net = async (p, dir) => {
+  const fs = require('fs'), path = require('path'), crypto = require('crypto'); fs.mkdirSync(dir, { recursive:true });
+  await p.unroute(/^https?:/);
+  await p.route(/^https?:/, async r => { const q = r.request(), u = q.url();
+    if (!/open-meteo\.com|overpass|re\.jrc/.test(u)) return r.continue();
+    const f = path.join(dir, crypto.createHash('sha1').update(q.method() + ' ' + u + ' ' + (q.postData() || '')).digest('hex') + '.json');
+    if (fs.existsSync(f)) return r.fulfill({ status:200, contentType:'application/json', body:fs.readFileSync(f) });
+    try { const res = await r.fetch(), body = await res.body(); if (res.ok() && !/"error"\s*:\s*true/.test(body.slice(0, 200).toString())) fs.writeFileSync(f, body); return r.fulfill({ response:res, body }); } catch (e) { return r.abort(); } });
+};
