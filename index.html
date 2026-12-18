@@ -42185,6 +42185,9 @@ const HELP_KB = [
     + '#aaHelpForm{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line,#e3e6e2)}'
     + '#aaHelpForm input{flex:1;min-width:0;border:1px solid var(--line,#e3e6e2);border-radius:8px;padding:7px 10px;font:13px var(--sans,system-ui)}'
     + '#aaHelpForm button{border:0;border-radius:8px;background:var(--ink,#14171a);color:#fff;padding:0 14px;font:600 13px var(--sans,system-ui);cursor:pointer}'
+    + '#aaHelpAI{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line,#e3e6e2);font-size:11.5px;color:var(--muted,#7b838b)}#aaHelpAI span{flex:1}'
+    + '#aaHelpAI button{border:1px solid var(--line,#e3e6e2);background:#fff;border-radius:999px;padding:3px 10px;font:600 11.5px var(--sans,system-ui);cursor:pointer;white-space:nowrap}'
+    + '#aaHelpLog .m.thinking{opacity:.6;font-style:italic}#aaHelpLog .m .go:disabled{opacity:.55;cursor:default}'
     + '@media print{#aaHelp{display:none}}';
   document.head.appendChild(css);
   const box = document.createElement('div'); box.id = 'aaHelp';
@@ -42216,7 +42219,7 @@ const HELP_KB = [
     list.slice(0, extra || 4).forEach(e => mk(e.t[lg()], () => { add('u', esc(e.t[lg()])); answer(e); })); };
   const suggest = () => { const here = ctx(), L = HELP_KB.filter(e => (e.tabs || '').split(' ').indexOf(here) >= 0), rest = here === 'setup' ? [] : HELP_KB.filter(e => L.indexOf(e) < 0 && !e.tabs);
     showChips(L.concat(rest), 5); };
-  const handle = text => { text = text.trim(); if (!text) return; add('u', esc(text));
+  let handle = text => { text = text.trim(); if (!text) return; add('u', esc(text));
     const r = ask(text);
     if (r.length) { r.forEach(answer); suggest(); }
     else { const d = add('a', esc(U('none')) + '<br>' + esc(U('teacher')) + '<br><b>' + esc(U('tryOne')) + '</b>'); suggest(); toTop(d); } };
@@ -42233,7 +42236,145 @@ const HELP_KB = [
   labels();
   /* a first-time nudge, once per browser */
   try { if (!localStorage.getItem('aaHelpSeen')) { setTimeout(() => { if (panel.hidden) { tip.hidden = false; setTimeout(() => { tip.hidden = true; }, 9000); } try { localStorage.setItem('aaHelpSeen', '1'); } catch (e) {} }, 2500); } } catch (e) {}
-  window.AA_HELP = { open, close, ask, kb:HELP_KB, lab };
+  /* ---- the command layer: what the student asks in words, done in the application ------------------------------------
+     The sentence is read against what can be done from where the student stands: the pages to open, the controls of the
+     open page (their lists, numbers, switches and buttons), and the study's own actions (undo, save, export, the site,
+     the language). A small model, Qwen2.5 0.5B Instruct, run in the browser once the student turns it on (≈ 520 MB the
+     first time, then from the browser's cache), picks among the best of them; without it the words alone pick. Nothing
+     changes before the student presses the proposal, and ↶ undoes it. What nothing here can do becomes a wish, kept in
+     this browser for the student to send to the teacher. The sentence never leaves the page. */
+  const XL = (en, pt, pl) => lg() === 'en' ? en : (typeof SY_PL !== 'undefined' && SY_PL ? pl : pt);
+  const NUMW = { one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10,
+    jeden:1, jedna:1, dwa:2, dwie:2, trzy:3, cztery:4, piec:5, szesc:6, siedem:7, osiem:8, dziewiec:9, dziesiec:10 };
+  const ON = /\b(on|show|turn on|enable|liga|ligar|mostra|mostrar|ativa|ativar|activa|activar|wlacz|pokaz)\b/, OFF = /\b(off|hide|turn off|disable|desliga|desligar|esconde|esconder|oculta|ocultar|desativa|wylacz|ukryj)\b/;
+  const numIn = q => { const m = norm(q).match(/-?\d+(?:[.,]\d+)?/); if (m) return parseFloat(m[0].replace(',', '.')); const w = norm(q).split(' ').find(x => NUMW[x] != null); return w ? NUMW[w] : null; };
+  const vis = n => !!(n && n.offsetParent !== null && !n.closest('#aaHelp'));
+  const clean = s => String(s || '').replace(/\s+/g, ' ').replace(/[▾↶↷→]/g, '').trim();
+  const labelOf = c => { const ct = c.closest('.ctl'), cl = ct && ct.querySelector(':scope > label'); let s = cl ? cl.textContent : c.getAttribute('aria-label') || '';
+    if (!s && c.labels && c.labels[0]) { const l = c.labels[0].cloneNode(true); l.querySelectorAll('select,option,input').forEach(x => x.remove()); s = l.textContent; }
+    if (!s) { const p = c.previousElementSibling; if (p && /^(LABEL|SPAN|B|STRONG|SMALL|DIV|H\d)$/.test(p.tagName) && p.textContent.length < 60) s = p.textContent; }
+    if (!s) s = c.title || '';
+    if (!s && c.parentElement) { const l = c.parentElement.cloneNode(true); l.querySelectorAll('select,option,input,button').forEach(x => x.remove()); if (l.textContent.trim().length < 50) s = l.textContent; }
+    return clean(s).slice(0, 60); };
+  const groupOf = b => { const g = b.closest('[role=group],[role=radiogroup],.seg,.segmented,fieldset'); let s = g ? (g.getAttribute('aria-label') || '') : '';
+    if (!s && g) { const p = g.previousElementSibling; if (p && p.textContent.length < 50) s = p.textContent; }
+    return clean(s).slice(0, 40); };
+  /** Everything that can be done from here, each with the words it answers to. */
+  const actions = () => { const A = [], here = ctx(), seen = new Set();
+    document.querySelectorAll('#tablist [id^="tab-"], .tab[data-page]').forEach(b => { const k = b.id ? b.id.replace('tab-', '') : b.dataset.page; if (!k) return;
+      const name = clean(tabName(k)), alt = clean(b.textContent); const key = 'go:' + k; if (seen.has(key)) { const a = A.find(x => x.key === key); if (a && alt) { a.words += ' ' + alt; if (vis(b)) a.say = XL('Open', 'Abrir', 'Otwórz') + ' «' + alt + '»'; } return; } seen.add(key);
+      A.push({ key, kind:'go', k, words:name + ' ' + alt + ' ' + k, say:XL('Open', 'Abrir', 'Otwórz') + ' «' + (name || alt) + '»' }); });
+    const pg = here === 'setup' ? document.getElementById('setup') : document.getElementById('page-' + here);
+    if (pg) { pg.querySelectorAll('select, input[type=number], input[type=range], input[type=checkbox]').forEach(c => { if (!vis(c) || c.disabled) return; const L = labelOf(c); if (!L) return;
+        const ty = c.tagName === 'SELECT' ? 'sel' : c.type === 'checkbox' ? 'chk' : 'num', key = ty + ':' + L; if (seen.has(key)) return; seen.add(key);
+        A.push({ kind:ty, c, L, words:L + (ty === 'sel' && c.options.length <= 12 ? ' ' + [...c.options].map(o => o.textContent).join(' ') : ''),
+          say:'«' + L + '»' }); });
+      pg.querySelectorAll('button').forEach(b => { if (!vis(b) || b.disabled) return; const T = clean(b.textContent); if (!T || T.length > 32 || /^[\d\s.,×+−-]*$/.test(T)) return; const G = groupOf(b), key = 'btn:' + G + T; if (seen.has(key)) return; seen.add(key);
+        A.push({ kind:'btn', b, words:T + ' ' + G, say:XL('Press', 'Carregar em', 'Naciśnij') + ' «' + T + '»' + (G ? ' (' + G + ')' : '') }); }); }
+    const gl = (id, words, say, fn) => { const n = id ? document.getElementById(id) : true; if (n && (!id || vis(n))) A.push({ kind:'fn', fn:fn || (() => n.click()), words, say }); };
+    gl('btnUndo', XL('undo back previous revert', 'desfazer desfaz anular voltar atras anterior', 'cofnij wstecz poprzedni'), XL('Undo the last change', 'Desfazer a última alteração', 'Cofnij ostatnią zmianę'));
+    gl('btnRedo', XL('redo again', 'refazer refaz repetir', 'ponow'), XL('Redo', 'Refazer', 'Ponów'));
+    gl('tabSave', XL('save keep store file download study work continue later', 'guardar guarda grava gravar salvar salva ficheiro estudo trabalho continuar depois', 'zapisz zachowaj plik praca projekt'), XL('Open the Save menu', 'Abrir o menu Guardar', 'Otwórz menu Zapisz'));
+    const ex = [...document.querySelectorAll('#hacts button')].find(b => /Export|Exportar|Eksport/.test(b.textContent));
+    if (ex && vis(ex)) A.push({ kind:'fn', fn:() => ex.click(), words:'autocad archicad revit rhino sketchup bim obj ' + XL('export cad dxf ifc model drawing take', 'exportar exporta cad dxf ifc modelo desenho levar', 'eksportuj eksport cad dxf ifc model rysunek'), say:XL('Open the Export menu', 'Abrir o menu Exportar', 'Otwórz menu Eksport') });
+    gl('btnReload', XL('change site place location city coordinates move', 'mudar local lugar sitio cidade coordenadas localizacao', 'zmien miejsce lokalizacja miasto wspolrzedne'), XL('Change the site', 'Mudar de local', 'Zmień miejsce'));
+    document.querySelectorAll('.langsel button').forEach(b => { if (b.getAttribute('aria-pressed') === 'true') return; const L = b.dataset.lang;
+      A.push({ kind:'fn', fn:() => b.click(), words:(L === 'en' ? 'english ingles angielski' : 'portugues portuguese polish polski polaco') + ' ' + XL('language', 'lingua idioma', 'jezyk'), say:XL('Switch the language to', 'Mudar a língua para', 'Zmień język na') + ' ' + b.title }); });
+    A.forEach(a => { a.w = new Set(toks(a.words)); }); return A; };
+  /* the verbs say what kind of action, not which: they only tip the balance */
+  const VERB = new Set(toks('open opens go show see view abrir abre abra ir ver mostrar mostra otworz pokaz przejdz zobacz set change put choose make turn mudar muda mude poe ponha escolher escolhe altera alterar definir quero ustaw zmien wybierz chce'));
+  const GOV = new Set(toks('open go see view abrir abre abra ir ver otworz przejdz zobacz'));
+  /* on a page, its own name says nothing about which of its controls: «flat roof» on Roof is «Flat» */
+  const fit = (q, a, own) => { let s = 0, any = false; q.forEach(w => { if (VERB.has(w)) return; any = true; if (own && a.kind !== 'go' && a.kind !== 'fn' && own.has(w)) return; if (a.w.has(w)) s += 3; else if (w.length >= 4 && [...a.w].some(x => x.length >= 4 && (x.startsWith(w.slice(0, 4)) || w.startsWith(x.slice(0, 4))))) s += 1; });
+    if (s && a.kind === 'go' && q.some(w => GOV.has(w))) s += 1; return any ? s : 0; };
+  /* what a proposal will do, read from the sentence: the number for a field, the option for a list, on or off */
+  const plan = (a, text) => { const q = norm(text);
+    if (a.kind === 'num') { let v = numIn(text.replace(new RegExp(a.L.replace(/[^\w ]/g, ''), 'i'), '')); const lo = a.c.min !== '' ? +a.c.min : -Infinity, hi = a.c.max !== '' ? +a.c.max : Infinity;
+      if (v == null) return { ...a, ask:true, say:a.say + ' — ' + XL('now', 'agora', 'teraz') + ' ' + a.c.value + (isFinite(lo) && isFinite(hi) ? ' (' + lo + '–' + hi + ')' : '') };
+      if (v < lo || v > hi) return { ...a, bad:XL('outside what it takes', 'fora do que aceita', 'poza zakresem') + ' (' + lo + '–' + hi + ')', say:a.say + ' → ' + v };
+      return { ...a, v, say:a.say + ': ' + a.c.value + ' → ' + v }; }
+    if (a.kind === 'sel') { const Q = new Set(toks(text)), lw = new Set(toks(a.L)); let best = null, bs = 0;
+      [...a.c.options].forEach(o => { if (o.disabled) return; let s = 0; toks(o.textContent).forEach(w => { if (lw.has(w)) return; if (Q.has(w)) s += 2; else if (w.length >= 4 && [...Q].some(x => x.length >= 4 && x.slice(0, 4) === w.slice(0, 4))) s += 1; }); if (s > bs) { bs = s; best = o; } });
+      if (!best) return { ...a, ask:true }; return { ...a, v:best.value, say:a.say + ': ' + clean(a.c.options[a.c.selectedIndex] ? a.c.options[a.c.selectedIndex].textContent : '') + ' → ' + clean(best.textContent) }; }
+    if (a.kind === 'chk') { const v = OFF.test(q) ? false : ON.test(q) ? true : !a.c.checked; return { ...a, v, say:a.say + ' → ' + (v ? XL('on', 'ligado', 'włączone') : XL('off', 'desligado', 'wyłączone')) }; }
+    return a; };
+  const run = a => { if (a.kind === 'go') return goTo(a.k);
+    if (a.kind === 'btn') return a.b.click(); if (a.kind === 'fn') return a.fn();
+    const c = a.c; if (a.kind === 'chk') c.checked = a.v; else c.value = a.v;
+    c.dispatchEvent(new Event('input', { bubbles:true })); c.dispatchEvent(new Event('change', { bubbles:true })); };
+  /* ---- the model, in a worker of its own, loaded only when the student asks for it ---- */
+  const AI = { w:null, ready:false, id:0, wait:null, pct:0 };
+  const AI_SRC = "let engine,lib;onmessage=async({data})=>{try{if(data.type==='start'){lib=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js');lib.env.allowLocalModels=false;lib.env.backends.onnx.wasm.numThreads=1;lib.env.backends.onnx.wasm.proxy=false;let prev=-1;"
+    + "engine=await lib.pipeline('text-generation','onnx-community/Qwen2.5-0.5B-Instruct',{revision:'22942cb7d7ba4cc81bb4673549ca4d4614469b5e',device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&String(p.file).endsWith('onnx')&&Math.floor(p.progress)!==prev){prev=Math.floor(p.progress);postMessage({type:'progress',percent:prev})}}});postMessage({type:'ready'})}"
+    + "else if(engine){const a=await engine(data.messages,{max_new_tokens:4,do_sample:false,return_full_text:false});const o=a[0].generated_text;postMessage({type:'answer',id:data.id,value:typeof o==='string'?o:o.at(-1).content})}}catch(e){postMessage({type:'failure',reason:String(e&&e.message||e)})}}";
+  const aiBar = document.createElement('div'); aiBar.id = 'aaHelpAI';
+  aiBar.innerHTML = '<span></span><button type="button"></button>'; panel.insertBefore(aiBar, $h('#aaHelpLog'));
+  const aiPaint = () => { const s = aiBar.querySelector('span'), b = aiBar.querySelector('button');
+    if (AI.ready) { s.textContent = XL('Local AI on · Qwen 0.5B, in this browser', 'IA local ligada · Qwen 0.5B, neste navegador', 'Lokalna SI włączona · Qwen 0.5B, w tej przeglądarce'); b.textContent = XL('Turn off', 'Desligar', 'Wyłącz'); }
+    else if (AI.w) { s.textContent = XL('Loading the local AI…', 'A carregar a IA local…', 'Wczytywanie lokalnej SI…') + (AI.pct ? ' ' + AI.pct + ' %' : ''); b.textContent = XL('Cancel', 'Cancelar', 'Anuluj'); }
+    else { s.textContent = XL('Commands by words. For freer sentences:', 'Comandos por palavras. Para frases mais livres:', 'Polecenia ze słów. Dla swobodniejszych zdań:'); b.textContent = XL('Turn on local AI · ≈ 520 MB', 'Ligar IA local · ≈ 520 MB', 'Włącz lokalną SI · ≈ 520 MB'); } };
+  const aiStop = () => { if (AI.w) AI.w.terminate(); AI.w = null; AI.ready = false; AI.pct = 0; if (AI.wait) { AI.wait(null); AI.wait = null; } try { localStorage.removeItem('aaHelpAI'); } catch (e) {} aiPaint(); };
+  const aiStart = () => { if (AI.w) return; let url; try { url = URL.createObjectURL(new Blob([AI_SRC], { type:'text/javascript' })); AI.w = new Worker(url, { type:'module' }); } catch (e) { AI.w = null; aiFail(); return; } finally { if (url) URL.revokeObjectURL(url); }
+    const me = AI.w; aiPaint();
+    me.onerror = () => { if (AI.w === me) aiFail(); };
+    me.onmessage = ({ data:d }) => { if (AI.w !== me) return;
+      if (d.type === 'failure') { console.warn(d.reason); aiFail(); return; }
+      if (d.type === 'progress') { AI.pct = d.percent; aiPaint(); return; }
+      if (d.type === 'ready') { AI.ready = true; try { localStorage.setItem('aaHelpAI', '1'); } catch (e) {} aiPaint(); return; }
+      if (d.type === 'answer' && AI.wait && d.id === AI.id) { const f = AI.wait; AI.wait = null; f(String(d.value)); } };
+    me.postMessage({ type:'start' }); };
+  const aiFail = () => { aiStop(); add('a', esc(XL('The local AI could not be loaded in this browser. The commands by words still work.', 'Não foi possível carregar a IA local neste navegador. Os comandos por palavras continuam a funcionar.', 'Nie udało się wczytać lokalnej SI w tej przeglądarce. Polecenia ze słów nadal działają.'))); };
+  aiBar.querySelector('button').onclick = () => AI.w ? aiStop() : aiStart();
+  /** The model's pick among the candidates: their number, or 0 for none. */
+  const aiPick = (text, C) => new Promise(res => { if (!AI.ready) return res(null);
+    const id = ++AI.id, tm = setTimeout(() => { if (AI.wait && AI.id === id) { AI.wait = null; res(null); } }, 20000);
+    AI.wait = v => { clearTimeout(tm); const m = String(v || '').match(/\d+/); res(m ? +m[0] : null); };
+    AI.w.postMessage({ type:'answer', id, messages:[
+      { role:'system', content:'You map a student\'s request to one action of an architecture application. Reply with the number of the action only. Reply 0 if no action does what is asked.' },
+      { role:'user', content:'Request: ' + text.slice(0, 200) + '\nActions:\n' + C.map((a, i) => (i + 1) + '. ' + a.say).join('\n') + '\nNumber:' } ] }); });
+  /* ---- the wishes: what the application cannot do yet, kept for the teacher ---- */
+  const wishes = () => { try { return JSON.parse(localStorage.getItem('aaWishes') || '[]'); } catch (e) { return []; } };
+  const wishBox = (text, d) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'go'; b.textContent = XL('Keep it as a wish for the teacher', 'Guardar como pedido ao professor', 'Zapisz jako życzenie dla prowadzącego');
+    b.onclick = () => { const W = wishes(); W.push({ at:new Date().toISOString().slice(0, 16).replace('T', ' '), text, tab:ctx(), site:(typeof STATE !== 'undefined' && STATE.site ? STATE.site.place || '' : '') }); try { localStorage.setItem('aaWishes', JSON.stringify(W.slice(-50))); } catch (e) {}
+      b.disabled = true; b.textContent = XL('Kept', 'Guardado', 'Zapisane') + ' ✓';
+      const c = document.createElement('button'); c.type = 'button'; c.className = 'go'; c.textContent = XL('Copy my wishes to send them', 'Copiar os meus pedidos para enviar', 'Kopiuj moje życzenia, by je wysłać');
+      c.onclick = () => { const txt = wishes().map(w => '• ' + w.text + '  [' + w.tab + (w.site ? ' · ' + w.site : '') + ' · ' + w.at + ']').join('\n');
+        const done = () => { c.textContent = XL('Copied — paste it in a message to your teacher', 'Copiado — cole numa mensagem ao professor', 'Skopiowano — wklej w wiadomości do prowadzącego'); };
+        try { navigator.clipboard.writeText(txt).then(done, () => { prompt('', txt); }); } catch (e) { prompt('', txt); } };
+      d.appendChild(c); }; d.appendChild(b); };
+  /** A sentence: the actions that answer it, offered as buttons; the guide's own answers alongside. */
+  const command = async text => { const q = toks(text); if (!q.length) return false;
+    const here = ctx(), own = new Set(toks(tabName(here) + ' ' + [...document.querySelectorAll('.tab[data-page="' + here + '"]')].map(b => b.textContent).join(' '))), A = actions(), S = A.map(a => ({ a, s:fit(q, a, own) })).sort((x, y) => y.s - x.s), R0 = S.filter(x => x.s >= 2), R = R0.filter(x => x.s >= R0[0].s - 1);
+    /* the model chooses among the likeliest by their words and the study's own actions, which any sentence may mean */
+    let C = AI.ready ? S.filter(x => x.s >= 1).slice(0, 7).map(x => x.a) : R.slice(0, 8).map(x => x.a);
+    if (AI.ready) A.filter(a => a.kind === 'fn' && C.indexOf(a) < 0).forEach(a => C.push(a));
+    let pick = null;
+    if (AI.ready && C.length) { const th = add('a thinking', esc(XL('Thinking…', 'A pensar…', 'Myślę…'))); const n = await aiPick(text, C); th.remove(); if (n && C[n - 1]) pick = C[n - 1]; }
+    /* the model only tips the balance between actions the sentence has words in common with: a 0.5B model alone
+       picks something for any sentence, and a wrong action is worse than none */
+    const sc = a => { const f = (S.find(x => x.a === a) || { s:0 }).s; return f + (a === pick && f >= 1 ? 2 : 0); };
+    const P = C.filter(a => !(a.kind === 'go' && a.k === here)).map(a => ({ a, s:sc(a) })).filter(x => x.s >= 2).sort((x, y) => y.s - x.s), top = P.filter((x, i) => !i || x.s >= Math.max(3, P[0].s - 1)).map(x => x.a).slice(0, 3);
+    if (!top.length) return false;
+    const d = add('a', '<h6>' + esc(XL('I can do this for you', 'Posso fazer isto por si', 'Mogę to zrobić za Ciebie')) + '</h6>');
+    top.forEach(a0 => { const a = plan(a0, text), b = document.createElement('button'); b.type = 'button'; b.className = 'go';
+      if (a.bad) { b.disabled = true; b.textContent = a.say + ' — ' + a.bad; d.appendChild(b); return; }
+      if (a.ask && a.kind === 'sel') { const row = document.createElement('div'); row.style.cssText = 'margin:6px 0 2px;font-size:12px'; row.textContent = a.say + ':'; d.appendChild(row);
+        [...a.c.options].filter(o => !o.disabled).slice(0, 8).forEach(o => { const ob = document.createElement('button'); ob.type = 'button'; ob.className = 'go'; ob.textContent = clean(o.textContent);
+          ob.onclick = () => { run({ ...a, v:o.value }); ob.textContent += ' ✓'; }; d.appendChild(ob); }); return; }
+      if (a.ask) { b.textContent = a.say + ' — ' + XL('say the value, e.g. “' + a.L + ' 2”', 'diga o valor, por exemplo «' + a.L + ' 2»', 'podaj wartość, np. „' + a.L + ' 2”'); b.onclick = () => { a.c.scrollIntoView({ behavior:'smooth', block:'center' }); a.c.focus(); }; d.appendChild(b); return; }
+      b.textContent = a.say + (a.kind === 'go' ? ' →' : '');
+      b.onclick = () => { run(a); b.textContent += ' ✓'; if (a.kind !== 'go' && a.kind !== 'fn') { const u = document.createElement('div'); u.style.cssText = 'font-size:11.5px;color:var(--muted,#7b838b);margin-top:4px'; u.textContent = XL('Done. ↶ at the top undoes it.', 'Feito. ↶ no topo desfaz.', 'Gotowe. ↶ u góry cofa.'); d.appendChild(u); } };
+      d.appendChild(b); });
+    toTop(d); return true; };
+  handle = async text => { text = text.trim(); if (!text) return; add('u', esc(text));
+    const r = ask(text); r.slice(0, 2).forEach(answer);
+    const did = await command(text);
+    if (!r.length && !did) { const d = add('a', esc(U('none')) + '<br>' + esc(XL('Nothing in the application does that yet.', 'Nada na aplicação faz isso ainda.', 'Nic w aplikacji jeszcze tego nie robi.')) + '<br>' + esc(U('teacher'))); wishBox(text, d); toTop(d); }
+    else if (!did) { const d = add('a', esc(XL('If none of this is what you meant, the application may not do it yet.', 'Se nada disto é o que queria, a aplicação talvez ainda não o faça.', 'Jeśli to nie to, o co chodziło, aplikacja może jeszcze tego nie robić.'))); wishBox(text, d); }
+    suggest(); };
+  aiPaint();
+  try { if (localStorage.getItem('aaHelpAI') === '1') btn.addEventListener('click', () => { if (!AI.w) aiStart(); }, { once:true }); } catch (e) {}
+  window.AA_HELP = { open, close, ask, kb:HELP_KB, lab, command, actions };
 })();
 </script>
 <script>
