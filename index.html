@@ -42261,7 +42261,7 @@ const HELP_KB = [
     if (!s && g) { const p = g.previousElementSibling; if (p && p.textContent.length < 50) s = p.textContent; }
     return clean(s).slice(0, 40); };
   /* the facades are chosen by their bearing (S 180°, N 0°…), whatever the letters of the language */
-  const DIRW = { S:'south sul meridional poludnie poludniowa poludniowej', N:'north norte setentrional polnoc polnocna polnocnej', E:'east este leste nascente wschod wschodnia wschodniej', W:'west oeste poente zachod zachodnia zachodniej' };
+  const DIRW = { S:'south sul meridional poludnie poludnia poludniowa poludniowej poludniowa', N:'north norte setentrional polnoc polnocy polnocna polnocnej', E:'east este leste nascente wschod wschodu wschodnia wschodniej', W:'west oeste poente zachod zachodu zachodnia zachodniej' };
   const dirOf = T => { const m = /^\S{1,3}\s+(\d{1,3})\s*°/.exec(T); if (!m) return null; const a = +m[1]; return a === 180 ? 'S' : a === 0 || a === 360 ? 'N' : a === 90 ? 'E' : a === 270 ? 'W' : null; };
   const DIRT = new Set(toks(Object.values(DIRW).join(' ')));
   /* a roof slope is named only when the sentence says so: «a window on the south» is the facade, not the south slope */
@@ -42269,7 +42269,7 @@ const HELP_KB = [
   const BIG = new Set(toks('bigger larger wider higher taller longer deeper more increase raise grow maior comprido comprida profundo profunda maiores aumentar aumenta aumente mais largo larga largos largas alto alta altos altas subir wieksze wiekszy wieksza wiekszych dluzszy dluzsza dluzsze glebszy zwieksz szersze szerszy szersza wyzsze wyzszy wiecej podnies'));
   const SMALL = new Set(toks('smaller narrower lower shorter less fewer decrease reduce shrink menor menores diminuir diminui diminua reduzir reduz estreito estreita estreitos estreitas baixo baixa baixar menos mniejsze mniejszy mniejsza zmniejsz wezsze wezszy nizsze nizszy mniej obniz'));
   const COUNT = new Set(toks('more less fewer mais menos wiecej mniej')), SIZE = w => (BIG.has(w) || SMALL.has(w)) && !COUNT.has(w);
-  const PLUSW = 'add more another acrescentar acrescenta adicionar adiciona mais outra outro dodaj wiecej kolejne kolejny', MINUSW = 'remove delete less fewer tirar tira retirar remover apagar menos usun mniej';
+  const PLUSW = 'add more another acrescentar acrescenta adicionar adiciona mais outra outro dodaj wiecej kolejne kolejny jeszcze', MINUSW = 'remove delete less fewer tirar tira retirar remover apagar menos usun mniej';
   const pm = T => /^\+/.test(T) ? ' ' + PLUSW : /^[−-]/.test(T) ? ' ' + MINUSW : '';
   const SIZEW = 'width size area ratio largura tamanho area proporcao percentagem szerokosc rozmiar powierzchnia udzial';
   const SYN = { photovoltaic:'pv fv solar', photovoltaics:'pv fv solar', fotovoltaico:'fv pv solar', fotovoltaicos:'fv pv solar', fotovoltaica:'fv pv solar', fotovoltaicas:'fv pv solar', fotowoltaika:'pv fv solar', fotowoltaiczne:'pv fv solar', fotowoltaicznych:'pv fv solar', fotowoltaiczny:'pv fv solar', fotowoltaiki:'pv fv solar',
